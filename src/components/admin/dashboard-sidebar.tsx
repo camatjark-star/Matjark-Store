@@ -1,0 +1,111 @@
+"use client";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+import { Activity, Boxes, ClipboardList, LayoutDashboard, ListTree, Menu, Package, Settings, Shield, Store, Users, UserRound, ChartNoAxesCombined, WalletCards, ArrowLeftRight, X, type LucideIcon } from "lucide-react";
+
+const adminItems: { label: string; href: string; Icon: LucideIcon; permission?: string; ownerOnly?: boolean }[] = [
+  { label: "نظرة عامة", href: "/admin", Icon: LayoutDashboard, permission: "dashboard.view" },
+  { label: "طلبات التجار", href: "/admin/merchant-requests", Icon: ClipboardList, ownerOnly: true },
+  { label: "التجار", href: "/admin/merchants", Icon: Store, permission: "stores.manage" },
+  { label: "المتاجر", href: "/admin/stores", Icon: Store, permission: "stores.manage" },
+  { label: "المنتجات", href: "/admin/products", Icon: Package, permission: "catalog.manage" },
+  { label: "الأقسام", href: "/admin/categories", Icon: ListTree, permission: "catalog.manage" },
+  { label: "الطلبات", href: "/admin/orders", Icon: Boxes, permission: "orders.manage" },
+  { label: "العملاء", href: "/admin/customers", Icon: Users, permission: "customers.manage" },
+  { label: "الموظفون", href: "/admin/employees", Icon: UserRound, ownerOnly: true },
+  { label: "الأدوار والصلاحيات", href: "/admin/roles", Icon: Shield, ownerOnly: true },
+  { label: "التقارير", href: "/admin/reports", Icon: ChartNoAxesCombined, permission: "reports.view" },
+  { label: "المدفوعات", href: "/admin/payments", Icon: ClipboardList, permission: "payments.manage" },
+  { label: "العمولات", href: "/admin/commissions", Icon: ChartNoAxesCombined, permission: "commissions.manage" },
+  { label: "التسويات المالية", href: "/admin/settlements", Icon: WalletCards, permission: "settlements.manage" },
+  { label: "الدعم والشكاوى", href: "/admin/support", Icon: Activity, permission: "support.manage" },
+  { label: "البنرات", href: "/admin/banners", Icon: LayoutDashboard, permission: "marketing.manage" },
+  { label: "أكواد الخصم", href: "/admin/coupons", Icon: Package, permission: "marketing.manage" },
+  { label: "المخزون", href: "/admin/inventory", Icon: Boxes, permission: "inventory.manage" },
+  { label: "مناطق التوصيل", href: "/admin/shipping", Icon: Store, permission: "shipping.manage" },
+  { label: "الإشعارات", href: "/admin/notifications", Icon: Activity, permission: "notifications.manage" },
+  { label: "الإعدادات", href: "/admin/settings", Icon: Settings, permission: "system.manage" },
+  { label: "سجل النشاط", href: "/admin/activity-logs", Icon: Activity, permission: "activity.read" },
+];
+
+const merchantItems: { label: string; href: string; Icon: LucideIcon }[] = [
+  { label: "نظرة عامة", href: "/merchant", Icon: LayoutDashboard },
+  { label: "المنتجات", href: "/merchant/products", Icon: Package },
+  { label: "التصنيفات", href: "/merchant/categories", Icon: ListTree },
+  { label: "الطلبات", href: "/merchant/orders", Icon: ClipboardList },
+  { label: "الإشعارات", href: "/account/notifications", Icon: Activity },
+  { label: "الدعم", href: "/account/support", Icon: Activity },
+  { label: "المبيعات", href: "/merchant/sales", Icon: ChartNoAxesCombined },
+  { label: "الحسابات والمستحقات", href: "/merchant/finances", Icon: WalletCards },
+  { label: "المعاملات المالية", href: "/merchant/transactions", Icon: ArrowLeftRight },
+  { label: "المخزون", href: "/merchant/inventory", Icon: Boxes },
+  { label: "العملاء", href: "/merchant/customers", Icon: Users },
+  { label: "التقارير", href: "/merchant/reports", Icon: Activity },
+  { label: "إعدادات المتجر", href: "/merchant/store-settings", Icon: Settings },
+  { label: "الملف الشخصي", href: "/merchant/profile", Icon: UserRound },
+];
+
+export function DashboardSidebar({ kind, permissions = ["*"], isOwner = false }: { kind: "admin" | "merchant"; permissions?: string[]; isOwner?: boolean }) {
+  const pathname = usePathname();
+  const [open, setOpen] = useState(false);
+  const [openedOnPath, setOpenedOnPath] = useState(pathname);
+  const drawerOpen = open && openedOnPath === pathname;
+  const items = kind === "admin"
+    ? adminItems.filter((item) => item.ownerOnly ? isOwner : !item.permission || permissions.includes("*") || permissions.includes(item.permission))
+    : merchantItems;
+  const title = kind === "admin" ? "قائمة الإدارة" : "قائمة التاجر";
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [drawerOpen]);
+
+  const nav = (
+    <nav aria-label={title} className="grid gap-1">
+      {items.length ? items.map(({ label, href, Icon }) => {
+        const active = href === (kind === "admin" ? "/admin" : "/merchant")
+          ? pathname === href
+          : pathname === href || pathname.startsWith(`${href}/`);
+        return (
+          <Link key={href} href={href} onClick={() => setOpen(false)} aria-current={active ? "page" : undefined}
+            className={`flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold transition-colors ${active ? "bg-orange-50 text-[var(--brand-orange)]" : "text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)]"}`}>
+            <Icon size={18} /><span>{label}</span>
+            {active ? <span className="mr-auto h-2 w-2 rounded-full bg-[var(--brand-orange)]" /> : null}
+          </Link>
+        );
+      }) : <p className="rounded-xl bg-[var(--surface)] p-3 text-xs leading-5 text-[var(--muted)]">لا توجد صلاحيات إدارية مسندة لهذا الحساب. تواصل مع مالك التطبيق.</p>}
+    </nav>
+  );
+
+  return <>
+    <button type="button" onClick={() => { setOpenedOnPath(pathname); setOpen(true); }} aria-label={title}
+      className="mb-4 flex min-h-12 w-full items-center justify-between rounded-2xl border border-[var(--line)] bg-white px-4 text-sm font-extrabold shadow-sm lg:hidden">
+      <span className="flex items-center gap-3"><Menu size={19} className="text-[var(--brand-orange)]" />{title}</span>
+      <span className="text-xs text-[var(--muted)]">فتح القائمة</span>
+    </button>
+    <aside className="sticky top-24 hidden h-fit max-h-[calc(100vh-7rem)] overflow-y-auto rounded-2xl border border-[var(--line)] bg-white p-2 shadow-sm lg:block">
+      <p className="px-3 pb-2 pt-2 text-xs font-extrabold text-[var(--muted)]">{title}</p>{nav}
+    </aside>
+    {drawerOpen ? <div className="fixed inset-0 z-[100] lg:hidden">
+      <button type="button" aria-label="إغلاق القائمة" onClick={() => setOpen(false)} className="absolute inset-0 h-full w-full bg-black/50" />
+      <aside dir="rtl" role="dialog" aria-modal="true" aria-label={title}
+        className="absolute bottom-0 right-0 top-0 flex h-[100dvh] max-h-[100dvh] w-[min(21rem,88vw)] flex-col overflow-hidden border-l border-[var(--line)] bg-white p-4 text-[var(--ink)] shadow-2xl">
+        <div className="mb-3 flex shrink-0 items-center justify-between border-b border-[var(--line)] pb-4">
+          <div><p className="text-lg font-black">Matjark</p><p className="mt-0.5 text-xs font-bold text-[var(--muted)]">{title}</p></div>
+          <button type="button" onClick={() => setOpen(false)} aria-label="إغلاق" className="grid h-10 w-10 place-items-center rounded-xl hover:bg-[var(--surface)]"><X size={20} /></button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y">{nav}</div>
+      </aside>
+    </div> : null}
+  </>;
+}

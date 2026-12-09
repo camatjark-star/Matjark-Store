@@ -1,0 +1,22 @@
+import type { Metadata } from "next";
+import Image from "next/image";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { createClient } from "@/lib/supabase/server";
+import { PRODUCT_SELECT } from "@/lib/supabase/queries";
+import { ProductCard } from "@/components/storefront/product-card";
+import type { Product } from "@/lib/marketplace";
+import { localized, safeRemoteImage } from "@/lib/marketplace";
+export const dynamic = "force-dynamic";
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> { const { slug } = await params; const db = await createClient(); const { data } = await db.from("categories").select("name,description,image_url").eq("slug", slug).eq("is_active", true).maybeSingle(); const description = data?.description && typeof data.description === "object" ? localized(data.description) : "تسوق المنتجات من متاجر متجرك في هذا القسم."; return { title: data ? localized(data.name) : "الأقسام", description, alternates: { canonical: `/categories/${encodeURIComponent(slug)}` }, openGraph: { type: "website", title: data ? localized(data.name) : "الأقسام", description, images: data?.image_url ? [data.image_url] : undefined } }; }
+export default async function CategoryPage({ params }: { params: Promise<{ slug: string }> }) {
+ const { slug } = await params; const db = await createClient(); const { data: category } = await db.from("categories").select("id,name,description,image_url").eq("slug", slug).eq("is_active", true).maybeSingle(); if (!category) notFound();
+ const [{ data: links, error: linksError }, { data, error }] = await Promise.all([
+  db.from("vendor_categories").select("vendor_id").eq("category_id", category.id),
+  db.from("products").select(PRODUCT_SELECT).eq("category_id", category.id).eq("is_available", true).eq("vendor.status", "approved").eq("vendor.is_open", true).order("created_at", { ascending: false }).limit(100),
+ ]);
+ const vendorIds = (links ?? []).map((row) => row.vendor_id);
+ const { data: stores } = vendorIds.length ? await db.from("vendors").select("id,slug,business_name,logo_url").in("id", vendorIds).eq("status", "approved").eq("is_open", true).order("business_name") : { data: [] };
+ const products = (data ?? []) as unknown as Product[]; const desc = category.description && typeof category.description === "object" ? (category.description as Record<string, unknown>).ar || (category.description as Record<string, unknown>).en : category.description;
+ return <section className="mx-auto max-w-7xl px-4 py-8 lg:px-8"><div className="flex items-center gap-4">{safeRemoteImage(category.image_url) ? <Image src={safeRemoteImage(category.image_url)!} alt="" width={72} height={72} className="h-16 w-16 rounded-2xl object-cover"/> : null}<div><h1 className="text-2xl font-black">{localized(category.name)}</h1>{typeof desc === "string" && desc ? <p className="mt-1 text-sm text-[var(--muted)]">{desc}</p> : null}</div></div><h2 className="mt-7 text-lg font-black">المتاجر في هذا القسم</h2>{linksError ? <p role="status" className="mt-3 text-sm text-[var(--muted)]">تعذر تحميل المتاجر حالياً.</p> : stores?.length ? <div className="mt-3 flex gap-3 overflow-x-auto pb-2">{stores.map((store) => <Link key={store.id} href={`/stores/${store.slug || store.id}`} className="flex w-36 shrink-0 flex-col items-center rounded-2xl border border-[var(--line)] p-3 text-center">{safeRemoteImage(store.logo_url) ? <Image src={safeRemoteImage(store.logo_url)!} alt="" width={56} height={56} className="h-14 w-14 rounded-xl object-cover"/> : <span className="grid h-14 w-14 place-items-center rounded-xl bg-[#eef5df] text-xl font-black text-[#688d2e]">{store.business_name.slice(0,1)}</span>}<span className="mt-2 line-clamp-2 text-sm font-bold">{store.business_name}</span></Link>)}</div> : <p className="mt-2 text-sm text-[var(--muted)]">لا توجد متاجر مفتوحة في هذا القسم حالياً.</p>}<h2 className="mt-8 text-lg font-black">منتجات القسم</h2>{error ? <p className="mt-4 text-sm text-[var(--muted)]">تعذر تحميل المنتجات حالياً.</p> : products.length ? <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-5">{products.map((product) => <ProductCard key={product.id} product={product}/>)}</div> : <p className="mt-4 rounded-2xl border border-dashed border-[var(--line)] p-8 text-center text-sm text-[var(--muted)]">لا توجد منتجات متاحة في هذا القسم حالياً.</p>}</section>;
+}

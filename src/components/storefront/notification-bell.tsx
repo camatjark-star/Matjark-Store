@@ -1,0 +1,104 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Archive, Bell, CheckCheck } from "lucide-react";
+import { archiveNotification, markAllNotificationsRead, markNotificationRead } from "@/app/actions";
+import { localized } from "@/lib/marketplace";
+import { createClient } from "@/lib/supabase/browser";
+
+type InboxNotification = {
+  id: string;
+  title: unknown;
+  body: unknown;
+  data: Record<string, unknown> | null;
+  is_read: boolean;
+  created_at: string;
+};
+
+export function NotificationBell({ userId, placement = "header" }: { userId: string | null; placement?: "header" | "bottom" }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [items, setItems] = useState<InboxNotification[]>([]);
+  const [unread, setUnread] = useState(0);
+
+  const refresh = useCallback(async () => {
+    if (!userId) return;
+    const db = createClient();
+    const [{ data }, { count }] = await Promise.all([
+      db.from("notifications").select("id,title,body,data,is_read,created_at").eq("user_id", userId).eq("is_archived", false).order("created_at", { ascending: false }).limit(6),
+      db.from("notifications").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("is_archived", false).eq("is_read", false),
+    ]);
+    setItems((data ?? []) as InboxNotification[]);
+    setUnread(count ?? 0);
+  }, [userId]);
+
+  useEffect(() => {
+    if (!userId) return;
+    const db = createClient();
+    const initialLoad = window.setTimeout(() => { void refresh(); }, 0);
+    // The desktop header and mobile bottom bar render separate bells. Give each
+    // mounted instance its own topic so a cached browser client never returns a
+    // channel that has already subscribed (React Strict Mode also remounts effects).
+    const channel = db.channel(`notification-inbox-${userId}-${crypto.randomUUID()}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "notifications", filter: `user_id=eq.${userId}` }, () => { void refresh(); })
+      .subscribe();
+    const poll = window.setInterval(() => { void refresh(); }, 30000);
+    return () => { window.clearTimeout(initialLoad); window.clearInterval(poll); void db.removeChannel(channel); };
+  }, [userId, refresh]);
+
+  if (!userId) return null;
+
+  async function openNotification(item: InboxNotification) {
+    if (!item.is_read) {
+      const form = new FormData();
+      form.set("notification_id", item.id);
+      await markNotificationRead(form);
+      await refresh();
+    }
+    const href = typeof item.data?.href === "string" && item.data.href.startsWith("/") && !item.data.href.startsWith("//")
+      ? item.data.href
+      : item.data?.application_id ? "/admin/merchant-requests" : "/account/orders";
+    setOpen(false);
+    router.push(href);
+  }
+
+  async function archive(item: InboxNotification) {
+    const form = new FormData();
+    form.set("notification_id", item.id);
+    await archiveNotification(form);
+    await refresh();
+  }
+
+  async function markAllRead() {
+    await markAllNotificationsRead();
+    await refresh();
+  }
+
+  return <div className={`relative ${placement === "bottom" ? "notification-bell-bottom flex flex-col items-center" : ""}`}>
+    <button type="button" onClick={() => setOpen((value) => !value)} aria-label={`الإشعارات، ${unread} غير مقروء`}
+      aria-expanded={open} className="relative grid h-10 w-10 place-items-center rounded-xl text-[var(--ink)] transition hover:bg-[var(--surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-orange)]">
+      <Bell size={20} />
+      {unread > 0 ? <span className="absolute -left-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-[var(--brand-orange)] px-1 text-[10px] font-black text-white">{unread > 99 ? "٩٩+" : unread}</span> : null}
+    </button>
+    {placement === "bottom" ? <span className="text-[10px] leading-3 text-[var(--muted)]">الإشعارات</span> : null}
+    {open ? <section dir="rtl" aria-label="أحدث الإشعارات" className="absolute left-0 top-12 z-[80] w-[min(22rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-[var(--line)] bg-white text-[var(--ink)] shadow-xl">
+      <header className="flex items-center justify-between border-b border-[var(--line)] px-4 py-3">
+        <h2 className="font-extrabold">الإشعارات{unread ? ` (${unread})` : ""}</h2>
+        {unread ? <button type="button" onClick={markAllRead} className="inline-flex items-center gap-1 text-xs font-bold text-[var(--brand-orange)]"><CheckCheck size={15} />قراءة الكل</button> : null}
+      </header>
+      {items.length ? <ul className="max-h-[65vh] divide-y divide-[var(--line)] overflow-y-auto">
+        {items.map((item) => <li key={item.id} className={`flex items-start gap-2 px-3 py-3 ${item.is_read ? "" : "bg-[#f7faef]"}`}>
+          <button type="button" onClick={() => void openNotification(item)} className="min-w-0 flex-1 text-right">
+            <span className="block truncate text-sm font-extrabold">{localized(item.title as string | Record<string, string> | null)}</span>
+            <span className="mt-1 line-clamp-2 block text-xs leading-5 text-[var(--muted)]">{localized(item.body as string | Record<string, string> | null)}</span>
+            <time className="mt-1 block text-[10px] text-[var(--muted)]">{new Date(item.created_at).toLocaleString("ar-EG")}</time>
+          </button>
+          <button type="button" onClick={() => void archive(item)} aria-label="أرشفة الإشعار" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--surface)]"><Archive size={15} /></button>
+        </li>)}
+      </ul> : <p className="p-6 text-center text-sm text-[var(--muted)]">لا توجد إشعارات جديدة.</p>}
+      <Link href="/account/notifications" onClick={() => setOpen(false)} className="block border-t border-[var(--line)] p-3 text-center text-xs font-bold text-[var(--brand-orange)]">عرض كل الإشعارات</Link>
+    </section> : null}
+  </div>;
+}

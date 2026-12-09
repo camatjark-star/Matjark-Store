@@ -1,0 +1,30 @@
+@import "@fontsource-variable/cairo";
+@import "tailwindcss";
+
+:root {
+  --brand-orange: #f7941d;
+  --brand-green: #9acb35;
+  --ink: #282a2d;
+  --muted: #73777d;
+  --line: #e8eaed;
+  --canvas: #ffffff;
+  --surface: #f7f8f9;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--canvas); color: var(--ink); font-family: "Cairo Variable", Cairo, system-ui, sans-serif; }
+button, input, select, textarea { font: inherit; }
+button, a { -webkit-tap-highlight-color: transparent; }
+a { color: inherit; text-decoration: none; }
+img { max-width: 100%; }
+::selection { color: var(--ink); background: #e7f2cb; }
+
+.safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+@media (max-width: 767px) {
+  .notification-bell-bottom > section { top: auto; bottom: calc(100% + 0.5rem); max-height: calc(100dvh - 7rem); }
+}
+.content-bottom { padding-bottom: calc(5.25rem + env(safe-area-inset-bottom)); }
+.thin-scrollbar { scrollbar-width: thin; scrollbar-color: #d4d7da transparent; }
+
+@media (min-width: 768px) { .content-bottom { padding-bottom: 0; } }

@@ -1,0 +1,42 @@
+import Link from "next/link";
+import Image from "next/image";
+import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { createClient } from "@/lib/supabase/server";
+import { applyCouponToCart, removeCouponFromCart, updateCartItem } from "@/app/actions";
+import { formatPrice, localized, productImage, type Localized } from "@/lib/marketplace";
+export const metadata: Metadata = { title: "سلة التسوق", robots: { index: false, follow: false } };
+export const dynamic = "force-dynamic";
+type Coupon = { id: string; code: string; discount_type: string; discount_value: number; min_order_amount: number; max_discount_amount: number | null; starts_at: string; ends_at: string | null; category_id: string | null; product_id: string | null };
+type Cart = { id: string; vendor_id: string; coupon_id: string | null; vendor: { business_name: string } | { business_name: string }[] | null; coupon: Coupon | Coupon[] | null };
+type CartItem = { id: string; cart_id: string; quantity: number; product: { id: string; category_id: string | null; name: Localized; images: unknown; price: number; discount_price: number | null; stock_quantity: number; is_available: boolean } | null; cart: Cart | Cart[] };
+function cartOf(value: Cart | Cart[]) { return Array.isArray(value) ? value[0] : value; }
+function couponOf(value: Coupon | Coupon[] | null) { return Array.isArray(value) ? value[0] : value; }
+
+export default async function CartPage({ searchParams }: { searchParams: Promise<{ coupon?: string }> }) {
+  const params = await searchParams; const db = await createClient(); const { data: { user } } = await db.auth.getUser();
+  if (!user) redirect("/login?next=/cart");
+  const { data, error } = await db.from("cart_items").select("id,cart_id,quantity,product:products(id,category_id,name,images,price,discount_price,stock_quantity,is_available),cart:carts!inner(id,vendor_id,coupon_id,vendor:vendors(business_name),coupon:coupons(id,code,discount_type,discount_value,min_order_amount,max_discount_amount,starts_at,ends_at,category_id,product_id))").eq("cart.user_id", user.id).order("id");
+  const items = (data ?? []) as unknown as CartItem[];
+  const groups = new Map<string, { cart: Cart; items: CartItem[] }>();
+  for (const item of items) { const cart = cartOf(item.cart); const group = groups.get(cart.id) ?? { cart, items: [] }; group.items.push(item); groups.set(cart.id, group); }
+  const subtotalFor = (rows: CartItem[]) => rows.reduce((sum, item) => { const p = item.product; return sum + item.quantity * Number(p?.discount_price && p.discount_price < p.price ? p.discount_price : p?.price || 0); }, 0);
+  let total = 0;
+  for (const { cart, items: rows } of groups.values()) {
+    const subtotal = subtotalFor(rows); const coupon = couponOf(cart.coupon); let discount = 0;
+    const eligibleSubtotal = coupon ? rows.reduce((sum, item) => {
+      const product = item.product;
+      if (!product || (coupon.category_id && product.category_id !== coupon.category_id) || (coupon.product_id && product.id !== coupon.product_id)) return sum;
+      return sum + item.quantity * Number(product.discount_price && product.discount_price < product.price ? product.discount_price : product.price);
+    }, 0) : subtotal;
+    if (coupon && eligibleSubtotal >= Number(coupon.min_order_amount)) {
+      discount = coupon.discount_type === "percentage" ? eligibleSubtotal * Number(coupon.discount_value) / 100 : Math.min(eligibleSubtotal, Number(coupon.discount_value));
+      if (coupon.max_discount_amount !== null) discount = Math.min(discount, Number(coupon.max_discount_amount));
+    }
+    total += Math.max(0, subtotal - discount);
+  }
+  const couponMessages: Record<string, string> = { applied: "تم تطبيق الكوبون على متجره.", removed: "تمت إزالة الكوبون.", invalid: "الكوبون غير صالح لهذا المتجر أو انتهت صلاحيته.", limit: "وصلت إلى حد استخدام هذا الكوبون." };
+  return <section className="mx-auto max-w-4xl px-4 py-8"><h1 className="text-2xl font-black">سلة التسوق</h1>{params.coupon && couponMessages[params.coupon] ? <p role={params.coupon === "applied" || params.coupon === "removed" ? "status" : "alert"} className={`mt-4 rounded-xl p-3 text-sm ${params.coupon === "applied" || params.coupon === "removed" ? "bg-[#eef5df]" : "bg-orange-50 text-orange-900"}`}>{couponMessages[params.coupon]}</p> : null}{error ? <p role="status" className="mt-5 rounded-xl bg-[var(--surface)] p-4 text-sm">تعذر تحميل السلة. حاول مجدداً.</p> : groups.size ? <div className="mt-6 grid gap-5">{[...groups.values()].map(({ cart, items: rows }) => { const vendor = Array.isArray(cart.vendor) ? cart.vendor[0] : cart.vendor; const coupon = couponOf(cart.coupon); return <section key={cart.id} className="grid gap-3 rounded-2xl border border-[var(--line)] p-3 sm:p-4"><h2 className="text-lg font-black">{vendor?.business_name || "متجر"}</h2>{rows.map((item) => { const p = item.product; if (!p) return null; const image = productImage(p.images); const price = Number(p.discount_price && p.discount_price < p.price ? p.discount_price : p.price); return <article key={item.id} className="flex gap-3 rounded-xl bg-[var(--surface)] p-3 sm:gap-5"><Link href={`/products/${p.id}`} className="shrink-0">{image ? <Image src={image} alt="" width={88} height={88} className="h-20 w-20 rounded-xl object-cover"/> : <div className="h-20 w-20 rounded-xl bg-white"/>}</Link><div className="min-w-0 flex-1"><Link href={`/products/${p.id}`} className="line-clamp-2 text-sm font-bold">{localized(p.name)}</Link><p className="mt-1 text-sm font-extrabold">{formatPrice(price)}</p><form action={updateCartItem} className="mt-2 flex flex-wrap items-center gap-2"><input type="hidden" name="item_id" value={item.id}/><label className="sr-only" htmlFor={`qty-${item.id}`}>الكمية</label><input id={`qty-${item.id}`} type="number" name="quantity" min="0" max={Math.min(99,p.stock_quantity)} defaultValue={item.quantity} className="w-16 rounded-lg border border-[var(--line)] bg-white px-2 py-1 text-sm"/><button className="text-xs font-bold text-[var(--brand-orange)]">تحديث</button><span className="text-xs text-[var(--muted)]">الكمية صفر تحذف المنتج</span></form>{!p.is_available || item.quantity > p.stock_quantity ? <p className="mt-1 text-xs text-red-600">راجع الكمية أو التوفر قبل إتمام الطلب.</p> : null}</div></article>; })}
+      <div className="grid gap-2 rounded-xl border border-dashed border-[var(--line)] p-3"><form action={applyCouponToCart} className="flex flex-wrap gap-2"><input type="hidden" name="vendor_id" value={cart.vendor_id}/><label className="sr-only" htmlFor={`coupon-${cart.id}`}>كود خصم هذا المتجر</label><input id={`coupon-${cart.id}`} name="coupon_code" autoCapitalize="characters" autoComplete="off" maxLength={40} defaultValue={coupon?.code || ""} placeholder="كود الخصم" className="min-w-0 flex-1 rounded-lg border border-[var(--line)] px-3 py-2 text-sm"/><button className="rounded-lg border border-[var(--line)] px-3 py-2 text-xs font-bold">تطبيق الكوبون</button></form>{coupon ? <form action={removeCouponFromCart}><input type="hidden" name="vendor_id" value={cart.vendor_id}/><button className="text-xs font-bold text-red-700">إزالة {coupon.code}</button></form> : null}</div>
+    </section>; })}<div className="flex items-center justify-between rounded-2xl bg-[var(--surface)] p-4"><span className="font-bold">الإجمالي التقديري بعد الخصم</span><strong>{formatPrice(total)}</strong></div><Link href="/checkout" className="rounded-xl bg-[var(--brand-orange)] px-5 py-3 text-center font-extrabold text-white">متابعة إتمام الطلب</Link></div> : <div className="mt-6 rounded-2xl border border-dashed border-[var(--line)] p-10 text-center"><p className="font-bold">سلتك فارغة حالياً</p><Link href="/products" className="mt-4 inline-flex rounded-xl bg-[var(--brand-orange)] px-5 py-3 text-sm font-bold text-white">تصفح المنتجات</Link></div>}</section>;
+}

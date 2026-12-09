@@ -1,0 +1,39 @@
+import type { Metadata, Viewport } from "next";
+import "./globals.css";
+import { StorefrontShell } from "@/components/storefront/storefront-shell";
+import { getPublicSeoSettings } from "@/lib/seo";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const seo = await getPublicSeoSettings();
+  let image = "/images/branding/social-preview.png";
+  if (seo.og_image.startsWith("/") && !seo.og_image.startsWith("//")) image = seo.og_image;
+  else {
+    try {
+      const parsed = new URL(seo.og_image);
+      if (parsed.protocol === "https:" && !parsed.username && !parsed.password) image = parsed.href;
+    } catch { /* Keep the known-good local social image when the setting is invalid. */ }
+  }
+  return {
+    title: { default: seo.title, template: `%s | ${seo.title.split("|")[0].trim() || "متجرك"}` },
+    description: seo.description,
+    keywords: seo.keywords.split(/[،,]/).map((word) => word.trim()).filter(Boolean),
+    metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"),
+    verification: process.env.GOOGLE_SITE_VERIFICATION ? { google: process.env.GOOGLE_SITE_VERIFICATION } : undefined,
+    robots: { index: seo.indexing, follow: seo.indexing },
+    openGraph: { siteName: seo.title, locale: "ar_EG", type: "website", title: seo.title, description: seo.description, images: [{ url: image, width: 1200, height: 630, alt: seo.title }] },
+    twitter: { card: "summary_large_image", title: seo.title, description: seo.description, images: [image] },
+    manifest: "/manifest.webmanifest",
+    icons: { icon: [{ url: "/favicon.ico" }, { url: "/icons/icon-32x32.png", sizes: "32x32", type: "image/png" }], apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }] },
+  };
+}
+
+export const viewport: Viewport = { themeColor: "#ffffff", width: "device-width", initialScale: 1 };
+
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const siteUrl = process.env.NEXT_PUBLIC_APP_URL;
+  const structuredData = siteUrl ? { "@context": "https://schema.org", "@graph": [
+    { "@type": "Organization", "@id": `${siteUrl}/#organization`, name: "متجرك | Matjark", url: siteUrl, logo: `${siteUrl}/brand/logo-icon.png` },
+    { "@type": "WebSite", "@id": `${siteUrl}/#website`, name: "متجرك | Matjark", url: siteUrl, inLanguage: "ar-EG", potentialAction: { "@type": "SearchAction", target: `${siteUrl}/search?q={search_term_string}`, "query-input": "required name=search_term_string" } },
+  ] } : null;
+  return <html lang="ar" dir="rtl" data-scroll-behavior="smooth"><body>{structuredData ? <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, "\\u003c") }} /> : null}<StorefrontShell>{children}</StorefrontShell></body></html>;
+}

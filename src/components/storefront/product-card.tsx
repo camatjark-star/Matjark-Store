@@ -1,0 +1,22 @@
+"use client";
+
+import Image from "next/image";
+import Link from "next/link";
+import { useState } from "react";
+import { Heart, ShoppingBag } from "lucide-react";
+import { useRouter } from "next/navigation";
+import type { Product } from "@/lib/marketplace";
+import { formatPrice, localized, productImage, vendorName } from "@/lib/marketplace";
+import { createClient } from "@/lib/supabase/browser";
+
+export function ProductCard({ product, isFavorite = false }: { product: Product; isFavorite?: boolean }) {
+  const [favorite,setFavorite]=useState(isFavorite);const[busy,setBusy]=useState(false);const[message,setMessage]=useState("");const router=useRouter();const image=productImage(product.images);const href=`/products/${encodeURIComponent(product.slug||product.id)}`;const title=localized(product.name);
+  async function toggleFavorite(){setBusy(true);setMessage("");try{const db=createClient();const{data:{user}}=await db.auth.getUser();if(!user){router.push(`/login?next=${encodeURIComponent(href)}`);return;}if(favorite){const{error}=await db.from("favorites").delete().eq("user_id",user.id).eq("product_id",product.id);if(error)throw error;setFavorite(false)}else{const{error}=await db.from("favorites").insert({user_id:user.id,product_id:product.id});if(error)throw error;setFavorite(true)}}catch{setMessage("تعذر تحديث المفضلة الآن.")}finally{setBusy(false)}}
+  async function addToCart(){setBusy(true);setMessage("");try{const db=createClient();const{data:{user}}=await db.auth.getUser();if(!user){router.push(`/login?next=${encodeURIComponent(href)}`);return;}const{data:cart,error:cartError}=await db.from("carts").upsert({user_id:user.id,vendor_id:product.vendor_id},{onConflict:"user_id,vendor_id"}).select("id").single();if(cartError||!cart)throw cartError;const{error}=await db.from("cart_items").insert({cart_id:cart.id,product_id:product.id,quantity:1,unit_price:Number(product.discount_price??product.price)});if(error)throw error;router.refresh();setMessage("أضيف المنتج إلى السلة.")}catch{setMessage("تعذر إضافة المنتج. تحقق من توفره وحاول مجدداً.")}finally{setBusy(false)}}
+  return <article className="group relative overflow-hidden rounded-2xl border border-[var(--line)] bg-white transition hover:-translate-y-0.5 hover:shadow-lg hover:shadow-black/5">
+    <Link href={href} className="block"><div className="relative aspect-square bg-[#f5f6f4]">{image?<Image src={image} alt={title} fill sizes="(max-width:640px) 48vw,(max-width:1024px) 30vw,220px" className="object-cover transition duration-300 group-hover:scale-[1.03]"/>:<div className="grid h-full place-items-center text-sm text-[var(--muted)]">لا توجد صورة</div>}{product.discount_price&&product.discount_price<product.price?<span className="absolute right-2 top-2 rounded-full bg-[var(--brand-green)] px-2.5 py-1 text-[10px] font-black text-[var(--ink)]">خصم</span>:null}</div>
+      <div className="p-3 sm:p-4"><h3 className="line-clamp-2 min-h-10 text-sm font-bold leading-5">{title}</h3><p className="mt-1 truncate text-xs text-[var(--muted)]">{vendorName(product.vendor)}</p><div className="mt-3 flex flex-wrap items-baseline gap-2"><span className="font-extrabold text-[var(--ink)]">{formatPrice(Number(product.discount_price&&product.discount_price<product.price?product.discount_price:product.price))}</span>{product.discount_price&&product.discount_price<product.price?<del className="text-xs text-[var(--muted)]">{formatPrice(Number(product.price))}</del>:null}</div></div>
+    </Link>
+    <div className="flex items-center justify-between border-t border-[var(--line)] px-3 py-2.5 sm:px-4"><button disabled={busy||product.stock_quantity<1} onClick={addToCart} className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[var(--brand-orange)] disabled:opacity-40"><ShoppingBag size={16}/>{product.stock_quantity>0?"أضف للسلة":"نفد المخزون"}</button><button disabled={busy} onClick={toggleFavorite} aria-label={favorite?"إزالة من المفضلة":"إضافة للمفضلة"} className={favorite?"text-red-500":"text-[var(--muted)] hover:text-red-500"}><Heart size={18} fill={favorite?"currentColor":"none"}/></button></div>{message?<p role="status" className="px-3 pb-2 text-[11px] text-[var(--muted)]">{message}</p>:null}
+  </article>;
+}

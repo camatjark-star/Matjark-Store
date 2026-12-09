@@ -1,0 +1,42 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Archive, CheckCheck } from "lucide-react";
+import { requireUser } from "@/lib/auth";
+import { localized } from "@/lib/marketplace";
+import { archiveNotification, markAllNotificationsRead, markNotificationRead } from "@/app/actions";
+
+export const metadata: Metadata = { title: "الإشعارات", robots: { index: false, follow: false } };
+export const dynamic = "force-dynamic";
+
+export default async function NotificationsPage() {
+  const { db, user } = await requireUser();
+  const { data, error } = await db.from("notifications").select("id,title,body,data,is_read,created_at")
+    .eq("user_id", user.id).eq("is_archived", false).order("created_at", { ascending: false }).limit(100);
+  const unread = (data ?? []).some((notification) => !notification.is_read);
+
+  return <section className="mx-auto max-w-3xl px-4 py-8">
+    <div className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-2xl font-black">الإشعارات</h1>
+      {unread ? <form action={markAllNotificationsRead}><button className="inline-flex items-center gap-2 rounded-xl border border-[var(--line)] px-3 py-2 text-sm font-bold"><CheckCheck size={17} />تحديد الكل كمقروء</button></form> : null}
+    </div>
+    {error ? <p className="mt-5 text-sm text-[var(--muted)]">تعذر تحميل الإشعارات حالياً.</p> : data?.length ? <div className="mt-5 grid gap-2">
+      {data.map((notification) => {
+        const notificationData = notification.data && typeof notification.data === "object" ? notification.data as Record<string, unknown> : {};
+        const href = typeof notificationData.href === "string" && notificationData.href.startsWith("/") && !notificationData.href.startsWith("//")
+          ? notificationData.href
+          : notificationData.application_id ? "/admin/merchant-requests" : "/account/orders";
+        return <article key={notification.id} className={`rounded-2xl border p-4 ${notification.is_read ? "border-[var(--line)]" : "border-[#dce9c2] bg-[#f7faef]"}`}>
+          <div className="flex items-start justify-between gap-3"><div className="min-w-0 flex-1">
+            <h2 className="text-sm font-extrabold">{localized(notification.title)}</h2>
+            <p className="mt-1 text-sm leading-6 text-[var(--muted)]">{localized(notification.body)}</p>
+            <p className="mt-2 text-xs text-[var(--muted)]">{new Date(notification.created_at).toLocaleString("ar-EG")}</p>
+            <div className="mt-3 flex flex-wrap items-center gap-4">
+              {!notification.is_read ? <form action={markNotificationRead}><input type="hidden" name="notification_id" value={notification.id} /><button className="text-xs font-bold text-[var(--brand-orange)]">تحديد كمقروء</button></form> : null}
+              <Link href={href} className="text-xs font-bold text-[var(--brand-orange)]">فتح الإشعار</Link>
+              <form action={archiveNotification}><input type="hidden" name="notification_id" value={notification.id} /><button className="inline-flex items-center gap-1 text-xs text-[var(--muted)]"><Archive size={14} />أرشفة</button></form>
+            </div>
+          </div></div>
+        </article>;
+      })}
+    </div> : <p className="mt-5 rounded-xl border border-dashed border-[var(--line)] p-8 text-center text-sm text-[var(--muted)]">لا توجد إشعارات جديدة.</p>}
+  </section>;
+}

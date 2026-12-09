@@ -1,0 +1,45 @@
+import { displayText } from "@/lib/localization";
+
+export type Localized = string | Record<string, string> | null;
+export type Product = {
+  id: string;
+  slug: string | null;
+  name: Localized;
+  description: Localized;
+  images: unknown;
+  price: number;
+  discount_price: number | null;
+  stock_quantity: number;
+  is_featured?: boolean;
+  vendor_id: string;
+  created_at: string;
+  vendor?: { business_name: string; status?: string; is_open?: boolean } | { business_name: string; status?: string; is_open?: boolean }[] | null;
+};
+export type Category = { id: string; name: Localized; slug: string; image_url: string | null };
+export type Banner = { id: string; title: Localized; image_desktop: string; image_mobile: string | null; target_url: string | null };
+
+export function localized(value: Localized, locale = "ar") {
+  if (typeof value === "string") return displayText(value);
+  return displayText(value?.[locale] ?? value?.en ?? Object.values(value ?? {})[0] ?? "");
+}
+
+export function productImage(images: unknown) {
+  if (!Array.isArray(images)) return null;
+  const first = images.find((item) => typeof item === "string" && item.length > 0);
+  return typeof first === "string" ? safeRemoteImage(first) : null;
+}
+
+export function safeRemoteImage(value: string | null | undefined) {
+  if (!value) return null;
+  try { const url = new URL(value); return url.protocol === "https:" && url.hostname.endsWith(".supabase.co") ? value : null; }
+  catch { return null; }
+}
+
+export function vendorName(vendor: Product["vendor"]) {
+  const name = Array.isArray(vendor) ? vendor[0]?.business_name : vendor?.business_name;
+  return displayText(name);
+}
+
+export function formatPrice(price: number) {
+  return new Intl.NumberFormat("ar-EG", { style: "currency", currency: "EGP", maximumFractionDigits: 2 }).format(price);
+}
