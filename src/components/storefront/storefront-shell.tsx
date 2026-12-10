@@ -3,7 +3,6 @@ import { StorefrontNavigation } from "./storefront-navigation";
 import { BrandLogo } from "@/components/brand/logo";
 import { createClient } from "@/lib/supabase/server";
 import { StorefrontFrame } from "./storefront-frame";
-import { AppInstallPrompt } from "@/components/pwa/app-install-prompt";
 
 export async function StorefrontShell({ children }: { children: React.ReactNode }) {
   let cartCount = 0;
@@ -27,7 +26,7 @@ export async function StorefrontShell({ children }: { children: React.ReactNode 
   const header = <header className="sticky top-0 z-40 border-b border-[var(--line)] bg-white shadow-sm">
       <div className="mx-auto flex h-[4.25rem] max-w-7xl items-center gap-2 px-3 sm:gap-3 sm:px-4 md:h-[4.75rem] lg:gap-5 lg:px-8">
         <StorefrontNavigation cartCount={cartCount} signedIn={signedIn} isAdmin={isAdmin} userId={userId} />
-        <Link href="/" aria-label="متجرك الرئيسية" className="shrink-0 rounded-xl transition-opacity hover:opacity-80"><BrandLogo compact /></Link>
+        <Link href="/store" aria-label="متجرك الرئيسية" className="shrink-0 rounded-xl transition-opacity hover:opacity-80"><BrandLogo compact /></Link>
         <form action="/search" role="search" className="hidden min-w-0 h-11 flex-1 items-center gap-2 rounded-2xl border border-[var(--line)] bg-[var(--surface)] px-3 transition focus-within:border-[var(--brand-orange)] focus-within:bg-white md:flex">
           <SearchIcon />
           <input name="q" placeholder="ابحث عن منتج أو متجر" className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--muted)]" aria-label="بحث" />
@@ -61,7 +60,7 @@ export async function StorefrontShell({ children }: { children: React.ReactNode 
       </div>
       <p className="mx-auto mt-8 max-w-7xl border-t border-[var(--line)] pt-5 text-xs text-[var(--muted)]">© {new Date().getFullYear()} متجرك Matjark</p>
     </footer>;
-  return <><AppInstallPrompt /><StorefrontFrame header={header} footer={footer}>{children}</StorefrontFrame></>;
+  return <StorefrontFrame header={header} footer={footer}>{children}</StorefrontFrame>;
 }
 
 function FooterGroup({ title, links }: { title: string; links: [string,string][] }) {

@@ -1,3 +1,2 @@
-import { redirect } from 'next/navigation';
-
-export default function RouteAlias() { redirect('/admin/employees'); }
+export { default } from "../employees/page";
+export const dynamic = "force-dynamic";

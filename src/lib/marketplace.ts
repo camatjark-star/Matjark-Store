@@ -1,4 +1,5 @@
 import { displayText } from "@/lib/localization";
+import { formatCurrency } from "@/i18n";
 
 export type Localized = string | Record<string, string> | null;
 export type Product = {
@@ -41,5 +42,5 @@ export function vendorName(vendor: Product["vendor"]) {
 }
 
 export function formatPrice(price: number) {
-  return new Intl.NumberFormat("ar-EG", { style: "currency", currency: "EGP", maximumFractionDigits: 2 }).format(price);
+  return formatCurrency(price, "EGP");
 }

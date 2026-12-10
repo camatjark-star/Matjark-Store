@@ -1,1 +1,1 @@
-﻿-- Schema-only baseline continues from the remote migration history; all objects are reconstructed in 0001_initial.sql.
+-- Schema-only baseline continues from the remote migration history; all objects are reconstructed in 0001_initial.sql.

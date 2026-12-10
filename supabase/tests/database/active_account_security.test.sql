@@ -195,10 +195,9 @@ select ok(
   'order staff grants allow workflow changes while protecting financial columns'
 );
 select ok(
-  position('staff_permission_grants_permission_key_check' in pg_get_constraintdef(oid)) > 0
-    and position('inventory.manage' in pg_get_constraintdef(oid)) > 0,
+  exists(select 1 from pg_constraint c where c.conrelid='public.staff_permission_grants'::regclass and c.conname='staff_permission_grants_permission_key_check' and pg_get_constraintdef(c.oid) like '%inventory.manage%'),
   'staff grant constraint includes the additionally supported administrative scopes'
-) from pg_constraint where conname='staff_permission_grants_permission_key_check';
+);
 
 select ok(
   exists(select 1 from pg_policies where schemaname='public' and tablename='delivery_zones' and policyname='delivery_zones_staff_shipping_manage')
@@ -244,7 +243,7 @@ select ok(
 );
 
 select ok(
-  position('stores.manage' in pg_get_constraintdef(oid)) > 0
+  exists(select 1 from pg_constraint c where c.conrelid='public.staff_permission_grants'::regclass and c.conname='staff_permission_grants_permission_key_check' and pg_get_constraintdef(c.oid) like '%stores.manage%')
     and position('stores.manage' in pg_get_functiondef('public.set_staff_permissions(uuid,boolean,text[])'::regprocedure)) > 0,
   'store operators can receive an owner-managed scoped grant'
 );
@@ -268,8 +267,8 @@ select ok(
 );
 
 select ok(
-  position('stores' in pg_get_policydef((select oid from pg_policy where polname='storage_store_media_upload' and polrelid='storage.objects'::regclass))) > 0
-    and position('stores.manage' in pg_get_policydef((select oid from pg_policy where polname='storage_store_media_upload' and polrelid='storage.objects'::regclass))) > 0,
+  position('store-media' in coalesce((select with_check from pg_policies where schemaname='storage' and tablename='objects' and policyname='storage_store_media_upload'),'')) > 0
+    and position('stores.manage' in coalesce((select with_check from pg_policies where schemaname='storage' and tablename='objects' and policyname='storage_store_media_upload'),'')) > 0,
   'store management uploads are confined to store media paths'
 );
 
@@ -330,7 +329,7 @@ select ok(
 
 select ok(
   position('is_active_account' in pg_get_functiondef('public.submit_payment_receipt(uuid,text)'::regprocedure)) > 0
-    and position('p.method not in' in pg_get_functiondef('public.submit_payment_receipt(uuid,text)'::regprocedure)) > 0
+    and position('v_payment.method not in' in pg_get_functiondef('public.submit_payment_receipt(uuid,text)'::regprocedure)) > 0
     and position('receipt file is missing' in lower(pg_get_functiondef('public.submit_payment_receipt(uuid,text)'::regprocedure))) > 0
     and has_function_privilege('authenticated','public.submit_payment_receipt(uuid,text)','EXECUTE')
     and not has_function_privilege('anon','public.submit_payment_receipt(uuid,text)','EXECUTE'),

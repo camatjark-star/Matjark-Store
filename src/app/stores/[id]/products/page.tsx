@@ -1,2 +1,2 @@
-import { redirect } from "next/navigation";
-export default async function StoreProductsRedirect({ params }: { params: Promise<{ id: string }> }) { const { id } = await params; redirect(`/stores/${encodeURIComponent(id)}`); }
+export { default, generateMetadata } from "../page";
+export const dynamic = "force-dynamic";

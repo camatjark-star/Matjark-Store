@@ -1,3 +1,5 @@
+import { t, type TranslationKey } from "@/i18n";
+
 const statusLabels: Record<string, string> = {
   accepted: "مقبول",
   active: "نشط",
@@ -64,15 +66,37 @@ export function displayText(value: string | null | undefined): string {
 
 export function statusLabel(value: string): string {
   const normalized = value.trim().toLowerCase();
-  return statusLabels[normalized] ?? displayText(value);
+  const orderStatuses: Record<string, TranslationKey> = {
+    pending: "orderStatus.pending", accepted: "orderStatus.accepted", preparing: "orderStatus.preparing", ready: "orderStatus.ready",
+    shipped: "orderStatus.shipped", out_for_delivery: "orderStatus.out_for_delivery", delivered: "orderStatus.delivered", completed: "orderStatus.completed",
+    cancelled: "orderStatus.cancelled", canceled: "orderStatus.canceled", refunded: "paymentStatus.refunded", partially_refunded: "paymentStatus.partially_refunded",
+  };
+  const commonStatuses: Record<string, TranslationKey> = {
+    active: "status.active", inactive: "status.inactive", approved: "status.approved", archived: "status.archived", draft: "status.draft", open: "status.open",
+    processing: "status.processing", under_review: "status.under_review", needs_changes: "status.needs_changes", new: "status.new", resolved: "status.resolved",
+    closed: "status.closed", waiting_customer: "status.waiting_customer", in_progress: "status.in_progress", paid: "paymentStatus.paid", unpaid: "paymentStatus.unpaid",
+    failed: "paymentStatus.failed", rejected: "paymentStatus.rejected",
+  };
+  const key = orderStatuses[normalized] ?? commonStatuses[normalized];
+  return key ? t(key) : statusLabels[normalized] ?? displayText(value);
 }
 
 export function paymentMethodLabel(value: string): string {
   const normalized = value.trim().toLowerCase();
-  return paymentMethodLabels[normalized] ?? displayText(value);
+  const keys: Record<string, TranslationKey> = {
+    apple_pay: "paymentMethod.apple_pay", bank_transfer: "paymentMethod.bank_transfer", cash: "paymentMethod.cash", cash_on_delivery: "paymentMethod.cash_on_delivery",
+    card: "paymentMethod.card", cod: "paymentMethod.cod", google_pay: "paymentMethod.google_pay", instapay: "paymentMethod.instapay",
+    myfatoorah: "paymentMethod.myfatoorah", online: "paymentMethod.online", stripe: "paymentMethod.stripe", vodafone_cash: "paymentMethod.vodafone_cash",
+  };
+  const key = keys[normalized];
+  return key ? t(key) : paymentMethodLabels[normalized] ?? displayText(value);
 }
 
 export function roleLabel(value: string): string {
   const normalized = value.trim().toLowerCase();
-  return roleLabels[normalized] ?? displayText(value);
+  const keys: Record<string, TranslationKey> = {
+    admin: "role.admin", customer: "role.customer", driver: "role.driver", guest: "role.guest", merchant: "role.merchant", vendor: "role.vendor", super_admin: "role.super_admin",
+  };
+  const key = keys[normalized];
+  return key ? t(key) : roleLabels[normalized] ?? displayText(value);
 }

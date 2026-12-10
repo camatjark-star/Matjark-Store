@@ -1,3 +1,2 @@
-import { redirect } from 'next/navigation';
-
-export default function RouteAlias() { redirect('/account/update-password'); }
+export { default, metadata } from "../update-password/page";
+export const dynamic = "force-dynamic";

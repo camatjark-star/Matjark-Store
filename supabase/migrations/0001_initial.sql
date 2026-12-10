@@ -324,90 +324,90 @@ create table if not exists public."wallets" (
   "currency" text default 'USD'::text not null,
   "updated_at" timestamp with time zone default now() not null
 );
-alter table public."addresses" add constraint "addresses_user_id_fkey" FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE CASCADE;
 alter table public."addresses" add constraint "addresses_pkey" PRIMARY KEY (id);
-alter table public."app_settings" add constraint "app_settings_updated_by_fkey" FOREIGN KEY (updated_by) REFERENCES profiles(id);
 alter table public."app_settings" add constraint "app_settings_pkey" PRIMARY KEY (key);
-alter table public."audit_logs" add constraint "audit_logs_actor_id_fkey" FOREIGN KEY (actor_id) REFERENCES profiles(id);
 alter table public."audit_logs" add constraint "audit_logs_pkey" PRIMARY KEY (id);
+alter table public."cart_items" add constraint "cart_items_pkey" PRIMARY KEY (id);
+alter table public."carts" add constraint "carts_pkey" PRIMARY KEY (id);
+alter table public."carts" add constraint "carts_user_id_vendor_id_key" UNIQUE (user_id, vendor_id);
+alter table public."categories" add constraint "categories_pkey" PRIMARY KEY (id);
+alter table public."categories" add constraint "categories_slug_key" UNIQUE (slug);
+alter table public."coupons" add constraint "coupons_pkey" PRIMARY KEY (id);
+alter table public."coupons" add constraint "coupons_code_key" UNIQUE (code);
+alter table public."delivery_tracking" add constraint "delivery_tracking_pkey" PRIMARY KEY (id);
+alter table public."delivery_zones" add constraint "delivery_zones_pkey" PRIMARY KEY (id);
+alter table public."invoices" add constraint "invoices_pkey" PRIMARY KEY (id);
+alter table public."invoices" add constraint "invoices_invoice_number_key" UNIQUE (invoice_number);
+alter table public."invoices" add constraint "invoices_order_id_key" UNIQUE (order_id);
+alter table public."merchant_applications" add constraint "merchant_applications_pkey" PRIMARY KEY (id);
+alter table public."notifications" add constraint "notifications_pkey" PRIMARY KEY (id);
+alter table public."order_items" add constraint "order_items_pkey" PRIMARY KEY (id);
+alter table public."orders" add constraint "orders_pkey" PRIMARY KEY (id);
+alter table public."orders" add constraint "orders_order_number_key" UNIQUE (order_number);
+alter table public."payments" add constraint "payments_pkey" PRIMARY KEY (id);
+alter table public."printer_settings" add constraint "printer_settings_pkey" PRIMARY KEY (id);
+alter table public."printer_settings" add constraint "printer_settings_vendor_id_key" UNIQUE (vendor_id);
+alter table public."product_variants" add constraint "product_variants_pkey" PRIMARY KEY (id);
+alter table public."products" add constraint "products_pkey" PRIMARY KEY (id);
+alter table public."products" add constraint "products_vendor_id_sku_key" UNIQUE (vendor_id, sku);
+alter table public."profiles" add constraint "profiles_pkey" PRIMARY KEY (id);
+alter table public."profiles" add constraint "profiles_email_key" UNIQUE (email);
+alter table public."reports" add constraint "reports_pkey" PRIMARY KEY (id);
+alter table public."vendor_working_hours" add constraint "vendor_working_hours_pkey" PRIMARY KEY (id);
+alter table public."vendor_working_hours" add constraint "vendor_working_hours_vendor_id_weekday_key" UNIQUE (vendor_id, weekday);
+alter table public."vendors" add constraint "vendors_pkey" PRIMARY KEY (id);
+alter table public."wallet_transactions" add constraint "wallet_transactions_pkey" PRIMARY KEY (id);
+alter table public."wallets" add constraint "wallets_pkey" PRIMARY KEY (id);
+alter table public."wallets" add constraint "wallets_user_id_key" UNIQUE (user_id);
+alter table public."addresses" add constraint "addresses_user_id_fkey" FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE CASCADE;
+alter table public."app_settings" add constraint "app_settings_updated_by_fkey" FOREIGN KEY (updated_by) REFERENCES profiles(id);
+alter table public."audit_logs" add constraint "audit_logs_actor_id_fkey" FOREIGN KEY (actor_id) REFERENCES profiles(id);
 alter table public."cart_items" add constraint "cart_items_quantity_check" CHECK (quantity > 0);
 alter table public."cart_items" add constraint "cart_items_cart_id_fkey" FOREIGN KEY (cart_id) REFERENCES carts(id) ON DELETE CASCADE;
 alter table public."cart_items" add constraint "cart_items_product_id_fkey" FOREIGN KEY (product_id) REFERENCES products(id);
 alter table public."cart_items" add constraint "cart_items_variant_id_fkey" FOREIGN KEY (variant_id) REFERENCES product_variants(id);
-alter table public."cart_items" add constraint "cart_items_pkey" PRIMARY KEY (id);
 alter table public."carts" add constraint "carts_coupon_id_fkey" FOREIGN KEY (coupon_id) REFERENCES coupons(id);
 alter table public."carts" add constraint "carts_user_id_fkey" FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE CASCADE;
 alter table public."carts" add constraint "carts_vendor_id_fkey" FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE CASCADE;
-alter table public."carts" add constraint "carts_pkey" PRIMARY KEY (id);
-alter table public."carts" add constraint "carts_user_id_vendor_id_key" UNIQUE (user_id, vendor_id);
 alter table public."categories" add constraint "categories_parent_id_fkey" FOREIGN KEY (parent_id) REFERENCES categories(id) ON DELETE SET NULL;
-alter table public."categories" add constraint "categories_pkey" PRIMARY KEY (id);
-alter table public."categories" add constraint "categories_slug_key" UNIQUE (slug);
 alter table public."coupons" add constraint "coupons_discount_type_check" CHECK (discount_type = ANY (ARRAY['percentage'::text, 'fixed'::text]));
 alter table public."coupons" add constraint "coupons_vendor_id_fkey" FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE CASCADE;
-alter table public."coupons" add constraint "coupons_pkey" PRIMARY KEY (id);
-alter table public."coupons" add constraint "coupons_code_key" UNIQUE (code);
 alter table public."delivery_tracking" add constraint "delivery_tracking_driver_id_fkey" FOREIGN KEY (driver_id) REFERENCES profiles(id);
 alter table public."delivery_tracking" add constraint "delivery_tracking_order_id_fkey" FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE;
-alter table public."delivery_tracking" add constraint "delivery_tracking_pkey" PRIMARY KEY (id);
 alter table public."delivery_zones" add constraint "delivery_zones_vendor_id_fkey" FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE CASCADE;
-alter table public."delivery_zones" add constraint "delivery_zones_pkey" PRIMARY KEY (id);
 alter table public."invoices" add constraint "invoices_order_id_fkey" FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE;
-alter table public."invoices" add constraint "invoices_pkey" PRIMARY KEY (id);
-alter table public."invoices" add constraint "invoices_invoice_number_key" UNIQUE (invoice_number);
-alter table public."invoices" add constraint "invoices_order_id_key" UNIQUE (order_id);
 alter table public."merchant_applications" add constraint "merchant_applications_owner_id_fkey" FOREIGN KEY (owner_id) REFERENCES profiles(id) ON DELETE CASCADE;
 alter table public."merchant_applications" add constraint "merchant_applications_reviewed_by_fkey" FOREIGN KEY (reviewed_by) REFERENCES profiles(id);
 alter table public."merchant_applications" add constraint "merchant_applications_vendor_id_fkey" FOREIGN KEY (vendor_id) REFERENCES vendors(id);
-alter table public."merchant_applications" add constraint "merchant_applications_pkey" PRIMARY KEY (id);
 alter table public."notifications" add constraint "notifications_user_id_fkey" FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE CASCADE;
-alter table public."notifications" add constraint "notifications_pkey" PRIMARY KEY (id);
 alter table public."order_items" add constraint "order_items_quantity_check" CHECK (quantity > 0);
 alter table public."order_items" add constraint "order_items_order_id_fkey" FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE;
 alter table public."order_items" add constraint "order_items_product_id_fkey" FOREIGN KEY (product_id) REFERENCES products(id);
 alter table public."order_items" add constraint "order_items_variant_id_fkey" FOREIGN KEY (variant_id) REFERENCES product_variants(id);
-alter table public."order_items" add constraint "order_items_pkey" PRIMARY KEY (id);
 alter table public."orders" add constraint "orders_address_id_fkey" FOREIGN KEY (address_id) REFERENCES addresses(id);
 alter table public."orders" add constraint "orders_customer_id_fkey" FOREIGN KEY (customer_id) REFERENCES profiles(id);
 alter table public."orders" add constraint "orders_driver_id_fkey" FOREIGN KEY (driver_id) REFERENCES profiles(id);
 alter table public."orders" add constraint "orders_vendor_id_fkey" FOREIGN KEY (vendor_id) REFERENCES vendors(id);
-alter table public."orders" add constraint "orders_pkey" PRIMARY KEY (id);
-alter table public."orders" add constraint "orders_order_number_key" UNIQUE (order_number);
 alter table public."payments" add constraint "payments_order_id_fkey" FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE;
-alter table public."payments" add constraint "payments_pkey" PRIMARY KEY (id);
 alter table public."printer_settings" add constraint "printer_settings_connection_type_check" CHECK (connection_type = ANY (ARRAY['bluetooth'::text, 'wifi'::text, 'usb'::text]));
 alter table public."printer_settings" add constraint "printer_settings_vendor_id_fkey" FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE CASCADE;
-alter table public."printer_settings" add constraint "printer_settings_pkey" PRIMARY KEY (id);
-alter table public."printer_settings" add constraint "printer_settings_vendor_id_key" UNIQUE (vendor_id);
 alter table public."product_variants" add constraint "product_variants_product_id_fkey" FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE;
-alter table public."product_variants" add constraint "product_variants_pkey" PRIMARY KEY (id);
 alter table public."products" add constraint "products_discount_price_check" CHECK (discount_price >= 0::numeric);
 alter table public."products" add constraint "products_price_check" CHECK (price >= 0::numeric);
 alter table public."products" add constraint "products_category_id_fkey" FOREIGN KEY (category_id) REFERENCES categories(id);
 alter table public."products" add constraint "products_vendor_id_fkey" FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE CASCADE;
-alter table public."products" add constraint "products_pkey" PRIMARY KEY (id);
-alter table public."products" add constraint "products_vendor_id_sku_key" UNIQUE (vendor_id, sku);
 alter table public."profiles" add constraint "profiles_preferred_language_check" CHECK (preferred_language = ANY (ARRAY['en'::text, 'ar'::text]));
 alter table public."profiles" add constraint "profiles_theme_mode_check" CHECK (theme_mode = ANY (ARRAY['light'::text, 'dark'::text, 'system'::text]));
 alter table public."profiles" add constraint "profiles_id_fkey" FOREIGN KEY (id) REFERENCES auth.users(id) ON DELETE CASCADE;
-alter table public."profiles" add constraint "profiles_pkey" PRIMARY KEY (id);
-alter table public."profiles" add constraint "profiles_email_key" UNIQUE (email);
 alter table public."reports" add constraint "reports_created_by_fkey" FOREIGN KEY (created_by) REFERENCES profiles(id);
-alter table public."reports" add constraint "reports_pkey" PRIMARY KEY (id);
 alter table public."vendor_working_hours" add constraint "vendor_working_hours_weekday_check" CHECK (weekday >= 0 AND weekday <= 6);
 alter table public."vendor_working_hours" add constraint "vendor_working_hours_vendor_id_fkey" FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE CASCADE;
-alter table public."vendor_working_hours" add constraint "vendor_working_hours_pkey" PRIMARY KEY (id);
-alter table public."vendor_working_hours" add constraint "vendor_working_hours_vendor_id_weekday_key" UNIQUE (vendor_id, weekday);
 alter table public."vendors" add constraint "vendors_approved_by_fkey" FOREIGN KEY (approved_by) REFERENCES profiles(id);
 alter table public."vendors" add constraint "vendors_category_id_fkey" FOREIGN KEY (category_id) REFERENCES categories(id);
 alter table public."vendors" add constraint "vendors_owner_id_fkey" FOREIGN KEY (owner_id) REFERENCES profiles(id) ON DELETE CASCADE;
-alter table public."vendors" add constraint "vendors_pkey" PRIMARY KEY (id);
 alter table public."wallet_transactions" add constraint "wallet_transactions_order_id_fkey" FOREIGN KEY (order_id) REFERENCES orders(id);
 alter table public."wallet_transactions" add constraint "wallet_transactions_wallet_id_fkey" FOREIGN KEY (wallet_id) REFERENCES wallets(id) ON DELETE CASCADE;
-alter table public."wallet_transactions" add constraint "wallet_transactions_pkey" PRIMARY KEY (id);
 alter table public."wallets" add constraint "wallets_user_id_fkey" FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE CASCADE;
-alter table public."wallets" add constraint "wallets_pkey" PRIMARY KEY (id);
-alter table public."wallets" add constraint "wallets_user_id_key" UNIQUE (user_id);
 CREATE INDEX IF NOT EXISTS idx_merchant_applications_owner_created ON public.merchant_applications USING btree (owner_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_merchant_applications_status_created ON public.merchant_applications USING btree (status, created_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_one_open_merchant_application_per_owner ON public.merchant_applications USING btree (owner_id) WHERE (status = ANY (ARRAY['pending'::merchant_application_status, 'under_review'::merchant_application_status, 'needs_changes'::merchant_application_status]));
@@ -429,7 +429,7 @@ AS $function$
     (select p.role from public.profiles as p where p.id = auth.uid()),
     'guest'::public.user_role
   );
-$function$
+$function$;
 
 
 CREATE OR REPLACE FUNCTION public.handle_new_user()
@@ -453,7 +453,7 @@ begin
   insert into public.wallets (user_id) values (new.id) on conflict (user_id) do nothing;
   return new;
 end;
-$function$
+$function$;
 
 
 CREATE OR REPLACE FUNCTION public.is_admin()
@@ -463,7 +463,7 @@ CREATE OR REPLACE FUNCTION public.is_admin()
  SET search_path TO ''
 AS $function$
   select public.current_app_role() in ('super_admin','admin');
-$function$
+$function$;
 
 
 CREATE OR REPLACE FUNCTION public.notify_merchant_application_submitted()
@@ -486,7 +486,7 @@ begin
   end if;
   return new;
 end;
-$function$
+$function$;
 
 
 CREATE OR REPLACE FUNCTION public.notify_order_change()
@@ -506,7 +506,7 @@ begin
   end if;
   return new;
 end;
-$function$
+$function$;
 
 
 CREATE OR REPLACE FUNCTION public.owns_vendor(target_vendor uuid)
@@ -519,7 +519,7 @@ AS $function$
     select 1 from public.vendors as v
     where v.id = target_vendor and v.owner_id = auth.uid() and v.status = 'approved'
   );
-$function$
+$function$;
 
 
 CREATE OR REPLACE FUNCTION public.protect_application_review()
@@ -540,7 +540,7 @@ begin
   if new.owner_id <> auth.uid() then raise exception 'Application owner must be the current user'; end if;
   return new;
 end;
-$function$
+$function$;
 
 
 CREATE OR REPLACE FUNCTION public.protect_profile_role()
@@ -559,7 +559,7 @@ begin
   end if;
   return new;
 end;
-$function$
+$function$;
 
 
 CREATE OR REPLACE FUNCTION public.protect_vendor_approval()
@@ -576,7 +576,7 @@ begin
   end if;
   return new;
 end;
-$function$
+$function$;
 
 
 CREATE OR REPLACE FUNCTION public.rls_auto_enable()
@@ -607,7 +607,7 @@ BEGIN
      END IF;
   END LOOP;
 END;
-$function$
+$function$;
 
 
 CREATE OR REPLACE FUNCTION public.set_updated_at()
@@ -618,7 +618,7 @@ begin
   new.updated_at = now();
   return new;
 end;
-$function$
+$function$;
 
 alter table public."addresses" enable row level security;
 create policy "addresses_owner" on public."addresses" as permissive for ALL to public using (((user_id = auth.uid()) OR is_admin())) with check (((user_id = auth.uid()) OR is_admin()));

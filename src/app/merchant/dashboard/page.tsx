@@ -1,3 +1,2 @@
-import { redirect } from 'next/navigation';
-
-export default function RouteAlias() { redirect('/merchant'); }
+export { default } from "../page";
+export const dynamic = "force-dynamic";

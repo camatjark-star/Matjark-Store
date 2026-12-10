@@ -7,9 +7,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 function isProjectStorageUrl(value: string) { try { const configured = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL; return Boolean(configured && new URL(value).origin === new URL(configured).origin); } catch { return false; } }
 
-export async function updateCartItem(form: FormData) { const itemId = String(form.get("item_id") || ""); const qty = Math.trunc(Number(form.get("quantity"))); if (!itemId || !Number.isInteger(qty) || qty < 0 || qty > 99) return; const db = await createClient(); const { data: { user } } = await db.auth.getUser(); if (!user) redirect("/login"); const { data: item } = await db.from("cart_items").select("id,product:products(stock_quantity),cart:carts!inner(user_id)").eq("id", itemId).eq("cart.user_id", user.id).maybeSingle(); if (!item) return; if (qty === 0) await db.from("cart_items").delete().eq("id", itemId); else { const product = Array.isArray(item.product) ? item.product[0] : item.product; if (!product || qty > Number(product.stock_quantity)) return; await db.from("cart_items").update({ quantity: qty }).eq("id", itemId); } revalidatePath("/cart"); revalidatePath("/"); }
+export async function updateCartItem(form: FormData) { const itemId = String(form.get("item_id") || ""); const qty = Math.trunc(Number(form.get("quantity"))); if (!itemId || !Number.isInteger(qty) || qty < 0 || qty > 99) return; const db = await createClient(); const { data: { user } } = await db.auth.getUser(); if (!user) redirect("/login"); const { data: item } = await db.from("cart_items").select("id,product:products(stock_quantity),cart:carts!inner(user_id)").eq("id", itemId).eq("cart.user_id", user.id).maybeSingle(); if (!item) return; if (qty === 0) await db.from("cart_items").delete().eq("id", itemId); else { const product = Array.isArray(item.product) ? item.product[0] : item.product; if (!product || qty > Number(product.stock_quantity)) return; await db.from("cart_items").update({ quantity: qty }).eq("id", itemId); } revalidatePath("/cart"); revalidatePath("/store"); }
 
-export async function createParentOrder(form: FormData) { const addressId = String(form.get("address_id") || ""); const notes = String(form.get("notes") || "").slice(0, 1000); const paymentMethod = String(form.get("payment_method") || "cash"); const db = await createClient(); const { data: { user } } = await db.auth.getUser(); if (!user) redirect("/login?next=/checkout"); if (!addressId) redirect("/checkout?error=address"); if (!["cash", "vodafone_cash", "instapay"].includes(paymentMethod)) redirect("/checkout?error=payment"); const { data: address } = await db.from("addresses").select("id").eq("id", addressId).eq("user_id", user.id).maybeSingle(); if (!address) redirect("/checkout?error=address"); const { data, error } = await db.rpc("create_parent_order_with_options", { p_address_id: addressId, p_notes: notes || null, p_payment_method: paymentMethod }); if (error || !data?.length) redirect("/checkout?error=order"); revalidatePath("/cart"); revalidatePath("/account/orders"); revalidatePath("/admin/orders"); redirect(`/account/orders?placed=${encodeURIComponent(data[0].order_number)}`); }
+export async function createParentOrder(form: FormData) { const addressId = String(form.get("address_id") || ""); const notes = String(form.get("notes") || "").slice(0, 1000); const paymentMethod = String(form.get("payment_method") || "cash"); const db = await createClient(); const { data: { user } } = await db.auth.getUser(); if (!user) redirect("/login?next=/checkout"); if (!addressId) redirect("/checkout?error=address"); if (!["cash", "vodafone_cash", "instapay"].includes(paymentMethod)) redirect("/checkout?error=payment"); const { data: address } = await db.from("addresses").select("id").eq("id", addressId).eq("user_id", user.id).maybeSingle(); if (!address) redirect("/checkout?error=address"); const { data, error } = await db.rpc("create_parent_order_with_options", { p_address_id: addressId, p_notes: notes || null, p_payment_method: paymentMethod }); if (error || !data?.length) redirect("/checkout?error=order"); revalidatePath("/cart"); revalidatePath("/account/orders"); revalidatePath("/admin/orders"); redirect(`/checkout/success?order=${encodeURIComponent(data[0].order_number)}`); }
 
 export async function applyCouponToCart(form: FormData) {
   const { db, user } = await requireUser("/cart");
@@ -236,7 +236,7 @@ export async function duplicateAdminProduct(form: FormData) {
   redirect(`/admin/products/${copy.id}`);
 }
 
-export async function updateBannerStatus(form: FormData) { const { db } = await requireAdminPermission("marketing.manage", "/admin"); const id=String(form.get("banner_id")||"");const action=String(form.get("banner_action")||"");if(!id)return;if(action==="delete")await db.from("banners").delete().eq("id",id);else await db.from("banners").update({is_active:action==="activate"}).eq("id",id);revalidatePath("/admin/banners");revalidatePath("/"); }
+export async function updateBannerStatus(form: FormData) { const { db } = await requireAdminPermission("marketing.manage", "/admin"); const id=String(form.get("banner_id")||"");const action=String(form.get("banner_action")||"");if(!id)return;if(action==="delete")await db.from("banners").delete().eq("id",id);else await db.from("banners").update({is_active:action==="activate"}).eq("id",id);revalidatePath("/admin/banners");revalidatePath("/store"); }
 
 export async function saveCategory(form: FormData): Promise<boolean> { const { db }=await requireAdminPermission("catalog.manage", "/admin");const name=String(form.get("name")||"").trim().slice(0,100);const description=String(form.get("description")||"").trim().slice(0,1000);const image=String(form.get("image_url")||"").trim();const sort=Math.trunc(Number(form.get("sort_order")||0));if(!name|| !Number.isInteger(sort) || (image&&!isProjectStorageUrl(image)))return false;const slug=name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,"-").replace(/^-|-$/g,"").slice(0,80);const{error}=await db.from("categories").insert({name:{ar:name,en:name},description:{ar:description,en:description},slug,image_url:image||null,sort_order:sort,is_active:true});if(error)return false;revalidatePath("/admin/categories");revalidatePath("/categories");return true; }
 
@@ -419,6 +419,31 @@ export async function postMerchantFinanceCorrection(form: FormData) {
   revalidatePath("/admin/settlements");revalidatePath("/merchant/finances");revalidatePath("/merchant/transactions");redirect("/admin/settlements?saved=1");
 }
 
+export async function previewMerchantLedgerBackfill(form: FormData) {
+  const { db } = await requireAdminPermission("settlements.manage", "/admin/settlements");
+  const rawVendor = String(form.get("vendor_id") || "").trim();
+  const vendor = rawVendor && /^[0-9a-f-]{36}$/i.test(rawVendor) ? rawVendor : null;
+  if (rawVendor && !vendor) redirect("/admin/settlements?error=backfill");
+  const rawRate = String(form.get("fallback_rate") || "").trim();
+  const rate = rawRate ? Number(rawRate) : null;
+  if (rate !== null && (!Number.isFinite(rate) || rate < 0 || rate > 100)) redirect("/admin/settlements?error=backfill");
+  const { data, error } = await db.rpc("preview_merchant_ledger_backfill", { p_vendor_id: vendor, p_fallback_rate: rate });
+  const run = Array.isArray(data) ? data[0] : data;
+  if (error || !run?.run_id) redirect("/admin/settlements?error=backfill");
+  revalidatePath("/admin/settlements");
+  redirect(`/admin/settlements?backfill=${run.run_id}`);
+}
+
+export async function commitMerchantLedgerBackfill(form: FormData) {
+  const { db } = await requireAdminPermission("settlements.manage", "/admin/settlements");
+  const id = String(form.get("run_id") || "");
+  if (!/^[0-9a-f-]{36}$/i.test(id)) redirect("/admin/settlements?error=backfill");
+  const { error } = await db.rpc("commit_merchant_ledger_backfill", { p_run_id: id });
+  if (error) redirect(`/admin/settlements?backfill=${id}&error=backfill_commit`);
+  revalidatePath("/admin/settlements"); revalidatePath("/merchant/finances"); revalidatePath("/merchant/transactions");
+  redirect("/admin/settlements?backfilled=1");
+}
+
 export async function createCommissionRule(form: FormData) {
   const { db,user }=await requireAdminPermission("commissions.manage","/admin/commissions");
   const vendor=String(form.get("vendor_id")||"")||null; const category=String(form.get("category_id")||"")||null;
@@ -480,11 +505,11 @@ export async function deleteCategory(form: FormData) {
   if (!error) { revalidatePath("/admin/categories"); revalidatePath("/categories"); }
 }
 
-export async function markNotificationRead(form: FormData) { const {db,user}=await requireUser();const id=String(form.get("notification_id")||"");if(!id)return;await db.from("notifications").update({is_read:true}).eq("id",id).eq("user_id",user.id);revalidatePath("/account/notifications");revalidatePath("/"); }
+export async function markNotificationRead(form: FormData) { const {db,user}=await requireUser();const id=String(form.get("notification_id")||"");if(!id)return;await db.from("notifications").update({is_read:true}).eq("id",id).eq("user_id",user.id);revalidatePath("/account/notifications");revalidatePath("/store"); }
 
-export async function markAllNotificationsRead() { const { db, user } = await requireUser(); await db.from("notifications").update({ is_read: true }).eq("user_id", user.id).eq("is_archived", false).eq("is_read", false); revalidatePath("/account/notifications"); revalidatePath("/"); }
+export async function markAllNotificationsRead() { const { db, user } = await requireUser(); await db.from("notifications").update({ is_read: true }).eq("user_id", user.id).eq("is_archived", false).eq("is_read", false); revalidatePath("/account/notifications"); revalidatePath("/store"); }
 
-export async function archiveNotification(form: FormData) { const { db, user } = await requireUser(); const id = String(form.get("notification_id") || "").trim(); if (!id) return; await db.from("notifications").update({ is_archived: true }).eq("id", id).eq("user_id", user.id); revalidatePath("/account/notifications"); revalidatePath("/"); }
+export async function archiveNotification(form: FormData) { const { db, user } = await requireUser(); const id = String(form.get("notification_id") || "").trim(); if (!id) return; await db.from("notifications").update({ is_archived: true }).eq("id", id).eq("user_id", user.id); revalidatePath("/account/notifications"); revalidatePath("/store"); }
 
 export async function moderateProduct(form:FormData){const{db}=await requireAdminPermission("catalog.manage", "/admin");const id=String(form.get("product_id")||"");const active=String(form.get("is_available")||"")==="true";if(!/^[0-9a-f-]{36}$/i.test(id))return;const{error}=await db.from("products").update({is_available:active}).eq("id",id);if(!error){revalidatePath("/admin/products");revalidatePath("/products");}}
 
@@ -496,7 +521,7 @@ export async function setProductFeatured(form: FormData) {
   const { data, error } = await db.from("products").update({ is_featured: isFeatured }).eq("id", productId).select("id").maybeSingle();
   if (error || !data) redirect("/admin/products?error=featured");
   revalidatePath("/admin/products");
-  revalidatePath("/");
+  revalidatePath("/store");
   revalidatePath("/products");
 }
 
@@ -564,7 +589,7 @@ export async function importAdminProducts(form: FormData) {
   const { error } = await db.from("products").insert(products);
   if (error) redirect(`/admin/products?error=${error.code === "23505" ? "csv_duplicate" : "csv_save"}`);
   await db.from("audit_logs").insert({ actor_id: user.id, action: "products_imported", entity_type: "product", metadata: { count: products.length, source: "csv" } });
-  revalidatePath("/admin/products"); revalidatePath("/"); revalidatePath("/products");
+  revalidatePath("/admin/products"); revalidatePath("/store"); revalidatePath("/products");
   redirect(`/admin/products?imported=${products.length}`);
 }
 export async function deleteAdminProduct(form: FormData): Promise<void> {

@@ -4,6 +4,7 @@ import { Archive, CheckCheck } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import { localized } from "@/lib/marketplace";
 import { archiveNotification, markAllNotificationsRead, markNotificationRead } from "@/app/actions";
+import { PushSubscriptionToggle } from "@/components/notifications/push-subscription-toggle";
 
 export const metadata: Metadata = { title: "الإشعارات", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
@@ -15,6 +16,7 @@ export default async function NotificationsPage() {
   const unread = (data ?? []).some((notification) => !notification.is_read);
 
   return <section className="mx-auto max-w-3xl px-4 py-8">
+    <PushSubscriptionToggle />
     <div className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-2xl font-black">الإشعارات</h1>
       {unread ? <form action={markAllNotificationsRead}><button className="inline-flex items-center gap-2 rounded-xl border border-[var(--line)] px-3 py-2 text-sm font-bold"><CheckCheck size={17} />تحديد الكل كمقروء</button></form> : null}
     </div>

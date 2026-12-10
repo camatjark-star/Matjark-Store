@@ -1,31 +1,32 @@
 # MATJARK Production Readiness
 
-Status: **Implementation in progress; not cleared for production deployment.**
+Status: **Local completion verified; production rollout still needs external configuration.**
 
-## Ready in code, pending database verification
+## Verified
 
-- Merchant ledger accrues once when a merchant order transitions to delivered. The commission rate and commission amount are snapshotted in the ledger row.
-- Merchant balance, reserved payout, and available balance are calculated from ledger/settlement records.
-- Settlements support reservation, partial/full amounts within available balance, manual confirmation with a transfer reference, rejection, and audited append-only payout/correction entries.
-- Commission rules support a global fallback and active date-scoped vendor/category rules, with vendor+category rules taking precedence over vendor-only and category-only rules.
-- Support tickets support customer or merchant requests, order association, conversation replies, internal staff notes, priority/status changes, and in-app notifications.
-- Staff grants include support, commissions, and settlements, enforced by application authorization and PostgreSQL permission checks.
+- Migrations `0054`–`0059` are applied to the isolated local Supabase project; 59 migrations are present.
+- `supabase db lint --local` reports no schema errors.
+- `supabase test db --local` passes 106 pgTAP assertions across four database test files.
+- TypeScript, ESLint, localization checks, and the production build passed after the final code change.
+- Database workflow coverage exercises customer and merchant tickets, ticket visibility boundaries, merchant order delivery, commission accrual, staff commission management, ledger immutability, internal support notes, settlement confirmation, and balance reconciliation.
+- Authenticated local API E2E (`npm run test:e2e:finance-support`) passes using customer, merchant, and permission-scoped staff accounts against Supabase Auth and PostgREST. It verifies ledger accrual, commission snapshots, support access controls, settlement recording, and the final balance.
+- `npm run test:integration:push` passes with simulated expired (410) and transient (503) delivery outcomes.
+- Playwright passes all six customer, merchant, and scoped-administrator journeys in desktop Chromium (1440×900) and Pixel 7 mobile Chromium. Coverage includes attachment upload and signed download, archived PDF invoices, push subscription/outbox creation, finance and commission actions, historical ledger backfill preview/commit, role/data isolation, and signed/idempotent/retried webhook events.
 
-## Mandatory before production
+## Before production
 
-1. Start a local Supabase database and apply migrations through 0053 in a disposable local environment.
-2. Run `supabase db lint --local` and `supabase test db --local`; resolve every migration and pgTAP failure.
-3. Run authenticated end-to-end tests for customer tickets, merchant-scoped ledger visibility, commission accrual, staff permission boundaries, settlement reservation/confirmation/rejection, and order status transitions.
-4. Review the initial commission fallback rate and explicitly decide whether/how historical delivered orders receive opening ledger entries. The migration intentionally does not backfill them.
-5. Confirm commission calculation policy, especially discount responsibility, mixed-category products, refunds/returns, and any merchant-paid fees.
-6. Configure production Supabase credentials, OAuth provider, domain, and email delivery. Configure a real payment provider/webhook before exposing automatic online payment.
-7. Configure payout proof storage, support attachment storage, and Web Push/VAPID only if those workflows are required.
-8. Complete cross-device RTL/responsive and production deployment checks.
+1. Supply production Supabase URL and keys, Auth providers, OAuth/email configuration as required, domain, and hosting; deploy migrations through the normal reviewed production pipeline.
+2. Configure a VAPID public/private pair, `VAPID_SUBJECT`, and `PUSH_DELIVERY_SECRET`; schedule the push delivery worker. Real push-provider delivery has not been tested.
+3. Connect the chosen payment gateway. The local endpoint uses a timestamped HMAC envelope and normalized event shape; gateway-native signature formats require a provider adapter or mapping. Supply webhook secrets, enable the provider, and schedule webhook retries. No live payment credentials are present.
+4. Operators must approve historical commission terms before running the backfill against production records. The local preview/commit, reconciliation, and duplicate-prevention flow is tested.
+5. Agree finance policy for mixed-category orders, merchant-paid fees, refunds, and future category changes. Current commission matching uses the configured vendor/category rate.
+6. Execute bank/mobile wallet transfers outside MATJARK and record the confirmation reference; the app does not move funds.
+7. Validate production Supabase Storage policies/bucket and review the completed responsive journeys on target physical devices if required by release policy.
 
-## External money movement
+## Money movement
 
-MATJARK records settlement decisions and transfer references but does not send payouts. Vodafone Cash/InstaPay receipt approval remains a manual payment review flow. No automatic collection, refund, or payout should be represented as active until a provider integration is configured and verified.
+MATJARK records settlement decisions, ledger entries, and transfer references. Operators execute bank/mobile-wallet transfers outside the app and record the reference. The app does not claim to initiate or verify those external transfers.
 
-## Current checks
+## Known limits
 
-TypeScript, ESLint, localization, and production build checks all passed in the final post-edit run. Local database checks were attempted but could not connect to `127.0.0.1:54322`; PostgreSQL migration and pgTAP results are not yet verified.
+Locally implementable flows are complete and verified. Production credentials and provider configuration are not present in this workspace, and no live gateway, external push service, payout transfer, production deployment, or physical-device run was performed.

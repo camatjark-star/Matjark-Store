@@ -34,7 +34,7 @@ const merchantItems: { label: string; href: string; Icon: LucideIcon }[] = [
   { label: "المنتجات", href: "/merchant/products", Icon: Package },
   { label: "التصنيفات", href: "/merchant/categories", Icon: ListTree },
   { label: "الطلبات", href: "/merchant/orders", Icon: ClipboardList },
-  { label: "الإشعارات", href: "/account/notifications", Icon: Activity },
+  { label: "الإشعارات", href: "/merchant/notifications", Icon: Activity },
   { label: "الدعم", href: "/account/support", Icon: Activity },
   { label: "المبيعات", href: "/merchant/sales", Icon: ChartNoAxesCombined },
   { label: "الحسابات والمستحقات", href: "/merchant/finances", Icon: WalletCards },

@@ -1,3 +1,5 @@
-import { redirect } from 'next/navigation';
+import AdminSettingsPage from "../settings/page";
 
-export default function RouteAlias() { redirect('/admin/settings?tab=payments'); }
+export default function AdminPaymentMethodsPage() {
+  return <AdminSettingsPage searchParams={Promise.resolve({ tab: "payments" })} />;
+}

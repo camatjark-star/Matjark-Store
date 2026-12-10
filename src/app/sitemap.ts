@@ -8,7 +8,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const base = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
   const { indexing } = await getPublicSeoSettings();
   if (!indexing) return [];
-  const fixed: MetadataRoute.Sitemap = ["", "/products", "/categories", "/stores", "/about", "/contact", "/privacy", "/terms", "/faq", "/become-merchant"].map((path) => ({
+  const fixed: MetadataRoute.Sitemap = ["", "/store", "/products", "/categories", "/stores", "/about", "/contact", "/privacy", "/terms", "/faq", "/become-merchant"].map((path) => ({
     url: `${base}${path}`,
     changeFrequency: "daily",
     priority: path ? 0.6 : 1,

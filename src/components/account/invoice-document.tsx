@@ -5,11 +5,12 @@ import { formatPrice, localized } from "@/lib/marketplace";
 import { paymentMethodLabel, statusLabel } from "@/lib/localization";
 import { PrintInvoiceButton } from "@/components/account/print-invoice-button";
 import { PaymentReceiptUpload } from "@/components/account/payment-receipt-upload";
+import { archiveInvoice } from "@/lib/invoice-archive";
 export async function InvoiceDocument({ id, preview = false, access = "customer" }: { id: string; preview?: boolean; access?: "customer" | "merchant" | "admin" }) {
   const { db, user } = await requireUser();
-  const { data: order } = await db.from("orders").select("id,order_number,customer_id,vendor_id,total_amount,subtotal,tax_amount,delivery_fee,discount_amount,coupon_code,payment_method,payment_status,created_at,customer:profiles(full_name,email,phone),vendor:vendors(business_name,email,phone,store_address),items:order_items(id,product_name,quantity,unit_price,tax_amount,discount_amount,total_amount)")
+  const { data: order, error: orderError } = await db.from("orders").select("id,order_number,customer_id,vendor_id,total_amount,subtotal,tax_amount,delivery_fee,discount_amount,coupon_code,payment_method,payment_status,created_at,customer:profiles!orders_customer_id_fkey(full_name,email,phone),vendor:vendors(business_name,email,phone,store_address),items:order_items(id,product_name,quantity,unit_price,tax_amount,discount_amount,total_amount)")
     .eq("id", id).maybeSingle();
-  if (!order) notFound();
+  if (!order || orderError) notFound();
   const isCustomer = order.customer_id === user.id;
   let canViewOrder = isCustomer;
   let canReviewPayments = isCustomer;
@@ -41,11 +42,14 @@ export async function InvoiceDocument({ id, preview = false, access = "customer"
   }
   if (!canViewOrder) notFound();
   const [{ data: invoice }, { data: payment }, { data: checkoutDetails }] = await Promise.all([
-    db.from("invoices").select("invoice_number,created_at").eq("order_id", order.id).maybeSingle(),
+    db.from("invoices").select("id,invoice_number,created_at,pdf_storage_path").eq("order_id", order.id).maybeSingle(),
     db.from("payments").select("id,provider_reference,status,amount,currency,method,receipt_path,receipt_submitted_at").eq("order_id", order.id).maybeSingle(),
     db.rpc("get_public_checkout_details"),
   ]);
   const paymentMethods = (checkoutDetails as { methods?: { id: string; label: string; account: string; account_name: string; instructions: string; qr_url: string }[] } | null)?.methods ?? [];
+  if (invoice && !invoice.pdf_storage_path) {
+    try { await archiveInvoice(invoice.id); } catch { /* Invoice viewing and printing remain available during archive outages. */ }
+  }
   const paymentDetails = paymentMethods.find((method) => method.id === payment?.method);
   const { data: receipt } = payment?.receipt_path && canReviewPayments
     ? await db.storage.from("payment-receipts").createSignedUrl(payment.receipt_path, 300)
@@ -54,7 +58,7 @@ export async function InvoiceDocument({ id, preview = false, access = "customer"
   const store = Array.isArray(order.vendor) ? order.vendor[0] : order.vendor;
   const items = order.items ?? [];
   return <main dir="rtl" className={`mx-auto max-w-3xl px-4 py-8 print:max-w-none print:p-0 ${preview ? "invoice-preview" : ""}`}>
-    <div className="mb-4 flex justify-end print:hidden"><PrintInvoiceButton /></div>
+    <div className="mb-4 flex flex-wrap justify-end gap-2 print:hidden"><a href={`/api/invoices/${invoice?.id}/download`} className="rounded-xl border border-[var(--line)] px-4 py-2 text-sm font-bold">Download archived PDF</a><PrintInvoiceButton /></div>
     <article className="rounded-2xl border border-[var(--line)] bg-white p-6 print:rounded-none print:border-0 print:p-0 sm:p-10">
       <header className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--line)] pb-5"><div><p className="text-xs font-bold text-[var(--brand-orange)]">متجرك | فاتورة</p><h1 className="mt-1 text-2xl font-black">فاتورة الطلب</h1><p className="mt-2 text-sm text-[var(--muted)]">رقم الفاتورة: {invoice?.invoice_number ?? order.order_number}</p></div><div className="text-sm"><p>رقم الطلب: <b>{order.order_number}</b></p><p className="mt-1">التاريخ: {new Date(invoice?.created_at ?? order.created_at).toLocaleDateString("ar-EG")}</p></div></header>
       <section className="grid gap-4 py-5 sm:grid-cols-2"><div><h2 className="text-xs font-bold text-[var(--muted)]">بيانات العميل</h2><p className="mt-1 font-bold">{customer?.full_name || "عميل"}</p><p className="text-sm">{customer?.email || ""}</p><p className="text-sm">{customer?.phone || ""}</p></div><div><h2 className="text-xs font-bold text-[var(--muted)]">المتجر</h2><p className="mt-1 font-bold">{store?.business_name || "متجر"}</p><p className="text-sm">{store?.phone || ""}</p><p className="text-sm">{store?.store_address || ""}</p></div></section>

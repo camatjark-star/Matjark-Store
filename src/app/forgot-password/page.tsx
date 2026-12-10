@@ -1,3 +1,1 @@
-import { redirect } from 'next/navigation';
-
-export default function RouteAlias() { redirect('/reset-password'); }
+export { default, metadata } from "../reset-password/page";

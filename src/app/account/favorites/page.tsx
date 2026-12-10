@@ -1,3 +1,2 @@
-import { redirect } from 'next/navigation';
-
-export default function RouteAlias() { redirect('/favorites'); }
+export { default, metadata } from "../../favorites/page";
+export const dynamic = "force-dynamic";
