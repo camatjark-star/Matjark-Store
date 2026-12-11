@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { requireAdminPermission, requireMerchant, requireSuperAdmin, requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { normalizeAdminProductCsvHeaders } from "@/lib/admin-product-import";
 
 function isProjectStorageUrl(value: string) { try { const configured = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL; return Boolean(configured && new URL(value).origin === new URL(configured).origin); } catch { return false; } }
 
@@ -592,7 +593,7 @@ export async function importAdminProducts(form: FormData) {
   if (content.includes("\0")) redirect("/admin/products?error=csv_format");
   const rows = parseProductsCsv(content);
   if (!rows?.length) redirect("/admin/products?error=csv_format");
-  const headers = rows[0].map((value) => value.trim().toLowerCase());
+  const headers = normalizeAdminProductCsvHeaders(rows[0]);
   const required = ["vendor_id", "category_id", "name", "price", "stock_quantity"];
   const supported = new Set([...required, "description", "discount_price", "sku", "barcode", "tax_rate", "preparation_minutes", "images_json", "specifications_json", "is_available", "is_featured"]);
   if (new Set(headers).size !== headers.length || required.some((key) => !headers.includes(key)) || headers.some((key) => !supported.has(key))) redirect("/admin/products?error=csv_headers");

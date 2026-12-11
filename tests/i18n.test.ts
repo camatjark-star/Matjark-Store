@@ -36,10 +36,14 @@ test("shared number, date, currency, and canonical status formatters are localiz
   assert.ok(formatDate("2026-12-10T10:00:00Z", { locale: "ar" }).length > 0);
   assert.equal(statusLabel("pending"), "بانتظار التأكيد");
   assert.equal(paymentStatusLabel("pending"), "بانتظار تأكيد الدفع");
+  assert.equal(paymentStatusLabel("unexpected_status"), "حالة دفع غير معروفة");
   assert.equal(paymentStatusLabel("paid", "en"), "Payment confirmed");
   assert.equal(statusLabel("out_for_delivery"), "خرج للتوصيل");
+  assert.equal(statusLabel("unexpected_status"), "حالة غير معروفة");
   assert.equal(paymentMethodLabel("bank_transfer"), "تحويل بنكي");
+  assert.equal(paymentMethodLabel("other"), "طريقة دفع أخرى");
   assert.equal(roleLabel("vendor"), "تاجر");
+  assert.equal(roleLabel("unexpected_role"), "مستخدم");
 });
 
 test("currency conversion requires valid rates, rounds to destination precision, and blocks mixed totals", () => {

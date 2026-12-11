@@ -6,11 +6,11 @@ function safeName(value:string){return value.normalize('NFKD').replace(/[^a-zA-Z
 export async function GET(request:Request){
   const {db}=await requireAdminPermission('catalog.manage','/admin/products');
   const params=new URL(request.url).searchParams;const format=params.get('format')??'csv';
-  if(!['csv','xlsx','pdf'].includes(format))return Response.json({error:'Unsupported format'},{status:400});
+  if(!['csv','xlsx','pdf'].includes(format))return Response.json({error:'صيغة التصدير غير مدعومة.'},{status:400});
   const vendorId=params.get('vendor_id');const all=params.get('all')==='true';
   if(!all&&(!vendorId||!/^[0-9a-f-]{36}$/i.test(vendorId)))return Response.json({error:'اختر متجراً محدداً أو فعّل تصدير المنصة.'},{status:400});
-  let storeName='all-stores';
-  if(vendorId){const {data:vendor,error}=await db.from('vendors').select('id,business_name,slug').eq('id',vendorId).maybeSingle();if(error||!vendor)return Response.json({error:'المتجر غير موجود.'},{status:404});storeName=vendor.slug||safeName(vendor.business_name);}
+  let storeName='all-stores';let storeDisplayName='كل المتاجر';
+  if(vendorId){const {data:vendor,error}=await db.from('vendors').select('id,business_name,slug').eq('id',vendorId).maybeSingle();if(error||!vendor)return Response.json({error:'المتجر غير موجود.'},{status:404});storeName=vendor.slug||safeName(vendor.business_name);storeDisplayName=vendor.business_name;}
   const selected=(params.get('ids')??'').split(',').filter((id)=>/^[0-9a-f-]{36}$/i.test(id));
   const category=params.get('category');const categoryId=category&&/^[0-9a-f-]{36}$/i.test(category)?category:null;
   const available=params.get('available');const availability=available==='true'||available==='false'?available:null;
@@ -28,8 +28,8 @@ export async function GET(request:Request){
     rows.push(...(data??[]).map((r)=>({...r,category:r.category??r.internal_category})));
     if(!data||data.length<pageSize)break;
   }
-  const date=new Date().toISOString().slice(0,10);
-  const title=`${vendorId?storeName:'MATJARK all stores'} · ${rows.length} products · ${date}`;
+  const date=new Date().toISOString().slice(0,10);const displayDate=new Date().toLocaleDateString('ar-EG');
+  const title=`تقرير ${storeDisplayName} · ${rows.length} منتج · ${displayDate}`;
   let body:BodyInit;let type:string;if(format==='xlsx'){body=await xlsxProducts(rows,title);type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';}else if(format==='pdf'){body=await pdfProducts(rows,title);type='application/pdf';}else{body=new TextEncoder().encode(csvProducts(rows));type='text/csv; charset=utf-8';}
   return new Response(body,{headers:{'Content-Type':type,'Content-Disposition':`attachment; filename="products-${safeName(storeName)}-${date}.${format}"`,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 }

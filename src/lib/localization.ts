@@ -29,18 +29,19 @@ const statusLabels: Record<string, string> = {
 };
 
 const paymentMethodLabels: Record<string, string> = {
-  apple_pay: "Apple Pay",
+  apple_pay: "أبل باي",
   bank_transfer: "تحويل بنكي",
   cash: "نقداً",
   cash_on_delivery: "الدفع عند الاستلام",
   card: "بطاقة بنكية",
   cod: "الدفع عند الاستلام",
-  google_pay: "Google Pay",
-  instapay: "InstaPay",
+  google_pay: "جوجل باي",
+  instapay: "إنستاباي",
   myfatoorah: "بوابة ماي فاتورة",
   online: "دفع إلكتروني",
-  stripe: "بوابة Stripe",
+  stripe: "بوابة سترايب",
   vodafone_cash: "محفظة فودافون كاش",
+  other: "طريقة دفع أخرى",
 };
 
 const roleLabels: Record<string, string> = {
@@ -51,6 +52,14 @@ const roleLabels: Record<string, string> = {
   merchant: "تاجر",
   vendor: "تاجر",
   super_admin: "مالك التطبيق",
+};
+
+const financeEntryLabels: Record<string, string> = {
+  order_accrual: "استحقاق طلب",
+  commission: "عمولة",
+  adjustment: "تعديل",
+  reversal: "عكس قيد",
+  payout: "تسوية مدفوعة",
 };
 
 const escapedUnicode = /\\u[0-9a-f]{4}/gi;
@@ -74,11 +83,12 @@ export function statusLabel(value: string, locale?: string): string {
   const commonStatuses: Record<string, TranslationKey> = {
     active: "status.active", inactive: "status.inactive", approved: "status.approved", archived: "status.archived", draft: "status.draft", open: "status.open",
     processing: "status.processing", under_review: "status.under_review", needs_changes: "status.needs_changes", new: "status.new", resolved: "status.resolved",
-    closed: "status.closed", waiting_customer: "status.waiting_customer", in_progress: "status.in_progress", paid: "paymentStatus.paid", unpaid: "paymentStatus.unpaid",
+    closed: "status.closed", waiting_customer: "status.waiting_customer", in_progress: "status.in_progress", preview: "status.preview", posted: "status.posted",
+    suspended: "status.suspended", paid: "paymentStatus.paid", unpaid: "paymentStatus.unpaid",
     failed: "paymentStatus.failed", rejected: "paymentStatus.rejected",
   };
   const key = orderStatuses[normalized] ?? commonStatuses[normalized];
-  return key ? t(key, { locale }) : statusLabels[normalized] ?? displayText(value);
+  return key ? t(key, { locale }) : statusLabels[normalized] ?? financeEntryLabels[normalized] ?? (/[\u0600-\u06ff]/.test(value) ? displayText(value) : t("status.unknown", { locale }));
 }
 
 export function paymentStatusLabel(value: string, locale?: string): string {
@@ -89,7 +99,7 @@ export function paymentStatusLabel(value: string, locale?: string): string {
     partially_refunded: "paymentStatus.partially_refunded",
   };
   const key = keys[normalized];
-  return key ? t(key, { locale }) : displayText(value);
+  return key ? t(key, { locale }) : t("paymentStatus.unknown", { locale });
 }
 
 export function paymentMethodLabel(value: string, locale?: string): string {
@@ -97,10 +107,10 @@ export function paymentMethodLabel(value: string, locale?: string): string {
   const keys: Record<string, TranslationKey> = {
     apple_pay: "paymentMethod.apple_pay", bank_transfer: "paymentMethod.bank_transfer", cash: "paymentMethod.cash", cash_on_delivery: "paymentMethod.cash_on_delivery",
     card: "paymentMethod.card", cod: "paymentMethod.cod", google_pay: "paymentMethod.google_pay", instapay: "paymentMethod.instapay",
-    myfatoorah: "paymentMethod.myfatoorah", online: "paymentMethod.online", stripe: "paymentMethod.stripe", vodafone_cash: "paymentMethod.vodafone_cash",
+    myfatoorah: "paymentMethod.myfatoorah", online: "paymentMethod.online", stripe: "paymentMethod.stripe", vodafone_cash: "paymentMethod.vodafone_cash", other: "paymentMethod.other",
   };
   const key = keys[normalized];
-  return key ? t(key, { locale }) : paymentMethodLabels[normalized] ?? displayText(value);
+  return key ? t(key, { locale }) : paymentMethodLabels[normalized] ?? t("paymentMethod.other", { locale });
 }
 
 export function roleLabel(value: string, locale?: string): string {
@@ -109,5 +119,5 @@ export function roleLabel(value: string, locale?: string): string {
     admin: "role.admin", customer: "role.customer", driver: "role.driver", guest: "role.guest", merchant: "role.merchant", vendor: "role.vendor", super_admin: "role.super_admin",
   };
   const key = keys[normalized];
-  return key ? t(key, { locale }) : roleLabels[normalized] ?? displayText(value);
+  return key ? t(key, { locale }) : roleLabels[normalized] ?? t("role.unknown", { locale });
 }

@@ -7,7 +7,7 @@ export async function GET(request:Request){
   const {db,vendor}=await requireMerchant('/merchant/products');
   const params=new URL(request.url).searchParams;
   const format=params.get('format')??'csv';
-  if(!['csv','xlsx','pdf'].includes(format))return Response.json({error:'Unsupported format'},{status:400});
+  if(!['csv','xlsx','pdf'].includes(format))return Response.json({error:'صيغة التصدير غير مدعومة.'},{status:400});
   const selected=(params.get('ids')??'').split(',').filter((id)=>/^[0-9a-f-]{36}$/i.test(id));
   const category=params.get('category');
   const categoryId=category&&/^[0-9a-f-]{36}$/i.test(category)?category:null;
@@ -36,7 +36,7 @@ export async function GET(request:Request){
   const date=new Date().toISOString().slice(0,10);
   const safeSlug=vendor.slug?.replace(/[^a-zA-Z0-9_-]/g,'-')||'store';
   const filename=`products-${safeSlug}-${date}.${format}`;
-  const title=`${vendor.business_name} · ${rows.length} products · ${date}`;
+  const title=`تقرير ${vendor.business_name} · ${rows.length} منتج · ${new Date().toLocaleDateString('ar-EG')}`;
   let body:BodyInit;
   let type:string;
   if(format==='xlsx'){

@@ -1,1 +1,1 @@
-vendor_id,category_id,name,description,price,discount_price,stock_quantity,sku,barcode,tax_rate,preparation_minutes,images_json,specifications_json,is_available,is_featured
+معرف المتجر,معرف القسم,اسم المنتج,الوصف,السعر,سعر الخصم,الكمية,رمز SKU,الباركود,نسبة الضريبة,مدة التحضير بالدقائق,الصور (JSON),المواصفات (JSON),متاح,مميز

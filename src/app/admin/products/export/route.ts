@@ -11,6 +11,7 @@ function cell(value: unknown) {
 export async function GET() {
   const { db } = await requireAdminPermission("catalog.manage");
   const columns = ["vendor_id", "category_id", "name", "description", "price", "discount_price", "stock_quantity", "sku", "barcode", "tax_rate", "preparation_minutes", "images_json", "specifications_json", "is_available", "is_featured"] as const;
+  const labels = ["معرف المتجر", "معرف القسم", "اسم المنتج", "الوصف", "السعر", "سعر الخصم", "الكمية", "رمز SKU", "الباركود", "نسبة الضريبة", "مدة التحضير بالدقائق", "الصور (JSON)", "المواصفات (JSON)", "متاح", "مميز"];
   const select = "vendor_id,category_id,name,description,price,discount_price,stock_quantity,sku,barcode,tax_rate,preparation_minutes,images,specifications,is_available,is_featured";
   const rows: Record<string, unknown>[] = [];
   for (let offset = 0; ; offset += 1000) {
@@ -19,7 +20,7 @@ export async function GET() {
     rows.push(...(data ?? []) as unknown as Record<string, unknown>[]);
     if ((data?.length ?? 0) < 1000) break;
   }
-  const csv = `\uFEFF${columns.join(",")}\r\n${rows.map((row) => columns.map((key) => cell(key === "images_json" ? row.images : key === "specifications_json" ? row.specifications : key === "name" || key === "description" ? (row[key] as Record<string, unknown> | null)?.ar ?? (row[key] as Record<string, unknown> | null)?.en : row[key])).join(",")).join("\r\n")}`;
+  const csv = `\uFEFF${labels.join(",")}\r\n${rows.map((row) => columns.map((key) => cell(key === "images_json" ? row.images : key === "specifications_json" ? row.specifications : key === "name" || key === "description" ? (row[key] as Record<string, unknown> | null)?.ar ?? (row[key] as Record<string, unknown> | null)?.en : row[key])).join(",")).join("\r\n")}`;
   return new Response(csv, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
