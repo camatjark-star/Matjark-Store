@@ -32,7 +32,8 @@ test("push outbox removes 410 endpoints and retries temporary delivery failures"
   const expiredResult=await dispatchPushBatch(admin,async()=>{const error=Object.assign(new Error("gone"),{statusCode:410});throw error;},1);
   assert.ok(expiredResult.expired>=1);
   const {data:deleted,error:deletedError}=await admin.from("web_push_subscriptions").select("id").eq("endpoint",expired.endpoint);assert.ifError(deletedError);assert.equal(deleted?.length,0);
-  const {data:delivered,error:deliveredError}=await admin.from("push_delivery_outbox").select("status").eq("id",expired.outboxId).single();assert.ifError(deliveredError);assert.equal(delivered.status,"delivered");
+  const {data:delivered,error:deliveredError}=await admin.from("push_delivery_outbox").select("status").eq("id",expired.outboxId).single();assert.ifError(deliveredError);assert.equal(delivered.status,"dead");
+  const {data:expiredAttempt,error:expiredAttemptError}=await admin.from("push_delivery_attempts").select("status").eq("notification_id",expired.notificationId).single();assert.ifError(expiredAttemptError);assert.equal(expiredAttempt.status,"expired");
 
   const retryUser=await createRecipient("retry");const retry=await enqueue(retryUser,"503");
   assert.ifError((await admin.from("push_delivery_outbox").update({next_attempt_at:"2000-01-01T00:00:00.000Z"}).eq("id",retry.outboxId)).error);
@@ -40,4 +41,24 @@ test("push outbox removes 410 endpoints and retries temporary delivery failures"
   assert.ok(retryResult.retried>=1);
   const {data:pending,error:pendingError}=await admin.from("push_delivery_outbox").select("status,attempts,next_attempt_at,last_error").eq("id",retry.outboxId).single();assert.ifError(pendingError);
   assert.equal(pending.status,"pending");assert.equal(pending.attempts,1);assert.ok(new Date(pending.next_attempt_at).getTime()>Date.now());assert.equal(pending.last_error,"temporary provider outage");
+
+  const partialUser=await createRecipient("partial");const partial=await enqueue(partialUser,"first");
+  const secondEndpoint=`https://push.invalid/${prefix}/second`;
+  assert.ifError((await admin.from("web_push_subscriptions").insert({user_id:partialUser,endpoint:secondEndpoint,p256dh:Buffer.alloc(32,6).toString("base64url"),auth:Buffer.alloc(16,9).toString("base64url")})).error);
+  assert.ifError((await admin.from("push_delivery_outbox").update({next_attempt_at:"2000-01-01T00:00:00.000Z"}).eq("id",partial.outboxId)).error);
+  let firstEndpointSends=0;let secondEndpointSends=0;
+  const partialFirst=await dispatchPushBatch(admin,async(subscription)=>{
+    if(subscription.endpoint===partial.endpoint){firstEndpointSends++;return;}
+    secondEndpointSends++;throw Object.assign(new Error("temporary provider outage"),{statusCode:503});
+  },1);
+  assert.equal(partialFirst.retried,1);assert.equal(firstEndpointSends,1);assert.equal(secondEndpointSends,1);
+  const {data:attemptRows,error:attemptRowsError}=await admin.from("push_delivery_attempts").select("status").eq("notification_id",partial.notificationId);assert.ifError(attemptRowsError);
+  assert.deepEqual((attemptRows||[]).map(row=>row.status).sort(),["delivered","failed"]);
+  assert.ifError((await admin.from("push_delivery_outbox").update({next_attempt_at:"2000-01-01T00:00:00.000Z"}).eq("id",partial.outboxId)).error);
+  const partialSecond=await dispatchPushBatch(admin,async(subscription)=>{
+    if(subscription.endpoint===partial.endpoint){firstEndpointSends++;throw new Error("successful devices must not be retried");}
+    secondEndpointSends++;
+  },1);
+  assert.equal(partialSecond.delivered,1);assert.equal(firstEndpointSends,1);assert.equal(secondEndpointSends,2);
+  const {data:partialOutbox,error:partialOutboxError}=await admin.from("push_delivery_outbox").select("status").eq("id",partial.outboxId).single();assert.ifError(partialOutboxError);assert.equal(partialOutbox.status,"delivered");
 });

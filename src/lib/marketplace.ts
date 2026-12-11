@@ -41,6 +41,6 @@ export function vendorName(vendor: Product["vendor"]) {
   return displayText(name);
 }
 
-export function formatPrice(price: number) {
-  return formatCurrency(price, "EGP");
+export function formatPrice(price: number, currency = "EGP", locale: "ar" | "en" = "ar") {
+  return formatCurrency(price, currency, { locale });
 }

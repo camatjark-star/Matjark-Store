@@ -312,7 +312,7 @@ export async function saveStaffPermissions(form: FormData) {
   const profileId = String(form.get("profile_id") || "").trim();
   const fullAccess = String(form.get("access_mode") || "scoped") === "full";
   if (!/^[0-9a-f-]{36}$/i.test(profileId)) redirect("/admin/roles?error=invalid");
-  const permissions = fullAccess ? [] : ["catalog.manage", "orders.manage", "customers.manage", "inventory.manage", "marketing.manage", "shipping.manage", "reports.view", "payments.manage", "stores.manage", "support.manage", "commissions.manage", "settlements.manage"].filter((permission) => form.get(permission) === "on");
+  const permissions = fullAccess ? [] : ["catalog.manage", "orders.manage", "customers.manage", "inventory.manage", "marketing.manage", "shipping.manage", "reports.view", "payments.manage", "stores.manage", "support.manage", "commissions.manage", "settlements.manage", "system.manage"].filter((permission) => form.get(permission) === "on");
   const { error } = await db.rpc("set_staff_permissions", { p_profile_id: profileId, p_full_access: fullAccess, p_permission_keys: permissions });
   if (error) redirect("/admin/roles?error=save");
   revalidatePath("/admin/roles");
@@ -511,6 +511,44 @@ export async function markAllNotificationsRead() { const { db, user } = await re
 
 export async function archiveNotification(form: FormData) { const { db, user } = await requireUser(); const id = String(form.get("notification_id") || "").trim(); if (!id) return; await db.from("notifications").update({ is_archived: true }).eq("id", id).eq("user_id", user.id); revalidatePath("/account/notifications"); revalidatePath("/store"); }
 
+export async function saveNotificationPreferences(form: FormData) {
+  const { db, user } = await requireUser();
+  const { data: profile } = await db.from("profiles").select("role").eq("id", user.id).maybeSingle();
+  const categoriesByRole: Record<string, string[]> = {
+    customer: ["marketing_offers", "order_updates", "payment_updates", "support_updates", "important"],
+    vendor: ["merchant_orders", "inventory", "sales", "finance", "support_updates", "important"],
+    admin: ["admin_orders", "admin_merchants", "admin_payments", "admin_settlements", "admin_support", "admin_inventory", "admin_system", "important"],
+    super_admin: ["admin_orders", "admin_merchants", "admin_payments", "admin_settlements", "admin_support", "admin_inventory", "admin_system", "important"],
+  };
+  const categories = categoriesByRole[String(profile?.role || "")] || [];
+  if (!categories.length) redirect("/account?error=notification_preferences");
+  const permissionForCategory: Record<string, string> = {
+    admin_orders: "orders.manage", admin_merchants: "stores.manage", admin_payments: "payments.manage",
+    admin_settlements: "settlements.manage", admin_support: "support.manage", admin_inventory: "inventory.manage", admin_system: "system.manage",
+  };
+  let allowedCategories = categories;
+  if (profile?.role === "admin") {
+    const { data: permissions } = await db.rpc("get_my_staff_permissions");
+    const granted = new Set(Array.isArray(permissions) ? permissions : []);
+    allowedCategories = categories.filter((category) => !permissionForCategory[category] || granted.has("*") || granted.has(permissionForCategory[category]));
+  }
+  const consent = profile?.role === "customer" && form.get("marketing_consent") === "on";
+  const rows = allowedCategories.map((category) => ({
+    user_id: user.id,
+    category,
+    push_enabled: form.get(`push_${category}`) === "on",
+    marketing_consent: category === "marketing_offers" && consent,
+    email_enabled: false,
+    updated_at: new Date().toISOString(),
+  }));
+  const { error } = await db.from("notification_preferences").upsert(rows, { onConflict: "user_id,category" });
+  if (error) redirect("/account/notifications?error=preferences");
+  revalidatePath("/account/notifications");
+  revalidatePath("/merchant/notifications");
+  revalidatePath("/admin/notifications");
+  redirect("/account/notifications?saved=1");
+}
+
 export async function moderateProduct(form:FormData){const{db}=await requireAdminPermission("catalog.manage", "/admin");const id=String(form.get("product_id")||"");const active=String(form.get("is_available")||"")==="true";if(!/^[0-9a-f-]{36}$/i.test(id))return;const{error}=await db.from("products").update({is_available:active}).eq("id",id);if(!error){revalidatePath("/admin/products");revalidatePath("/products");}}
 
 export async function setProductFeatured(form: FormData) {
@@ -549,7 +587,7 @@ function parseProductsCsv(input: string): string[][] | null {
 export async function importAdminProducts(form: FormData) {
   const { db, user } = await requireAdminPermission("catalog.manage", "/admin");
   const file = form.get("csv_file");
-  if (!(file instanceof File) || file.size < 1 || file.size > 900_000) redirect("/admin/products?error=csv_file");
+  if (!(file instanceof File) || file.size < 1 || file.size > 20 * 1024 * 1024) redirect("/admin/products?error=csv_file");
   const content = (await file.text()).replace(/^\uFEFF/, "");
   if (content.includes("\0")) redirect("/admin/products?error=csv_format");
   const rows = parseProductsCsv(content);
@@ -559,7 +597,7 @@ export async function importAdminProducts(form: FormData) {
   const supported = new Set([...required, "description", "discount_price", "sku", "barcode", "tax_rate", "preparation_minutes", "images_json", "specifications_json", "is_available", "is_featured"]);
   if (new Set(headers).size !== headers.length || required.some((key) => !headers.includes(key)) || headers.some((key) => !supported.has(key))) redirect("/admin/products?error=csv_headers");
   const values = rows.slice(1).filter((cells) => cells.some((value) => value.trim() !== ""));
-  if (!values.length || values.length > 500 || values.some((cells) => cells.length !== headers.length)) redirect("/admin/products?error=csv_rows");
+  if (!values.length || values.some((cells) => cells.length !== headers.length)) redirect("/admin/products?error=csv_rows");
   const column = (cells: string[], key: string) => cells[headers.indexOf(key)]?.trim() ?? "";
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   const products: { vendor_id: string; category_id: string; name: { ar: string; en: string }; description: { ar: string; en: string }; price: number; discount_price: number | null; stock_quantity: number; sku: string | null; barcode: string | null; tax_rate: number; preparation_minutes: number; is_available: boolean; is_featured: boolean; images: string[]; specifications: Record<string, string>; slug: string }[] = [];
@@ -576,18 +614,22 @@ export async function importAdminProducts(form: FormData) {
     const slugBase = name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 55) || "product";
     products.push({ vendor_id: vendorId, category_id: categoryId, name: { ar: name, en: name }, description: { ar: description, en: description }, price, discount_price: discount, stock_quantity: stock, sku, barcode, tax_rate: taxRate, preparation_minutes: preparationMinutes, is_available: availability === "true", is_featured: featured === "true", images: images as string[], specifications: specifications as Record<string, string>, slug: `${slugBase}-${crypto.randomUUID().slice(0, 8)}` });
   }
-  const vendorIds = [...new Set(products.map((item) => item.vendor_id))]; const categoryIds = [...new Set(products.map((item) => item.category_id))];
-  const [{ data: vendors, error: vendorsError }, { data: categories, error: categoriesError }, { data: links, error: linksError }] = await Promise.all([
-    db.from("vendors").select("id").in("id", vendorIds).eq("status", "approved"),
-    db.from("categories").select("id").in("id", categoryIds).eq("is_active", true),
-    db.from("vendor_categories").select("vendor_id,category_id").in("vendor_id", vendorIds).in("category_id", categoryIds),
-  ]);
-  if (vendorsError || categoriesError || linksError) redirect("/admin/products?error=csv_check");
-  const vendorSet = new Set((vendors ?? []).map((item) => item.id)); const categorySet = new Set((categories ?? []).map((item) => item.id));
-  const linkSet = new Set((links ?? []).map((item) => `${item.vendor_id}:${item.category_id}`));
-  if (products.some((item) => !vendorSet.has(item.vendor_id) || !categorySet.has(item.category_id) || !linkSet.has(`${item.vendor_id}:${item.category_id}`))) redirect("/admin/products?error=csv_relationship");
+  const vendorSet = new Set<string>(); const categorySet = new Set<string>();
+  for (let offset = 0; offset < products.length; offset += 500) {
+    const batch = products.slice(offset, offset + 500);
+    const vendorIds = [...new Set(batch.map((item) => item.vendor_id))];
+    const categoryIds = [...new Set(batch.map((item) => item.category_id))];
+    const [{ data: vendors, error: vendorsError }, { data: categories, error: categoriesError }] = await Promise.all([
+      db.from("vendors").select("id").in("id", vendorIds).eq("status", "approved"),
+      db.from("categories").select("id").in("id", categoryIds).eq("is_active", true),
+    ]);
+    if (vendorsError || categoriesError) redirect("/admin/products?error=csv_check");
+    vendors?.forEach((item) => vendorSet.add(item.id));
+    categories?.forEach((item) => categorySet.add(item.id));
+  }
+  if (products.some((item) => !vendorSet.has(item.vendor_id) || !categorySet.has(item.category_id))) redirect("/admin/products?error=csv_relationship");
   const { error } = await db.from("products").insert(products);
-  if (error) redirect(`/admin/products?error=${error.code === "23505" ? "csv_duplicate" : "csv_save"}`);
+  if (error) redirect(`/admin/products?error=${error.code === "23505" ? "csv_duplicate" : error.code === "23514" ? "csv_relationship" : "csv_save"}`);
   await db.from("audit_logs").insert({ actor_id: user.id, action: "products_imported", entity_type: "product", metadata: { count: products.length, source: "csv" } });
   revalidatePath("/admin/products"); revalidatePath("/store"); revalidatePath("/products");
   redirect(`/admin/products?imported=${products.length}`);
@@ -757,11 +799,36 @@ export async function sendAdminNotification(form: FormData) {
   const body = String(form.get("body") || "").trim().slice(0, 1000);
   const audience = String(form.get("audience") || "");
   const recipientId = String(form.get("user_id") || "").trim();
-  if (!title || !body || !["user", "customers", "merchants", "staff", "all"].includes(audience)) return;
+    if (!title || !body || !["user", "customers"].includes(audience)) return;
   const { data: sentCount, error } = await db.rpc("send_admin_notification", { p_audience: audience, p_user_id: recipientId || null, p_title: title, p_body: body });
   if (error) redirect("/admin/notifications?error=send");
   revalidatePath("/admin/notifications"); revalidatePath("/account/notifications");
   redirect(`/admin/notifications?sent=${Number(sentCount) || 0}`);
+}
+
+export async function createNotificationCampaign(form: FormData) {
+  const { db } = await requireAdminPermission("notifications.manage", "/admin");
+  const title = String(form.get("title") || "").trim().slice(0, 120);
+  const body = String(form.get("body") || "").trim().slice(0, 1000);
+  const imageUrl = String(form.get("image_url") || "").trim().slice(0, 2048) || null;
+  const href = String(form.get("href") || "/store").trim().slice(0, 512);
+  const startsRaw = String(form.get("starts_at") || "").trim();
+  const endsRaw = String(form.get("ends_at") || "").trim();
+  const startsAt = startsRaw ? new Date(startsRaw) : new Date();
+  const endsAt = endsRaw ? new Date(endsRaw) : new Date(startsAt.getTime() + 30 * 24 * 60 * 60 * 1000);
+  if (!title || !body || Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime())) redirect("/admin/notifications?error=campaign");
+  const { data, error } = await db.rpc("create_notification_campaign", {
+    p_title: title,
+    p_body: body,
+    p_image_url: imageUrl,
+    p_href: href,
+    p_starts_at: startsAt.toISOString(),
+    p_ends_at: endsAt.toISOString(),
+  });
+  const campaign = Array.isArray(data) ? data[0] : data;
+  if (error || !campaign?.campaign_id) redirect("/admin/notifications?error=campaign");
+  revalidatePath("/admin/notifications");
+  redirect(`/admin/notifications?campaign=${campaign.campaign_id}&status=${campaign.status}&sent=${campaign.recipient_count}`);
 }
 
 export async function saveShippingZone(form: FormData) {

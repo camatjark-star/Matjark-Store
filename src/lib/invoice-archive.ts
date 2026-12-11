@@ -62,6 +62,7 @@ export async function archiveInvoice(invoiceId: string) {
   const vendor = Array.isArray(order.vendor) ? order.vendor[0] : order.vendor;
   draw(page, font, `Customer: ${customer?.full_name || "Customer"}`, margin, y); y -= 17;
   if (customer?.email) { draw(page, font, `Email: ${customer.email}`, margin, y); y -= 17; }
+  if (customer?.phone) { draw(page, font, `Phone: ${customer.phone}`, margin, y); y -= 17; }
   draw(page, font, `Store: ${vendor?.business_name || "Store"}`, margin, y); y -= 22;
   line();
   draw(page, font, "Product", margin, y, 10); draw(page, font, "Qty", 345, y, 10); draw(page, font, "Unit price", 390, y, 10); draw(page, font, "Total (EGP)", 475, y, 10); y -= 22;

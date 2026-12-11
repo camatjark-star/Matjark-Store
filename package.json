@@ -11,7 +11,10 @@
     "test:localization": "node scripts/test-localization.mjs && tsx --test tests/i18n.test.ts",
     "test:e2e:finance-support": "node scripts/test-e2e-finance-support.mjs",
     "test:e2e:browser": "playwright test",
-    "test:integration:push": "tsx --test tests/integration/push-delivery.test.ts"
+    "test:integration:push": "tsx --test tests/integration/push-delivery.test.ts",
+    "test:integration:notifications": "tsx --test tests/integration/notification-campaigns.test.ts"
+    ,"test:products": "tsx --test tests/product-pdf-import.test.ts"
+    ,"test:products": "tsx --test tests/product-pdf-import.test.ts"
   },
   "dependencies": {
     "@fontsource-variable/cairo": "^5.3.0",
@@ -21,10 +24,13 @@
     "@supabase/supabase-js": "^2.120.0",
     "arabic-reshaper": "^1.1.0",
     "bidi-js": "^1.1.0",
+    "exceljs": "^4.4.0",
     "file-type": "^22.3.0",
+    "html-to-image": "^1.11.13",
     "lucide-react": "^0.577.0",
     "next": "^16.5.0",
     "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "web-push": "^4.0.0",

@@ -29,6 +29,7 @@ const adminItems: { label: string; href: string; Icon: LucideIcon; permission?: 
   { label: "سجل النشاط", href: "/admin/activity-logs", Icon: Activity, permission: "activity.read" },
 ];
 
+
 const merchantItems: { label: string; href: string; Icon: LucideIcon }[] = [
   { label: "نظرة عامة", href: "/merchant", Icon: LayoutDashboard },
   { label: "المنتجات", href: "/merchant/products", Icon: Package },
@@ -84,6 +85,12 @@ export function DashboardSidebar({ kind, permissions = ["*"], isOwner = false }:
           </Link>
         );
       }) : <p className="rounded-xl bg-[var(--surface)] p-3 text-xs leading-5 text-[var(--muted)]">لا توجد صلاحيات إدارية مسندة لهذا الحساب. تواصل مع مالك التطبيق.</p>}
+      <div className="mt-2 border-t border-[var(--line)] pt-2">
+        <Link href="/store" onClick={() => setOpen(false)}
+          className="flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold text-[var(--muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--ink)]">
+          <Store size={18} /><span>العودة إلى المتجر</span>
+        </Link>
+      </div>
     </nav>
   );
 

@@ -64,7 +64,7 @@ export function displayText(value: string | null | undefined): string {
   return arabic.test(decoded) ? decoded : value;
 }
 
-export function statusLabel(value: string): string {
+export function statusLabel(value: string, locale?: string): string {
   const normalized = value.trim().toLowerCase();
   const orderStatuses: Record<string, TranslationKey> = {
     pending: "orderStatus.pending", accepted: "orderStatus.accepted", preparing: "orderStatus.preparing", ready: "orderStatus.ready",
@@ -78,10 +78,21 @@ export function statusLabel(value: string): string {
     failed: "paymentStatus.failed", rejected: "paymentStatus.rejected",
   };
   const key = orderStatuses[normalized] ?? commonStatuses[normalized];
-  return key ? t(key) : statusLabels[normalized] ?? displayText(value);
+  return key ? t(key, { locale }) : statusLabels[normalized] ?? displayText(value);
 }
 
-export function paymentMethodLabel(value: string): string {
+export function paymentStatusLabel(value: string, locale?: string): string {
+  const normalized = value.trim().toLowerCase();
+  const keys: Record<string, TranslationKey> = {
+    pending: "paymentStatus.pending", unpaid: "paymentStatus.unpaid", paid: "paymentStatus.paid",
+    failed: "paymentStatus.failed", rejected: "paymentStatus.rejected", refunded: "paymentStatus.refunded",
+    partially_refunded: "paymentStatus.partially_refunded",
+  };
+  const key = keys[normalized];
+  return key ? t(key, { locale }) : displayText(value);
+}
+
+export function paymentMethodLabel(value: string, locale?: string): string {
   const normalized = value.trim().toLowerCase();
   const keys: Record<string, TranslationKey> = {
     apple_pay: "paymentMethod.apple_pay", bank_transfer: "paymentMethod.bank_transfer", cash: "paymentMethod.cash", cash_on_delivery: "paymentMethod.cash_on_delivery",
@@ -89,14 +100,14 @@ export function paymentMethodLabel(value: string): string {
     myfatoorah: "paymentMethod.myfatoorah", online: "paymentMethod.online", stripe: "paymentMethod.stripe", vodafone_cash: "paymentMethod.vodafone_cash",
   };
   const key = keys[normalized];
-  return key ? t(key) : paymentMethodLabels[normalized] ?? displayText(value);
+  return key ? t(key, { locale }) : paymentMethodLabels[normalized] ?? displayText(value);
 }
 
-export function roleLabel(value: string): string {
+export function roleLabel(value: string, locale?: string): string {
   const normalized = value.trim().toLowerCase();
   const keys: Record<string, TranslationKey> = {
     admin: "role.admin", customer: "role.customer", driver: "role.driver", guest: "role.guest", merchant: "role.merchant", vendor: "role.vendor", super_admin: "role.super_admin",
   };
   const key = keys[normalized];
-  return key ? t(key) : roleLabels[normalized] ?? displayText(value);
+  return key ? t(key, { locale }) : roleLabels[normalized] ?? displayText(value);
 }

@@ -3,6 +3,20 @@ import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 
+export async function GET(request: Request) {
+  const db = await createClient();
+  const { data: { user } } = await db.auth.getUser();
+  if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const endpoint = new URL(request.url).searchParams.get("endpoint") || "";
+  if (!endpoint || endpoint.length > 2048) return NextResponse.json({ error: "invalid_endpoint" }, { status: 400 });
+  const { data, error } = await db.from("web_push_subscriptions").select("id,expiration_time")
+    .eq("user_id", user.id).eq("endpoint", endpoint).maybeSingle();
+  if (error) return NextResponse.json({ error: "subscription_status_failed" }, { status: 500 });
+  const valid = Boolean(data && (!data.expiration_time || new Date(data.expiration_time).getTime() > Date.now()));
+  if (data && !valid) await db.from("web_push_subscriptions").delete().eq("id", data.id).eq("user_id", user.id);
+  return NextResponse.json({ registered: valid });
+}
+
 export async function POST(request: Request) {
   const db = await createClient();
   const { data: { user } } = await db.auth.getUser();

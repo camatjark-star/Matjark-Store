@@ -1,0 +1,13 @@
+begin;
+select plan(6);
+select ok((select relrowsecurity from pg_class where oid='public.product_import_jobs'::regclass),'import history has RLS enabled');
+select ok(has_table_privilege('authenticated','public.product_import_jobs','select'),'authenticated users can read scoped history');
+select ok(not has_table_privilege('authenticated','public.product_import_jobs','insert'),'clients cannot forge import history');
+select ok(has_function_privilege('authenticated','public.import_vendor_products(jsonb,text,text)','execute'),'merchant import RPC is callable through authenticated session');
+select ok(not has_function_privilege('anon','public.import_vendor_products(jsonb,text,text)','execute'),'anonymous callers cannot import products');
+set local role authenticated;
+select set_config('request.jwt.claim.sub','30000000-0000-0000-0000-000000000001',true);
+select throws_ok($$select * from public.import_vendor_products('[{"name":"Spoof","price":"1","stock_quantity":"1","category_id":"","vendor_product_category_id":""}]'::jsonb,'skip','test.pdf')$$,'42501',null,'a customer cannot import into a merchant store');
+reset role;
+select * from finish();
+rollback;

@@ -2,9 +2,9 @@ import Image from "next/image";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { formatPrice, localized } from "@/lib/marketplace";
-import { paymentMethodLabel, statusLabel } from "@/lib/localization";
-import { PrintInvoiceButton } from "@/components/account/print-invoice-button";
+import { paymentMethodLabel, paymentStatusLabel } from "@/lib/localization";
 import { PaymentReceiptUpload } from "@/components/account/payment-receipt-upload";
+import { InvoiceImageDownloadButton } from "@/components/account/invoice-image-download-button";
 import { archiveInvoice } from "@/lib/invoice-archive";
 export async function InvoiceDocument({ id, preview = false, access = "customer" }: { id: string; preview?: boolean; access?: "customer" | "merchant" | "admin" }) {
   const { db, user } = await requireUser();
@@ -54,16 +54,27 @@ export async function InvoiceDocument({ id, preview = false, access = "customer"
   const { data: receipt } = payment?.receipt_path && canReviewPayments
     ? await db.storage.from("payment-receipts").createSignedUrl(payment.receipt_path, 300)
     : { data: null };
-  const customer = Array.isArray(order.customer) ? order.customer[0] : order.customer;
+  let customer = Array.isArray(order.customer) ? order.customer[0] : order.customer;
+  if (!isCustomer && access === "merchant") {
+    const { data: contacts, error } = await db.rpc("get_merchant_order_customer_contacts", { p_order_ids: [order.id] });
+    if (error) throw error;
+    const contact = contacts?.[0];
+    if (contact) customer = { full_name: contact.customer_name, email: contact.customer_email, phone: contact.customer_phone };
+  } else if (!isCustomer && access === "admin") {
+    const { data: contacts, error } = await db.rpc("get_admin_order_customer_contacts", { p_order_ids: [order.id] });
+    if (error) throw error;
+    const contact = contacts?.[0];
+    if (contact) customer = { full_name: contact.customer_name, email: contact.customer_email, phone: contact.customer_phone };
+  }
   const store = Array.isArray(order.vendor) ? order.vendor[0] : order.vendor;
   const items = order.items ?? [];
   return <main dir="rtl" className={`mx-auto max-w-3xl px-4 py-8 print:max-w-none print:p-0 ${preview ? "invoice-preview" : ""}`}>
-    <div className="mb-4 flex flex-wrap justify-end gap-2 print:hidden"><a href={`/api/invoices/${invoice?.id}/download`} className="rounded-xl border border-[var(--line)] px-4 py-2 text-sm font-bold">Download archived PDF</a><PrintInvoiceButton /></div>
-    <article className="rounded-2xl border border-[var(--line)] bg-white p-6 print:rounded-none print:border-0 print:p-0 sm:p-10">
+    {access === "customer" && isCustomer && invoice ? <div className="mb-4 flex justify-end print:hidden"><InvoiceImageDownloadButton targetId={`invoice-${order.id}`} invoiceNumber={invoice.invoice_number} /></div> : null}
+    <article id={`invoice-${order.id}`} className="rounded-2xl border border-[var(--line)] bg-white p-6 print:rounded-none print:border-0 print:p-0 sm:p-10">
       <header className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--line)] pb-5"><div><p className="text-xs font-bold text-[var(--brand-orange)]">متجرك | فاتورة</p><h1 className="mt-1 text-2xl font-black">فاتورة الطلب</h1><p className="mt-2 text-sm text-[var(--muted)]">رقم الفاتورة: {invoice?.invoice_number ?? order.order_number}</p></div><div className="text-sm"><p>رقم الطلب: <b>{order.order_number}</b></p><p className="mt-1">التاريخ: {new Date(invoice?.created_at ?? order.created_at).toLocaleDateString("ar-EG")}</p></div></header>
-      <section className="grid gap-4 py-5 sm:grid-cols-2"><div><h2 className="text-xs font-bold text-[var(--muted)]">بيانات العميل</h2><p className="mt-1 font-bold">{customer?.full_name || "عميل"}</p><p className="text-sm">{customer?.email || ""}</p><p className="text-sm">{customer?.phone || ""}</p></div><div><h2 className="text-xs font-bold text-[var(--muted)]">المتجر</h2><p className="mt-1 font-bold">{store?.business_name || "متجر"}</p><p className="text-sm">{store?.phone || ""}</p><p className="text-sm">{store?.store_address || ""}</p></div></section>
+      <section className="grid gap-4 py-5 sm:grid-cols-2"><div><h2 className="text-xs font-bold text-[var(--muted)]">بيانات العميل</h2><p className="mt-1 font-bold">{customer?.full_name || "عميل"}</p>{customer?.phone ? <p className="text-sm">رقم الهاتف: <span dir="ltr">{customer.phone}</span></p> : null}<p className="text-sm">{customer?.email || ""}</p></div><div><h2 className="text-xs font-bold text-[var(--muted)]">المتجر</h2><p className="mt-1 font-bold">{store?.business_name || "متجر"}</p><p className="text-sm">{store?.phone || ""}</p><p className="text-sm">{store?.store_address || ""}</p></div></section>
       <div className="overflow-x-auto"><table className="w-full min-w-[32rem] text-right text-sm"><thead><tr className="border-y border-[var(--line)] text-xs text-[var(--muted)]"><th className="py-3">المنتج</th><th className="py-3">الكمية</th><th className="py-3">سعر الوحدة</th><th className="py-3">الخصم</th><th className="py-3">الإجمالي</th></tr></thead><tbody>{items.map((item) => <tr key={item.id} className="border-b border-[var(--line)]"><td className="py-3 font-bold">{localized(item.product_name as string | Record<string, string>)}</td><td className="py-3">{item.quantity}</td><td className="py-3">{formatPrice(Number(item.unit_price))}</td><td className="py-3">{formatPrice(Number(item.discount_amount))}</td><td className="py-3">{formatPrice(Number(item.total_amount))}</td></tr>)}</tbody></table></div>
-      <section className="ms-auto mt-5 grid max-w-sm gap-2 text-sm"><p className="flex justify-between"><span>المنتجات قبل الخصم</span><b>{formatPrice(Number(order.subtotal))}</b></p>{Number(order.tax_amount) ? <p className="flex justify-between"><span>الضريبة</span><b>{formatPrice(Number(order.tax_amount))}</b></p> : null}{Number(order.discount_amount) ? <p className="flex justify-between text-green-800"><span>الخصم {order.coupon_code ? `(${order.coupon_code})` : ""}</span><b>−{formatPrice(Number(order.discount_amount))}</b></p> : null}<p className="flex justify-between"><span>التوصيل</span><b>{formatPrice(Number(order.delivery_fee))}</b></p><p className="flex justify-between border-t border-[var(--line)] pt-3 text-base"><span className="font-extrabold">الإجمالي النهائي</span><b>{formatPrice(Number(order.total_amount))}</b></p><p className="text-xs text-[var(--muted)]">طريقة الدفع: {paymentMethodLabel(order.payment_method)} · الحالة: {statusLabel(payment?.status ?? order.payment_status)}</p>{payment?.provider_reference ? <p className="text-xs text-[var(--muted)]">مرجع الدفع: {payment.provider_reference}</p> : null}</section>
+      <section className="ms-auto mt-5 grid max-w-sm gap-2 text-sm"><p className="flex justify-between"><span>المنتجات قبل الخصم</span><b>{formatPrice(Number(order.subtotal))}</b></p>{Number(order.tax_amount) ? <p className="flex justify-between"><span>الضريبة</span><b>{formatPrice(Number(order.tax_amount))}</b></p> : null}{Number(order.discount_amount) ? <p className="flex justify-between text-green-800"><span>الخصم {order.coupon_code ? `(${order.coupon_code})` : ""}</span><b>−{formatPrice(Number(order.discount_amount))}</b></p> : null}<p className="flex justify-between"><span>التوصيل</span><b>{formatPrice(Number(order.delivery_fee))}</b></p><p className="flex justify-between border-t border-[var(--line)] pt-3 text-base"><span className="font-extrabold">الإجمالي النهائي</span><b>{formatPrice(Number(order.total_amount))}</b></p><p className="text-xs text-[var(--muted)]">طريقة الدفع: {paymentMethodLabel(order.payment_method)} · الحالة: {paymentStatusLabel(payment?.status ?? order.payment_status)}</p>{payment?.provider_reference ? <p className="text-xs text-[var(--muted)]">مرجع الدفع: {payment.provider_reference}</p> : null}</section>
     </article>
     {payment ? <section className="print:hidden">
       {isCustomer && paymentDetails ? <div className="mt-4 rounded-2xl border border-[var(--line)] bg-[#fff9ef] p-4"><h2 className="font-extrabold">بيانات التحويل</h2><p className="mt-1 text-sm">{paymentDetails.label}</p>{paymentDetails.account ? <p dir="ltr" className="mt-2 text-lg font-black">{paymentDetails.account}</p> : null}{paymentDetails.account_name ? <p className="mt-1 text-sm text-[var(--muted)]">{paymentDetails.account_name}</p> : null}{paymentDetails.instructions ? <p className="mt-2 whitespace-pre-line text-sm leading-6">{paymentDetails.instructions}</p> : null}{paymentDetails.qr_url?.startsWith("/") ? <Image src={paymentDetails.qr_url} alt="رمز الدفع" width={128} height={128} className="mt-3 rounded-xl" /> : null}</div> : null}

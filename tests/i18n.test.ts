@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { ar } from "@/i18n/locales/ar";
 import { en } from "@/i18n/locales/en";
 import { directionFor, formatCurrency, formatDate, formatNumber, plural, resolveLocale, t } from "@/i18n";
-import { statusLabel, paymentMethodLabel, roleLabel } from "@/lib/localization";
+import { statusLabel, paymentStatusLabel, paymentMethodLabel, roleLabel } from "@/lib/localization";
+import { assertSingleCurrency, convertCurrencyAmount } from "@/i18n/currency";
 
 function leafPaths(value: unknown, prefix = ""): string[] {
   if (!value || typeof value !== "object") return [];
@@ -34,7 +35,17 @@ test("shared number, date, currency, and canonical status formatters are localiz
   assert.equal(formatNumber(1234.5, { locale: "en" }), "1,234.5");
   assert.ok(formatDate("2026-12-10T10:00:00Z", { locale: "ar" }).length > 0);
   assert.equal(statusLabel("pending"), "بانتظار التأكيد");
+  assert.equal(paymentStatusLabel("pending"), "بانتظار تأكيد الدفع");
+  assert.equal(paymentStatusLabel("paid", "en"), "Payment confirmed");
   assert.equal(statusLabel("out_for_delivery"), "خرج للتوصيل");
   assert.equal(paymentMethodLabel("bank_transfer"), "تحويل بنكي");
   assert.equal(roleLabel("vendor"), "تاجر");
+});
+
+test("currency conversion requires valid rates, rounds to destination precision, and blocks mixed totals", () => {
+  assert.equal(convertCurrencyAmount(10, { code: "USD", rateToBase: 50.25, decimalPlaces: 2, symbol: "$" }, { code: "EGP", rateToBase: 1, decimalPlaces: 2, symbol: "ج.م" }), 502.5);
+  assert.equal(convertCurrencyAmount(125.25, { code: "EGP", rateToBase: 1, decimalPlaces: 2, symbol: "ج.م" }, { code: "USD", rateToBase: 50, decimalPlaces: 2, symbol: "$" }), 2.51);
+  assert.equal(assertSingleCurrency(["EGP", "egp"]), "EGP");
+  assert.throws(() => assertSingleCurrency(["EGP", "USD"]), /explicit conversion/);
+  assert.throws(() => convertCurrencyAmount(1, { code: "USD", rateToBase: 0, decimalPlaces: 2, symbol: "$" }, { code: "EGP", rateToBase: 1, decimalPlaces: 2, symbol: "ج.م" }), RangeError);
 });
