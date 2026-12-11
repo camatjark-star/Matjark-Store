@@ -18,7 +18,7 @@ export async function generateMetadata(): Promise<Metadata> {
     title: { default: seo.title, template: `%s | ${seo.title.split("|")[0].trim() || "متجرك"}` },
     description: seo.description,
     keywords: seo.keywords.split(/[،,]/).map((word) => word.trim()).filter(Boolean),
-    metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"),
+    metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || "https://matjark.store"),
     verification: process.env.GOOGLE_SITE_VERIFICATION ? { google: process.env.GOOGLE_SITE_VERIFICATION } : undefined,
     robots: { index: seo.indexing, follow: seo.indexing },
     openGraph: { siteName: seo.title, locale: "ar_EG", type: "website", title: seo.title, description: seo.description, images: [{ url: image, width: 1200, height: 630, alt: seo.title }] },
@@ -32,7 +32,7 @@ export const viewport: Viewport = { themeColor: "#ffffff", width: "device-width"
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const locale = DEFAULT_LOCALE;
-  const siteUrl = process.env.NEXT_PUBLIC_APP_URL;
+  const siteUrl = process.env.NEXT_PUBLIC_APP_URL || "https://matjark.store";
   const structuredData = siteUrl ? { "@context": "https://schema.org", "@graph": [
     { "@type": "Organization", "@id": `${siteUrl}/#organization`, name: "متجرك | Matjark", url: siteUrl, logo: `${siteUrl}/brand/logo-icon.png` },
     { "@type": "WebSite", "@id": `${siteUrl}/#website`, name: "متجرك | Matjark", url: siteUrl, inLanguage: "ar-EG", potentialAction: { "@type": "SearchAction", target: `${siteUrl}/search?q={search_term_string}`, "query-input": "required name=search_term_string" } },

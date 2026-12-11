@@ -270,8 +270,7 @@ export async function inviteMarketplaceUser(form: FormData) {
   if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !["vendor", "admin"].includes(role)) redirect("/admin/employees?error=invalid");
   const admin = createAdminClient();
   if (!admin) redirect("/admin/employees?error=setup");
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.SUPABASE_URL;
-  if (!baseUrl) redirect("/admin/employees?error=setup");
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://matjark.store";
   const destination = role === "vendor" ? "/become-merchant" : "/admin";
   const { data, error } = await admin.auth.admin.inviteUserByEmail(email, {
     data: { full_name: name },
@@ -669,8 +668,8 @@ export async function inviteCustomerAccount(form: FormData) {
   const email = String(form.get("email") || "").trim().toLowerCase().slice(0, 254);
   if (!fullName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) redirect("/admin/customers?error=invalid");
   const admin = createAdminClient();
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL;
-  if (!admin || !appUrl) redirect("/admin/customers?error=setup");
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://matjark.store";
+  if (!admin) redirect("/admin/customers?error=setup");
   const callback = (() => { try { const value = new URL("/auth/callback", appUrl); return ["http:", "https:"].includes(value.protocol) ? value : null; } catch { return null; } })();
   if (!callback) redirect("/admin/customers?error=setup");
   callback.searchParams.set("next", "/account");
