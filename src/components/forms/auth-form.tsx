@@ -6,7 +6,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/browser";
 
 export function AuthForm({ mode }: { mode: "login" | "register" | "reset" }) {
-  const router = useRouter(); const params = useSearchParams(); const [busy, setBusy] = useState(false); const [message, setMessage] = useState("");
+  const router = useRouter(); const params = useSearchParams(); const [busy, setBusy] = useState(false); const [message, setMessage] = useState(params.get("auth") === "google_failed" ? "تعذر إكمال تسجيل الدخول عبر Google. حاول مرة أخرى." : "");
   const next = safeNext(params.get("next"), mode === "register" ? "/welcome" : "/account");
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setMessage(""); const form = new FormData(event.currentTarget); const email = String(form.get("email") || "").trim(); const password = String(form.get("password") || ""); const db = createClient();
