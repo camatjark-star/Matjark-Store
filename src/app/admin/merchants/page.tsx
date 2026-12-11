@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export default async function AdminMerchantsPage() {
   const { db, profile } = await requireAdminPermission("stores.manage");
   const [{ data: stores, error }, { data: summaries, error: summaryError }, { data: links }] = await Promise.all([
-    db.from("vendors").select("id,owner_id,business_name,owner_name,email,phone,status,is_open,created_at,category:categories(name),owner:profiles(full_name,avatar_url)").order("created_at", { ascending: false }).limit(500),
+    db.from("vendors").select("id,owner_id,business_name,owner_name,email,phone,status,is_open,created_at,category:categories!vendors_category_id_fkey(name),owner:profiles(full_name,avatar_url)").order("created_at", { ascending: false }).limit(500),
     db.rpc("get_admin_vendor_summary"),
     db.from("vendor_categories").select("vendor_id,category_id,category:categories(name)").limit(5000),
   ]);

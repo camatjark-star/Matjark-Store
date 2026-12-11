@@ -12,7 +12,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 export default async function StorePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ q?: string }> }) {
   const { id } = await params; const { q: rawQuery = "" } = await searchParams; const q = rawQuery.trim().replace(/[%,()]/g, " ").slice(0, 80); const db = await createClient();
   if (!/^[a-zA-Z0-9-]{1,100}$/.test(id)) notFound();
-  const { data: store } = await db.from("vendors").select("id,slug,business_name,store_address,phone,email,logo_url,banner_url,description,category:categories(name)").or(`slug.eq.${id},id.eq.${id}`).eq("status", "approved").eq("is_open", true).maybeSingle();
+  const { data: store } = await db.from("vendors").select("id,slug,business_name,store_address,phone,email,logo_url,banner_url,description,category:categories!vendors_category_id_fkey(name)").or(`slug.eq.${id},id.eq.${id}`).eq("status", "approved").eq("is_open", true).maybeSingle();
   if (!store) notFound();
   let productQuery = db.from("products").select(PRODUCT_SELECT).eq("vendor_id", store.id).eq("is_available", true).order("created_at", { ascending: false }).limit(100);
   if (q) productQuery = productQuery.ilike("name->>ar", `%${q}%`);
