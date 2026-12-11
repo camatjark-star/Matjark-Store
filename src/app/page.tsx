@@ -6,6 +6,7 @@ export const metadata: Metadata = {
   title: { absolute: "متجرك | Matjark" },
   description: "اكتشف متاجر ومنتجات محلية وتسوّق بسهولة من مكان واحد.",
   alternates: { canonical: "/" },
+  verification: { google: "3hbSzkVckMTl7icKq0uh8BE_YjgfEM_YHbteszl5KtY" },
 };
 
 export default function LandingPage() {
