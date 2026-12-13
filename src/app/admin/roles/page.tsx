@@ -18,6 +18,7 @@ const permissions = [
   { key: "support.manage", label: "إدارة الدعم والشكاوى" },
   { key: "settlements.manage", label: "إدارة التسويات المالية" },
   { key: "system.manage", label: "إدارة إعدادات النظام" },
+  { key: "used_listings.manage", label: "مراجعة سوق المستعمل والبلاغات" },
 ] as const;
 
 export default async function AdminRolesPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {

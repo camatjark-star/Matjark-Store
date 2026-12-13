@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Activity, Boxes, ClipboardList, LayoutDashboard, ListTree, Menu, Package, Settings, Shield, Store, Users, UserRound, ChartNoAxesCombined, WalletCards, ArrowLeftRight, X, type LucideIcon } from "lucide-react";
+import { Activity, Boxes, ClipboardList, LayoutDashboard, ListTree, Menu, Package, Settings, Shield, Store, Users, UserRound, ChartNoAxesCombined, WalletCards, ArrowLeftRight, X, Tag, FileSpreadsheet, type LucideIcon } from "lucide-react";
 
 const adminItems: { label: string; href: string; Icon: LucideIcon; permission?: string; ownerOnly?: boolean }[] = [
   { label: "نظرة عامة", href: "/admin", Icon: LayoutDashboard, permission: "dashboard.view" },
@@ -10,6 +10,8 @@ const adminItems: { label: string; href: string; Icon: LucideIcon; permission?: 
   { label: "التجار", href: "/admin/merchants", Icon: Store, permission: "stores.manage" },
   { label: "المتاجر", href: "/admin/stores", Icon: Store, permission: "stores.manage" },
   { label: "المنتجات", href: "/admin/products", Icon: Package, permission: "catalog.manage" },
+  { label: "استيراد وتصدير المنتجات", href: "/admin/products/import-export", Icon: FileSpreadsheet, permission: "catalog.manage" },
+  { label: "سوق المستعمل", href: "/admin/used-market", Icon: Tag, permission: "used_listings.manage" },
   { label: "الأقسام", href: "/admin/categories", Icon: ListTree, permission: "catalog.manage" },
   { label: "الطلبات", href: "/admin/orders", Icon: Boxes, permission: "orders.manage" },
   { label: "العملاء", href: "/admin/customers", Icon: Users, permission: "customers.manage" },
@@ -74,9 +76,10 @@ export function DashboardSidebar({ kind, permissions = ["*"], isOwner = false }:
   const nav = (
     <nav aria-label={title} className="grid gap-1">
       {items.length ? items.map(({ label, href, Icon }) => {
-        const active = href === (kind === "admin" ? "/admin" : "/merchant")
+        const matchesPath = href === (kind === "admin" ? "/admin" : "/merchant")
           ? pathname === href
           : pathname === href || pathname.startsWith(`${href}/`);
+        const active = matchesPath && !(kind === "admin" && href === "/admin/products" && pathname.startsWith("/admin/products/import-export"));
         return (
           <Link key={href} href={href} onClick={() => setOpen(false)} aria-current={active ? "page" : undefined}
             className={`flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold transition-colors ${active ? "bg-orange-50 text-[var(--brand-orange)]" : "text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)]"}`}>

@@ -17,6 +17,8 @@ const labels: Record<string, string> = {
   admin_support: "الدعم الفني",
   admin_inventory: "المخزون",
   admin_system: "النظام والأمان",
+  used_market_updates: "استفسارات سوق المستعمل وإعلاناتي",
+  admin_used_market: "مراجعة سوق المستعمل والبلاغات",
 };
 
 export function NotificationPreferencesForm({
@@ -29,10 +31,10 @@ export function NotificationPreferencesForm({
   allowedCategories?: string[];
 }) {
   const categories: Record<string, string[]> = {
-    customer: ["marketing_offers", "order_updates", "payment_updates", "support_updates", "important"],
-    vendor: ["merchant_orders", "inventory", "sales", "finance", "support_updates", "important"],
-    admin: ["admin_orders", "admin_merchants", "admin_payments", "admin_settlements", "admin_support", "admin_inventory", "admin_system", "important"],
-    super_admin: ["admin_orders", "admin_merchants", "admin_payments", "admin_settlements", "admin_support", "admin_inventory", "admin_system", "important"],
+    customer: ["marketing_offers", "order_updates", "payment_updates", "support_updates", "important", "used_market_updates"],
+    vendor: ["merchant_orders", "inventory", "sales", "finance", "support_updates", "important", "used_market_updates"],
+    admin: ["admin_orders", "admin_merchants", "admin_payments", "admin_settlements", "admin_support", "admin_inventory", "admin_system", "admin_used_market", "important"],
+    super_admin: ["admin_orders", "admin_merchants", "admin_payments", "admin_settlements", "admin_support", "admin_inventory", "admin_system", "admin_used_market", "important"],
   };
   const allowed = (categories[role] || []).filter((category) => !allowedCategories || allowedCategories.includes(category));
   const preference = new Map(values.map((value) => [value.category, value]));

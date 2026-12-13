@@ -1,5 +1,7 @@
 "use client";
 import { useState } from "react";
+import Image from "next/image";
+import { WatermarkOverlay } from "@/components/media/watermark-overlay";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/browser";
 import { saveAdminProduct } from "@/app/actions";
@@ -26,7 +28,7 @@ export function AdminProductForm({ categories, stores, product }: { categories: 
   <label className="grid gap-1 text-sm font-bold">القسم<select required value={category} onChange={e=>{setCategory(e.target.value);setStore("")}} className="rounded-xl border border-[var(--line)] px-3 py-3 font-normal"><option value="">اختر القسم</option>{categories.map(c=><option key={c.id} value={c.id}>{localized(c.name)}</option>)}</select></label>
   <label className="grid gap-1 text-sm font-bold">المتجر<select required disabled={!category} value={store} onChange={e=>setStore(e.target.value)} className="rounded-xl border border-[var(--line)] px-3 py-3 font-normal"><option value="">اختر المتجر</option>{[...new Map(allowed.map(x=>[x.vendor_id,x.vendor_name])).entries()].map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
   <label className="grid gap-1 text-sm font-bold sm:col-span-2">مواصفات المنتج<textarea name="specifications" rows={3} defaultValue={specs} placeholder="اللون: أسود" className="rounded-xl border border-[var(--line)] px-3 py-3 font-normal"/></label>
-  <label className="grid gap-1 text-sm font-bold sm:col-span-2">صور المنتج (حتى 5)<input name="images" type="file" multiple accept="image/png,image/jpeg,image/webp" className="rounded-xl border border-[var(--line)] px-3 py-2 text-xs font-normal"/></label>
+  <label className="grid gap-1 text-sm font-bold sm:col-span-2">صور المنتج (حتى 5)<input name="images" type="file" multiple accept="image/png,image/jpeg,image/webp" className="rounded-xl border border-[var(--line)] px-3 py-2 text-xs font-normal"/>{Array.isArray(product?.images) && product.images.length ? <span className="flex flex-wrap gap-2">{product.images.filter((image): image is string => typeof image === "string").map((image) => <span key={image} className="relative block"><Image src={image} alt="" width={48} height={48} className="h-12 w-12 rounded-lg object-cover"/><WatermarkOverlay seed={image} compact/></span>)}</span> : null}</label>
   <label className="flex items-center gap-2 text-sm font-bold sm:col-span-2"><input type="checkbox" name="is_available" defaultChecked={product?.is_available??true}/>متاح للبيع</label>
   <label className="flex items-center gap-2 text-sm font-bold sm:col-span-2"><input type="checkbox" name="is_featured" defaultChecked={product?.is_featured??false}/>منتج مميز في الصفحة الرئيسية</label>
   <button disabled={busy||!stores.length} className="rounded-xl bg-[var(--brand-orange)] px-4 py-3 font-bold text-white disabled:opacity-50 sm:col-span-2">{busy?"جارٍ الحفظ...":product?"حفظ التعديلات":"إضافة المنتج"}</button>{message?<p role="alert" className="text-sm text-red-700 sm:col-span-2">{message}</p>:null}

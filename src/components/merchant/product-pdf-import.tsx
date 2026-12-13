@@ -142,7 +142,7 @@ export function ProductPdfImport({categories,history=[]}:{categories:Category[];
 
   return <section className="mt-6 rounded-2xl border border-[var(--line)] bg-white p-4" dir="rtl">
     <h2 className="text-lg font-black">استيراد المنتجات من ملف PDF</h2>
-    <p className="mt-1 text-sm text-[var(--muted)]">لا يوجد حد لعدد المنتجات في الملف. يدعم ملفات PDF النصية حتى 10 ميجابايت و1000 صفحة؛ راجع الصفوف قبل الحفظ، وتُعالج الدفعات تلقائياً.</p>
+    <p className="mt-1 text-sm text-[var(--muted)]">يدعم ملفات PDF النصية والممسوحة ضوئياً حتى 10 ميجابايت. تتم قراءة الصور عبر OCR بحد أقصى 20 صفحة ممسوحة في الملف؛ راجع الصفوف قبل الحفظ.</p>
     <label className="mt-4 flex min-h-24 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-[var(--line)] p-4 text-center text-sm font-bold">
       {busy?'جارٍ التحليل أو الحفظ…':'اسحب ملف PDF إلى هنا أو اختر ملفاً'}
       <input type="file" accept="application/pdf,.pdf" className="mt-2 max-w-full text-xs" disabled={busy} onChange={(event)=>void upload(event.target.files?.[0])}/>

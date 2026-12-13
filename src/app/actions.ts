@@ -4,7 +4,6 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { requireAdminPermission, requireMerchant, requireSuperAdmin, requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { normalizeAdminProductCsvHeaders } from "@/lib/admin-product-import";
 
 function isProjectStorageUrl(value: string) { try { const configured = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL; return Boolean(configured && new URL(value).origin === new URL(configured).origin); } catch { return false; } }
 
@@ -312,7 +311,7 @@ export async function saveStaffPermissions(form: FormData) {
   const profileId = String(form.get("profile_id") || "").trim();
   const fullAccess = String(form.get("access_mode") || "scoped") === "full";
   if (!/^[0-9a-f-]{36}$/i.test(profileId)) redirect("/admin/roles?error=invalid");
-  const permissions = fullAccess ? [] : ["catalog.manage", "orders.manage", "customers.manage", "inventory.manage", "marketing.manage", "shipping.manage", "reports.view", "payments.manage", "stores.manage", "support.manage", "commissions.manage", "settlements.manage", "system.manage"].filter((permission) => form.get(permission) === "on");
+  const permissions = fullAccess ? [] : ["catalog.manage", "orders.manage", "customers.manage", "inventory.manage", "marketing.manage", "shipping.manage", "reports.view", "payments.manage", "stores.manage", "support.manage", "commissions.manage", "settlements.manage", "system.manage", "used_listings.manage"].filter((permission) => form.get(permission) === "on");
   const { error } = await db.rpc("set_staff_permissions", { p_profile_id: profileId, p_full_access: fullAccess, p_permission_keys: permissions });
   if (error) redirect("/admin/roles?error=save");
   revalidatePath("/admin/roles");
@@ -515,16 +514,16 @@ export async function saveNotificationPreferences(form: FormData) {
   const { db, user } = await requireUser();
   const { data: profile } = await db.from("profiles").select("role").eq("id", user.id).maybeSingle();
   const categoriesByRole: Record<string, string[]> = {
-    customer: ["marketing_offers", "order_updates", "payment_updates", "support_updates", "important"],
-    vendor: ["merchant_orders", "inventory", "sales", "finance", "support_updates", "important"],
-    admin: ["admin_orders", "admin_merchants", "admin_payments", "admin_settlements", "admin_support", "admin_inventory", "admin_system", "important"],
-    super_admin: ["admin_orders", "admin_merchants", "admin_payments", "admin_settlements", "admin_support", "admin_inventory", "admin_system", "important"],
+    customer: ["marketing_offers", "order_updates", "payment_updates", "support_updates", "important", "used_market_updates"],
+    vendor: ["merchant_orders", "inventory", "sales", "finance", "support_updates", "important", "used_market_updates"],
+    admin: ["admin_orders", "admin_merchants", "admin_payments", "admin_settlements", "admin_support", "admin_inventory", "admin_system", "admin_used_market", "important"],
+    super_admin: ["admin_orders", "admin_merchants", "admin_payments", "admin_settlements", "admin_support", "admin_inventory", "admin_system", "admin_used_market", "important"],
   };
   const categories = categoriesByRole[String(profile?.role || "")] || [];
   if (!categories.length) redirect("/account?error=notification_preferences");
   const permissionForCategory: Record<string, string> = {
     admin_orders: "orders.manage", admin_merchants: "stores.manage", admin_payments: "payments.manage",
-    admin_settlements: "settlements.manage", admin_support: "support.manage", admin_inventory: "inventory.manage", admin_system: "system.manage",
+    admin_settlements: "settlements.manage", admin_support: "support.manage", admin_inventory: "inventory.manage", admin_system: "system.manage", admin_used_market: "used_listings.manage",
   };
   let allowedCategories = categories;
   if (profile?.role === "admin") {
@@ -563,76 +562,9 @@ export async function setProductFeatured(form: FormData) {
   revalidatePath("/products");
 }
 
-function parseProductsCsv(input: string): string[][] | null {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = "";
-  let quoted = false;
-  for (let i = 0; i < input.length; i++) {
-    const char = input[i];
-    if (quoted) {
-      if (char === '"' && input[i + 1] === '"') { field += '"'; i++; }
-      else if (char === '"') quoted = false;
-      else field += char;
-    } else if (char === '"' && field.length === 0) quoted = true;
-    else if (char === ",") { row.push(field); field = ""; }
-    else if (char === "\n") { row.push(field.replace(/\r$/, "")); rows.push(row); row = []; field = ""; }
-    else field += char;
-  }
-  if (quoted) return null;
-  if (field.length || row.length) { row.push(field.replace(/\r$/, "")); rows.push(row); }
-  return rows;
-}
-
-export async function importAdminProducts(form: FormData) {
-  const { db, user } = await requireAdminPermission("catalog.manage", "/admin");
-  const file = form.get("csv_file");
-  if (!(file instanceof File) || file.size < 1 || file.size > 20 * 1024 * 1024) redirect("/admin/products?error=csv_file");
-  const content = (await file.text()).replace(/^\uFEFF/, "");
-  if (content.includes("\0")) redirect("/admin/products?error=csv_format");
-  const rows = parseProductsCsv(content);
-  if (!rows?.length) redirect("/admin/products?error=csv_format");
-  const headers = normalizeAdminProductCsvHeaders(rows[0]);
-  const required = ["vendor_id", "category_id", "name", "price", "stock_quantity"];
-  const supported = new Set([...required, "description", "discount_price", "sku", "barcode", "tax_rate", "preparation_minutes", "images_json", "specifications_json", "is_available", "is_featured"]);
-  if (new Set(headers).size !== headers.length || required.some((key) => !headers.includes(key)) || headers.some((key) => !supported.has(key))) redirect("/admin/products?error=csv_headers");
-  const values = rows.slice(1).filter((cells) => cells.some((value) => value.trim() !== ""));
-  if (!values.length || values.some((cells) => cells.length !== headers.length)) redirect("/admin/products?error=csv_rows");
-  const column = (cells: string[], key: string) => cells[headers.indexOf(key)]?.trim() ?? "";
-  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-  const products: { vendor_id: string; category_id: string; name: { ar: string; en: string }; description: { ar: string; en: string }; price: number; discount_price: number | null; stock_quantity: number; sku: string | null; barcode: string | null; tax_rate: number; preparation_minutes: number; is_available: boolean; is_featured: boolean; images: string[]; specifications: Record<string, string>; slug: string }[] = [];
-  for (const cells of values) {
-    const vendorId = column(cells, "vendor_id"); const categoryId = column(cells, "category_id");
-    const name = column(cells, "name"); const description = column(cells, "description");
-    const priceText = column(cells, "price"); const price = Number(priceText); const discountText = column(cells, "discount_price"); const discount = discountText ? Number(discountText) : null;
-    const stockText = column(cells, "stock_quantity"); const stock = Number(stockText); const skuText = column(cells, "sku"); const sku = skuText || null; const barcodeText = column(cells, "barcode"); const barcode = barcodeText || null;
-    const taxText = column(cells, "tax_rate"); const taxRate = taxText ? Number(taxText) : 0; const prepText = column(cells, "preparation_minutes"); const preparationMinutes = prepText ? Number(prepText) : 0;
-    const availability = column(cells, "is_available").toLowerCase(); const featured = column(cells, "is_featured").toLowerCase();
-    let images: unknown = []; let specifications: unknown = {};
-    try { if (column(cells, "images_json")) images = JSON.parse(column(cells, "images_json")); if (column(cells, "specifications_json")) specifications = JSON.parse(column(cells, "specifications_json")); } catch { redirect("/admin/products?error=csv_values"); }
-    if (!uuid.test(vendorId) || !uuid.test(categoryId) || !name || name.length > 160 || description.length > 4000 || !/^\d{1,10}(\.\d{1,2})?$/.test(priceText) || !Number.isFinite(price) || price <= 0 || !/^\d{1,9}$/.test(stockText) || !Number.isInteger(stock) || stock < 0 || (discount !== null && (!/^\d{1,10}(\.\d{1,2})?$/.test(discountText) || !Number.isFinite(discount) || discount < 0 || discount >= price)) || skuText.length > 80 || (barcode && !/^[A-Za-z0-9._-]{3,80}$/.test(barcode)) || !/^\d{1,3}(\.\d{1,2})?$/.test(taxText || "0") || taxRate < 0 || taxRate > 100 || !/^\d{1,5}$/.test(prepText || "0") || !Number.isInteger(preparationMinutes) || preparationMinutes < 0 || preparationMinutes > 10080 || (availability && !["true", "false"].includes(availability)) || (featured && !["true", "false"].includes(featured)) || !Array.isArray(images) || images.length > 5 || images.some((image) => typeof image !== "string" || !isProjectStorageUrl(image)) || !specifications || typeof specifications !== "object" || Array.isArray(specifications) || Object.entries(specifications).length > 50 || Object.entries(specifications).some(([key, value]) => !key.trim() || key.length > 80 || typeof value !== "string" || value.length > 2000)) redirect("/admin/products?error=csv_values");
-    const slugBase = name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 55) || "product";
-    products.push({ vendor_id: vendorId, category_id: categoryId, name: { ar: name, en: name }, description: { ar: description, en: description }, price, discount_price: discount, stock_quantity: stock, sku, barcode, tax_rate: taxRate, preparation_minutes: preparationMinutes, is_available: availability === "true", is_featured: featured === "true", images: images as string[], specifications: specifications as Record<string, string>, slug: `${slugBase}-${crypto.randomUUID().slice(0, 8)}` });
-  }
-  const vendorSet = new Set<string>(); const categorySet = new Set<string>();
-  for (let offset = 0; offset < products.length; offset += 500) {
-    const batch = products.slice(offset, offset + 500);
-    const vendorIds = [...new Set(batch.map((item) => item.vendor_id))];
-    const categoryIds = [...new Set(batch.map((item) => item.category_id))];
-    const [{ data: vendors, error: vendorsError }, { data: categories, error: categoriesError }] = await Promise.all([
-      db.from("vendors").select("id").in("id", vendorIds).eq("status", "approved"),
-      db.from("categories").select("id").in("id", categoryIds).eq("is_active", true),
-    ]);
-    if (vendorsError || categoriesError) redirect("/admin/products?error=csv_check");
-    vendors?.forEach((item) => vendorSet.add(item.id));
-    categories?.forEach((item) => categorySet.add(item.id));
-  }
-  if (products.some((item) => !vendorSet.has(item.vendor_id) || !categorySet.has(item.category_id))) redirect("/admin/products?error=csv_relationship");
-  const { error } = await db.from("products").insert(products);
-  if (error) redirect(`/admin/products?error=${error.code === "23505" ? "csv_duplicate" : error.code === "23514" ? "csv_relationship" : "csv_save"}`);
-  await db.from("audit_logs").insert({ actor_id: user.id, action: "products_imported", entity_type: "product", metadata: { count: products.length, source: "csv" } });
-  revalidatePath("/admin/products"); revalidatePath("/store"); revalidatePath("/products");
-  redirect(`/admin/products?imported=${products.length}`);
+export async function importAdminProducts() {
+  await requireAdminPermission("catalog.manage", "/admin/products/import-export");
+  redirect("/admin/products/import-export?error=preview_required");
 }
 export async function deleteAdminProduct(form: FormData): Promise<void> {
   const { db } = await requireAdminPermission("catalog.manage", "/admin"); const id = String(form.get("product_id") || "").trim(); if (!id) redirect("/admin/products?error=delete");
