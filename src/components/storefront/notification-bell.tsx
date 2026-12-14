@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Archive, Bell, CheckCheck } from "lucide-react";
@@ -22,30 +22,111 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<InboxNotification[]>([]);
   const [unread, setUnread] = useState(0);
+  const [realtimeAvailable, setRealtimeAvailable] = useState<boolean | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const refreshInFlight = useRef<Promise<boolean> | null>(null);
 
   const refresh = useCallback(async () => {
     if (!userId) return;
-    const db = createClient();
-    const [{ data }, { count }] = await Promise.all([
-      db.from("notifications").select("id,title,body,data,is_read,created_at").eq("user_id", userId).eq("is_archived", false).order("created_at", { ascending: false }).limit(6),
-      db.from("notifications").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("is_archived", false).eq("is_read", false),
-    ]);
-    setItems((data ?? []) as InboxNotification[]);
-    setUnread(count ?? 0);
+    if (refreshInFlight.current) return refreshInFlight.current;
+    const request = (async () => {
+      try {
+        const db = createClient();
+        const [{ data, error: listError }, { count, error: countError }] = await Promise.all([
+          db.from("notifications").select("id,title,body,data,is_read,created_at").eq("user_id", userId).eq("is_archived", false).order("created_at", { ascending: false }).limit(6),
+          db.from("notifications").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("is_archived", false).eq("is_read", false),
+        ]);
+        if (listError || countError) throw listError ?? countError;
+        setLoadFailed(false);
+        setItems((data ?? []) as InboxNotification[]);
+        setUnread(count ?? 0);
+        return true;
+      } catch (error) {
+        console.error("Notification inbox refresh failed", error);
+        setLoadFailed(true);
+        return false;
+      }
+    })();
+    refreshInFlight.current = request;
+    try {
+      return await request;
+    } finally {
+      if (refreshInFlight.current === request) refreshInFlight.current = null;
+    }
   }, [userId]);
 
   useEffect(() => {
     if (!userId) return;
-    const db = createClient();
+    let db: ReturnType<typeof createClient>;
+    try {
+      db = createClient();
+    } catch {
+      window.setTimeout(() => {
+        setLoadFailed(true);
+        setRealtimeAvailable(false);
+      }, 0);
+      return;
+    }
+    let stopped = false;
+    let attempt = 0;
+    let reconnecting = false;
+    let retryTimer: number | null = null;
+    let channel: ReturnType<typeof db.channel> | null = null;
+    const reconnect = () => {
+      if (stopped || reconnecting) return;
+      reconnecting = true;
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      const previousChannel = channel;
+      channel = null;
+      const finish = () => {
+        reconnecting = false;
+        subscribe();
+      };
+      if (previousChannel) void db.removeChannel(previousChannel).finally(finish);
+      else finish();
+    };
+    const subscribe = () => {
+      if (stopped) return;
+      const suffix = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
+      channel = db.channel("notification-inbox-" + userId + "-" + suffix)
+        .on("postgres_changes", { event: "*", schema: "public", table: "notifications", filter: "user_id=eq." + userId }, () => { void refresh(); })
+        .subscribe((status) => {
+          if (stopped) return;
+          if (status === "SUBSCRIBED") {
+            attempt = 0;
+            setRealtimeAvailable(true);
+          } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+            setRealtimeAvailable(false);
+            if (retryTimer !== null || attempt >= 5) return;
+            const delay = Math.min(30000, 1000 * (2 ** attempt));
+            attempt += 1;
+            retryTimer = window.setTimeout(() => {
+              retryTimer = null;
+              reconnect();
+            }, delay);
+          }
+        });
+    };
     const initialLoad = window.setTimeout(() => { void refresh(); }, 0);
-    // The desktop header and mobile bottom bar render separate bells. Give each
-    // mounted instance its own topic so a cached browser client never returns a
-    // channel that has already subscribed (React Strict Mode also remounts effects).
-    const channel = db.channel(`notification-inbox-${userId}-${crypto.randomUUID()}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "notifications", filter: `user_id=eq.${userId}` }, () => { void refresh(); })
-      .subscribe();
+    subscribe();
     const poll = window.setInterval(() => { void refresh(); }, 30000);
-    return () => { window.clearTimeout(initialLoad); window.clearInterval(poll); void db.removeChannel(channel); };
+    const onOnline = () => {
+      void refresh();
+      setRealtimeAvailable(false);
+      reconnect();
+    };
+    window.addEventListener("online", onOnline);
+    return () => {
+      stopped = true;
+      window.removeEventListener("online", onOnline);
+      window.clearTimeout(initialLoad);
+      window.clearInterval(poll);
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      if (channel) void db.removeChannel(channel);
+    };
   }, [userId, refresh]);
 
   if (!userId) return null;
@@ -88,6 +169,8 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
         <h2 className="font-extrabold">الإشعارات{unread ? ` (${unread})` : ""}</h2>
         {unread ? <button type="button" onClick={markAllRead} className="inline-flex items-center gap-1 text-xs font-bold text-[var(--brand-orange)]"><CheckCheck size={15} />قراءة الكل</button> : null}
       </header>
+      {realtimeAvailable === false ? <p role="status" className="border-b border-[var(--line)] bg-[var(--surface)] px-4 py-2 text-xs leading-5 text-[var(--muted)]">الاتصال الفوري غير متاح حالياً. ستستمر مزامنة الإشعارات دورياً.</p> : null}
+      {loadFailed ? <p role="alert" className="border-b border-[var(--line)] bg-orange-50 px-4 py-2 text-xs leading-5">تعذر تحميل الإشعارات من الخادم. تحقق من الاتصال ثم أعد المحاولة.</p> : null}
       {items.length ? <ul className="max-h-[65vh] divide-y divide-[var(--line)] overflow-y-auto">
         {items.map((item) => <li key={item.id} className={`flex items-start gap-2 px-3 py-3 ${item.is_read ? "" : "bg-[#f7faef]"}`}>
           <button type="button" onClick={() => void openNotification(item)} className="min-w-0 flex-1 text-right">

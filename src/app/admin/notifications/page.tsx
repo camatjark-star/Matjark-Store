@@ -20,10 +20,14 @@ export default async function AdminNotificationsPage({ searchParams }: { searchP
     db.from("notification_campaigns").select("id,title,body,href,image_url,starts_at,ends_at,status,recipient_count,created_at,sent_at").order("created_at", { ascending: false }).limit(25),
     db.rpc("preview_notification_campaign_recipients"),
   ]);
-  const campaignStats = await Promise.all((campaigns ?? []).map(async (campaign) => {
-    const { data } = await db.rpc("get_notification_campaign_delivery_summary", { p_campaign_id: campaign.id });
-    return { campaign, summary: Array.isArray(data) ? data[0] : data };
-  }));
+  const campaignIds = (campaigns ?? []).map((campaign) => campaign.id);
+  const summariesResult = campaignIds.length
+    ? await db.rpc("get_notification_campaign_delivery_summaries", { p_campaign_ids: campaignIds })
+    : { data: [] };
+  type DeliverySummary = { campaign_id: string; push_delivered: number; push_pending: number; push_failed: number; push_skipped: number };
+  const deliverySummaries = (summariesResult.data ?? []) as DeliverySummary[];
+  const summaryByCampaign = new Map(deliverySummaries.map((summary) => [summary.campaign_id, summary]));
+  const campaignStats = (campaigns ?? []).map((campaign) => ({ campaign, summary: summaryByCampaign.get(campaign.id) }));
   const statusText = params.status === "scheduled" ? "تمت جدولة الحملة وسيتم إرسالها عند موعد البدء." : params.sent ? `تم تسجيل الحملة وإرسالها إلى ${params.sent} عميل موافق.` : null;
 
   return <>

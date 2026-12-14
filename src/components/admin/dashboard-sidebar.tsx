@@ -3,6 +3,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Activity, Boxes, ClipboardList, LayoutDashboard, ListTree, Menu, Package, Settings, Shield, Store, Users, UserRound, ChartNoAxesCombined, WalletCards, ArrowLeftRight, X, Tag, FileSpreadsheet, type LucideIcon } from "lucide-react";
+import { Printer } from "lucide-react";
+import { AppearanceControl } from "@/components/theme/appearance-control";
+import type { ThemePreference } from "@/lib/theme";
+import { t } from "@/i18n";
 
 const adminItems: { label: string; href: string; Icon: LucideIcon; permission?: string; ownerOnly?: boolean }[] = [
   { label: "نظرة عامة", href: "/admin", Icon: LayoutDashboard, permission: "dashboard.view" },
@@ -46,10 +50,11 @@ const merchantItems: { label: string; href: string; Icon: LucideIcon }[] = [
   { label: "العملاء", href: "/merchant/customers", Icon: Users },
   { label: "التقارير", href: "/merchant/reports", Icon: Activity },
   { label: "إعدادات المتجر", href: "/merchant/store-settings", Icon: Settings },
+  { label: t("printer.title"), href: "/merchant/settings/printers", Icon: Printer },
   { label: "الملف الشخصي", href: "/merchant/profile", Icon: UserRound },
 ];
 
-export function DashboardSidebar({ kind, permissions = ["*"], isOwner = false }: { kind: "admin" | "merchant"; permissions?: string[]; isOwner?: boolean }) {
+export function DashboardSidebar({ kind, permissions = ["*"], isOwner = false, initialTheme = "system" }: { kind: "admin" | "merchant"; permissions?: string[]; isOwner?: boolean; initialTheme?: ThemePreference }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [openedOnPath, setOpenedOnPath] = useState(pathname);
@@ -114,7 +119,7 @@ export function DashboardSidebar({ kind, permissions = ["*"], isOwner = false }:
           <div><p className="text-lg font-black">Matjark</p><p className="mt-0.5 text-xs font-bold text-[var(--muted)]">{title}</p></div>
           <button type="button" onClick={() => setOpen(false)} aria-label="إغلاق" className="grid h-10 w-10 place-items-center rounded-xl hover:bg-[var(--surface)]"><X size={20} /></button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y">{nav}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y">{nav}<div className="mt-4 border-t border-[var(--line)] pt-4"><AppearanceControl initialTheme={initialTheme} /></div></div>
       </aside>
     </div> : null}
   </>;

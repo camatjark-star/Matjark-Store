@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
 import { Archive, CheckCheck } from "lucide-react";
 import { requireUser } from "@/lib/auth";
@@ -37,7 +38,7 @@ export default async function NotificationsPage() {
           <div className="flex items-start justify-between gap-3"><div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2"><h2 className="text-sm font-extrabold">{localized(notification.title)}</h2><span className="rounded-full bg-[var(--surface)] px-2 py-1 text-[10px] text-[var(--muted)]">{notification.category === "marketing_offers" ? "عرض" : notification.category === "order_updates" || notification.category === "merchant_orders" ? "طلب" : notification.category === "payment_updates" || notification.category === "finance" ? "دفع ومالية" : notification.category === "support_updates" || notification.category === "admin_support" ? "دعم" : notification.category === "admin_used_market" || notification.category === "used_market_updates" ? "سوق المستعمل" : notification.category === "important" ? "مهم" : "إشعار"}</span></div>
             <p className="mt-1 text-sm leading-6 text-[var(--muted)]">{localized(notification.body)}</p>
-            {typeof notificationData.image_url === "string" && (notificationData.image_url.startsWith("/") && !notificationData.image_url.startsWith("//") || notificationData.image_url.startsWith("https://")) ? <img src={notificationData.image_url} alt="صورة العرض" loading="lazy" className="mt-3 max-h-56 w-full rounded-xl object-cover" referrerPolicy="no-referrer" /> : null}
+            {typeof notificationData.image_url === "string" && (notificationData.image_url.startsWith("/") && !notificationData.image_url.startsWith("//") || notificationData.image_url.startsWith("https://")) ? <Image src={notificationData.image_url} alt="صورة العرض" width={800} height={450} unoptimized className="mt-3 max-h-56 w-full rounded-xl object-cover" referrerPolicy="no-referrer" /> : null}
             <p className="mt-2 text-xs text-[var(--muted)]">{new Date(notification.created_at).toLocaleString("ar-EG")}</p>
             <div className="mt-3 flex flex-wrap items-center gap-4">
               {!notification.is_read ? <form action={markNotificationRead}><input type="hidden" name="notification_id" value={notification.id} /><button className="text-xs font-bold text-[var(--brand-orange)]">تحديد كمقروء</button></form> : null}

@@ -1,0 +1,42 @@
+import Image from "next/image";
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/server";
+import { getCachedStorefrontCategories } from "@/lib/storefront-cache";
+import { localized, safeRemoteImage, type Product } from "@/lib/marketplace";
+import { PRODUCT_CARD_SELECT } from "@/lib/supabase/queries";
+import { ProductSection } from "./product-section";
+
+export async function StorefrontCategories() {
+  const { categories } = await getCachedStorefrontCategories();
+  return <section className="mx-auto max-w-7xl px-4 py-7 lg:px-8"><div className="mb-4 flex items-end justify-between"><div><p className="text-xs font-bold text-[#749a37]">اكتشف متجرك</p><h2 className="mt-1 text-xl font-black sm:text-2xl">تسوق حسب القسم</h2></div><Link href="/categories" className="text-sm font-extrabold text-[var(--brand-orange)]">كل الأقسام</Link></div>{categories.length?<div className="thin-scrollbar flex snap-x gap-3 overflow-x-auto pb-2">{categories.slice(0,12).map(category=><Link href={`/categories/${category.slug}`} key={category.id} className="flex w-28 shrink-0 snap-start flex-col items-center gap-2 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-3 text-center transition hover:border-[var(--brand-green)] sm:w-36 sm:p-4">{safeRemoteImage(category.image_url)?<Image src={safeRemoteImage(category.image_url)!} alt="" width={64} height={64} className="h-14 w-14 rounded-xl object-cover sm:h-16 sm:w-16"/>:<span className="grid h-14 w-14 place-items-center rounded-xl bg-[#eef5df] text-xl font-black text-[#749a37]">{localized(category.name).slice(0,1)}</span>}<span className="line-clamp-2 text-xs font-bold leading-5 sm:text-sm">{localized(category.name)}</span></Link>)}</div>:<p className="rounded-2xl border border-dashed border-[var(--line)] px-5 py-8 text-center text-sm text-[var(--muted)]">لا توجد أقسام منشورة الآن.</p>}</section>;
+}
+
+const shelfConfig = {
+  featured: { title: "منتجات مميزة", eyebrow: "اختيارات متجرك", href: undefined },
+  popular: { title: "الأكثر مبيعاً", eyebrow: "اختيارات العملاء", href: undefined },
+  latest: { title: "وصل حديثاً", eyebrow: "اكتشف الجديد", href: "/products?sort=latest" },
+  discounts: { title: "عروض وخصومات", eyebrow: "سعر مخفض من المنتج نفسه", href: "/products?discount=true" },
+} as const;
+type ShelfKind = keyof typeof shelfConfig;
+
+export async function StorefrontProductShelf({ kind }: { kind: ShelfKind }) {
+  const db = await createClient();
+  let products: Product[] = [];
+  if (kind === "popular") {
+    const { data: ids } = await db.rpc("get_best_selling_products", { p_limit: 10 });
+    const orderedIds = ((ids ?? []) as { product_id: string }[]).map(row => row.product_id);
+    if (orderedIds.length) {
+      const { data } = await db.from("products").select(PRODUCT_CARD_SELECT).in("id", orderedIds).eq("is_available", true).eq("vendor.status", "approved").eq("vendor.is_open", true);
+      const byId = new Map(((data ?? []) as unknown as Product[]).map(product => [product.id, product]));
+      products = orderedIds.map(id => byId.get(id)).filter((product): product is Product => Boolean(product));
+    }
+  } else {
+    let query = db.from("products").select(PRODUCT_CARD_SELECT).eq("is_available", true).eq("vendor.status", "approved").eq("vendor.is_open", true);
+    if (kind === "featured") query = query.eq("is_featured", true);
+    if (kind === "discounts") query = query.not("discount_price", "is", null);
+    const { data } = await query.order("created_at", { ascending: false }).limit(10);
+    products = ((data ?? []) as unknown as Product[]).filter(product => kind !== "discounts" || (Number(product.discount_price) > 0 && Number(product.discount_price) < Number(product.price)));
+  }
+  const config = shelfConfig[kind];
+  return <ProductSection title={config.title} eyebrow={config.eyebrow} products={products} href={config.href}/>;
+}

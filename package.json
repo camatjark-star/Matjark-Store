@@ -9,6 +9,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test:localization": "node scripts/test-localization.mjs && tsx --test tests/i18n.test.ts",
+    "test:media": "tsx --test tests/media-validation.test.ts",
+    "test:storage-audit": "node --test tests/storage-audit.test.mjs",
     "test:e2e:finance-support": "node scripts/test-e2e-finance-support.mjs",
     "test:e2e:browser": "playwright test",
     "test:integration:push": "tsx --test tests/integration/push-delivery.test.ts",

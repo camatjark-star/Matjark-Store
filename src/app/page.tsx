@@ -3,6 +3,8 @@ import Link from "next/link";
 import { WelcomeHero } from "@/components/storefront/welcome-hero";
 import { ArrowLeft, Recycle } from "lucide-react";
 import { t } from "@/i18n";
+import { getThemePreference } from "@/lib/theme";
+import { AppearanceControl } from "@/components/theme/appearance-control";
 
 export const metadata: Metadata = {
   title: { absolute: "متجرك | Matjark" },
@@ -11,7 +13,8 @@ export const metadata: Metadata = {
   verification: { google: "3hbSzkVckMTl7icKq0uh8BE_YjgfEM_YHbteszl5KtY" },
 };
 
-export default function LandingPage() {
+export default async function LandingPage() {
+  const theme = await getThemePreference();
   return (
     <main
       dir="rtl"
@@ -26,6 +29,7 @@ export default function LandingPage() {
         className="pointer-events-none absolute -left-32 bottom-1/4 h-96 w-96 rounded-full bg-[#f7941d]/10 blur-3xl"
       />
       <div className="relative z-10 w-full">
+        <div className="mx-auto mb-4 flex max-w-7xl justify-end"><AppearanceControl initialTheme={theme} compact /></div>
         <WelcomeHero />
         <section className="mx-auto mt-5 max-w-7xl rounded-3xl border border-[#e8efda] bg-[#f7faef] px-5 py-5 sm:flex sm:items-center sm:justify-between sm:px-7">
           <div className="flex items-start gap-3"><span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white text-[#749a37]"><Recycle size={21} /></span><div><h2 className="font-extrabold">{t("usedMarket.homePromoTitle")}</h2><p className="mt-1 text-sm text-[var(--muted)]">{t("usedMarket.homePromoText")}</p></div></div>

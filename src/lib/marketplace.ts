@@ -17,7 +17,7 @@ export type Product = {
   vendor?: { business_name: string; status?: string; is_open?: boolean } | { business_name: string; status?: string; is_open?: boolean }[] | null;
 };
 export type Category = { id: string; name: Localized; slug: string; image_url: string | null };
-export type Banner = { id: string; title: Localized; image_desktop: string; image_mobile: string | null; target_url: string | null };
+export type Banner = { id: string; title: Localized; image_desktop: string; image_mobile: string | null; target_url: string | null; display_duration_seconds?: number };
 
 export function localized(value: Localized, locale = "ar") {
   if (typeof value === "string") return displayText(value);
@@ -32,7 +32,12 @@ export function productImage(images: unknown) {
 
 export function safeRemoteImage(value: string | null | undefined) {
   if (!value) return null;
-  try { const url = new URL(value); return url.protocol === "https:" && url.hostname.endsWith(".supabase.co") ? value : null; }
+  try {
+    const url = new URL(value);
+    if (url.protocol === "https:" && url.hostname.endsWith(".supabase.co")) return value;
+    if (process.env.NODE_ENV !== "production" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) && ["http:", "https:"].includes(url.protocol)) return value;
+    return null;
+  }
   catch { return null; }
 }
 

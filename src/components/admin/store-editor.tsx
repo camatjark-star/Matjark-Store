@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/browser";
 import { updateAdminStore } from "@/app/actions";
 import { displayText } from "@/lib/localization";
+import { uploadImageFile } from "@/lib/media/upload-image-client";
 import type { Category } from "@/lib/marketplace";
 
 type Store = { id: string; owner_id: string; business_name: string; slug: string; phone: string; email: string; store_address: string; logo_url: string | null; banner_url: string | null; description: unknown; is_open: boolean };
@@ -22,13 +23,10 @@ export function StoreEditor({ store, categories, selected, owners = [], canTrans
         const file = data.get(key);
         data.delete(key);
         if (!(file instanceof File) || !file.size) continue;
-        if (file.size > 8 * 1024 * 1024 || !["image/png", "image/jpeg", "image/webp"].includes(file.type)) throw new Error("image");
-        const extension = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
-        const path = `admin/stores/${store.id}/${crypto.randomUUID()}.${extension}`;
-        const { error } = await bucket.upload(path, file, { contentType: file.type });
-        if (error) throw error;
-        uploaded.push(path);
-        data.set(key === "logo_file" ? "logo_url" : "banner_url", bucket.getPublicUrl(path).data.publicUrl);
+        if (file.size > 8 * 1024 * 1024) throw new Error("image");
+        const result = await uploadImageFile(file, "admin-store", store.id);
+        uploaded.push(result.path);
+        data.set(key === "logo_file" ? "logo_url" : "banner_url", result.url);
       }
       const saved = await updateAdminStore(data);
       if (!saved) throw new Error("save");

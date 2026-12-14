@@ -3,6 +3,7 @@
 !.env.example
 node_modules/
 .next/
+.next-local-audit/
 out/
 dist/
 coverage/

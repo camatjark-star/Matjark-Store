@@ -1,0 +1,65 @@
+"use client";
+
+import Image from "next/image";
+import { useState } from "react";
+
+type ImageUploadPurpose = "store-logo" | "store-cover" | "banner" | "notification";
+
+export function ImageUploadField({
+  name,
+  label,
+  purpose,
+  defaultValue = "",
+  required = false,
+  hint,
+}: {
+  name: string;
+  label: string;
+  purpose: ImageUploadPurpose;
+  defaultValue?: string;
+  required?: boolean;
+  hint?: string;
+}) {
+  const [url, setUrl] = useState(defaultValue);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [sizeReport, setSizeReport] = useState("");
+
+  async function upload(file: File) {
+    setBusy(true);
+    setMessage("");
+    try {
+      const body = new FormData();
+      body.set("file", file);
+      body.set("purpose", purpose);
+      const response = await fetch("/api/media/upload", { method: "POST", body });
+      const result = await response.json() as { url?: string; originalBytes?: number; storedBytes?: number };
+      if (!response.ok || !result.url) throw new Error("upload_failed");
+      setUrl(result.url);
+      if (result.originalBytes && result.storedBytes !== undefined) {
+        const format = (bytes: number) => bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(0)} KB` : `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+        setSizeReport(`الحجم قبل التحسين ${format(result.originalBytes)}، وبعده ${format(result.storedBytes)}${result.storedBytes < result.originalBytes ? ` (توفير ${Math.round((1 - result.storedBytes / result.originalBytes) * 100)}٪)` : " (لم يزد الحجم)"}.`);
+      }
+    } catch {
+      setMessage("تعذر رفع الصورة. استخدم PNG أو JPEG أو WebP بحجم لا يتجاوز 8 ميغابايت.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <div className="grid gap-2 text-sm font-bold">
+    <label htmlFor={`${name}-file`}>{label}</label>
+    <input id={`${name}-file`} type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} required={required && !url}
+      onChange={(event) => { const file = event.currentTarget.files?.[0]; if (file) void upload(file); }}
+      className="rounded-xl border border-[var(--line)] px-3 py-2 font-normal" />
+    <input type="hidden" name={name} value={url} />
+    {hint ? <span className="text-xs font-normal text-[var(--muted)]">{hint}</span> : null}
+    {busy ? <span role="status" className="text-xs text-[var(--muted)]">جارٍ رفع الصورة والتحقق منها…</span> : null}
+    {message ? <span role="alert" className="text-xs font-normal text-red-700">{message}</span> : null}
+    {sizeReport ? <span role="status" className="text-xs font-normal text-[var(--muted)]">{sizeReport}</span> : null}
+    {url ? <div className="flex items-center gap-3">
+      <Image src={url} alt={`معاينة ${label}`} width={96} height={72} unoptimized className="h-[72px] w-24 rounded-lg border border-[var(--line)] object-cover" />
+      <button type="button" onClick={() => setUrl("")} className="rounded-lg border border-[var(--line)] px-3 py-2 text-xs">إزالة الصورة</button>
+    </div> : null}
+  </div>;
+}

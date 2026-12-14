@@ -3,6 +3,6 @@ import nextTypeScript from "eslint-config-next/typescript";
 const config = [
   ...nextCoreWebVitals,
   ...nextTypeScript,
-  { ignores: [".next/**", "node_modules/**", "mobile-app/**"] },
+  { ignores: [".next/**", ".next-local-audit/**", "node_modules/**", "mobile-app/**"] },
 ];
 export default config;

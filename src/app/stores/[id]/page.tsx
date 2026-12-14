@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { safeRemoteImage } from "@/lib/marketplace";
 import { displayText } from "@/lib/localization";
-import { PRODUCT_SELECT } from "@/lib/supabase/queries";
+import { PRODUCT_CARD_SELECT } from "@/lib/supabase/queries";
 import { ProductCard } from "@/components/storefront/product-card";
 import type { Product } from "@/lib/marketplace";
 export const dynamic = "force-dynamic";
@@ -14,7 +14,7 @@ export default async function StorePage({ params, searchParams }: { params: Prom
   if (!/^[a-zA-Z0-9-]{1,100}$/.test(id)) notFound();
   const { data: store } = await db.from("vendors").select("id,slug,business_name,store_address,phone,email,logo_url,banner_url,description,category:categories!vendors_category_id_fkey(name)").or(`slug.eq.${id},id.eq.${id}`).eq("status", "approved").eq("is_open", true).maybeSingle();
   if (!store) notFound();
-  let productQuery = db.from("products").select(PRODUCT_SELECT).eq("vendor_id", store.id).eq("is_available", true).order("created_at", { ascending: false }).limit(100);
+  let productQuery = db.from("products").select(PRODUCT_CARD_SELECT).eq("vendor_id", store.id).eq("is_available", true).order("created_at", { ascending: false }).limit(100);
   if (q) productQuery = productQuery.ilike("name->>ar", `%${q}%`);
   const { data, error } = await productQuery;
   const products = (data ?? []) as unknown as Product[];

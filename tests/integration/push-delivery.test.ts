@@ -2,12 +2,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
+import { loadEnvConfig } from "@next/env";
+
+loadEnvConfig(process.cwd());
 import { dispatchPushBatch } from "../../src/lib/push-delivery";
 
 function isolatedAdmin(){
   if(process.env.MATJARK_RUN_LOCAL_E2E!=="1")throw new Error("Push delivery tests require MATJARK_RUN_LOCAL_E2E=1.");
   const url=process.env.NEXT_PUBLIC_SUPABASE_URL||"";const parsed=new URL(url);
-  if(!["localhost","127.0.0.1","::1"].includes(parsed.hostname)||parsed.port!=="55421")throw new Error("Push tests only run against the isolated local Supabase instance.");
+  if(!["localhost","127.0.0.1","::1"].includes(parsed.hostname)||parsed.port!=="54321")throw new Error("Push tests only run against the isolated local Supabase instance on port 54321.");
   const key=process.env.SUPABASE_SERVICE_ROLE_KEY||"";if(!key)throw new Error("Local service key is missing.");
   return createClient(url,key,{auth:{autoRefreshToken:false,persistSession:false}});
 }

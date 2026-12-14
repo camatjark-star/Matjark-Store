@@ -54,7 +54,7 @@ async function login(page:Page,email:string,password:string){
 }
 function assertLocalConfig(){
   if(process.env.MATJARK_RUN_LOCAL_E2E!=="1")throw new Error("Local E2E opt-in missing.");
-  const url=new URL(process.env.NEXT_PUBLIC_SUPABASE_URL||"");if(!["127.0.0.1","localhost","::1"].includes(url.hostname)||url.port!=="55421")throw new Error("Refusing non-isolated database.");
+  const url=new URL(process.env.NEXT_PUBLIC_SUPABASE_URL||"");if(!["127.0.0.1","localhost","::1"].includes(url.hostname)||url.port!==(process.env.MATJARK_LOCAL_SUPABASE_PORT||"54321"))throw new Error("Refusing non-isolated database.");
   if(!process.env.SUPABASE_SERVICE_ROLE_KEY)throw new Error("Service role key missing.");
 }
 

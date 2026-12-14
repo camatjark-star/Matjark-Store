@@ -39,7 +39,10 @@ test("shared number, date, currency, and canonical status formatters are localiz
   assert.equal(paymentStatusLabel("unexpected_status"), "حالة دفع غير معروفة");
   assert.equal(paymentStatusLabel("paid", "en"), "Payment confirmed");
   assert.equal(statusLabel("out_for_delivery"), "خرج للتوصيل");
+  assert.equal(statusLabel("rejected"), "مرفوض");
+  assert.equal(statusLabel("delivery_failed"), "فشل التسليم");
   assert.equal(statusLabel("unexpected_status"), "حالة غير معروفة");
+  assert.equal(t("appearance.system"), "حسب الجهاز");
   assert.equal(paymentMethodLabel("bank_transfer"), "تحويل بنكي");
   assert.equal(paymentMethodLabel("other"), "طريقة دفع أخرى");
   assert.equal(roleLabel("vendor"), "تاجر");

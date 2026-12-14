@@ -1,9 +1,13 @@
 import { defineConfig, devices } from "@playwright/test";
+import { loadEnvConfig } from "@next/env";
+
+loadEnvConfig(process.cwd());
 
 if(process.env.MATJARK_RUN_LOCAL_E2E!=="1") throw new Error("Browser tests require MATJARK_RUN_LOCAL_E2E=1.");
 const supabaseUrl=process.env.NEXT_PUBLIC_SUPABASE_URL||"";
 const parsed=new URL(supabaseUrl);
-if(!["127.0.0.1","localhost","::1"].includes(parsed.hostname)||parsed.port!=="55421") throw new Error("Browser tests are restricted to the isolated local Supabase API on port 55421.");
+const localSupabasePort=process.env.MATJARK_LOCAL_SUPABASE_PORT||"54321";
+if(!["127.0.0.1","localhost","::1"].includes(parsed.hostname)||parsed.port!==localSupabasePort) throw new Error(`Browser tests require the isolated local Supabase API on port ${localSupabasePort}.`);
 if(!process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY||!process.env.SUPABASE_SERVICE_ROLE_KEY) throw new Error("Local Supabase test keys are required.");
 const baseURL="http://127.0.0.1:3111";
 

@@ -16,6 +16,7 @@ export function AppInstallPrompt() {
   const [installEvent, setInstallEvent] = useState<InstallPromptEvent | null>(null);
   const [visible, setVisible] = useState(false);
   const isIos = typeof navigator !== "undefined" && (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+  const isIosSafari = typeof navigator !== "undefined" && isIos && /Safari/.test(navigator.userAgent) && !/CriOS|FxiOS|EdgiOS/.test(navigator.userAgent);
   const [showInstructions, setShowInstructions] = useState(false);
   const [message, setMessage] = useState("");
   const embeddedInvoice = /^\/(admin|merchant)\/orders\/[^/]+\/invoice$/.test(pathname) || (pathname.startsWith("/account/orders/") && pathname.endsWith("/invoice/preview"));
@@ -27,6 +28,7 @@ export function AppInstallPrompt() {
     if (standalone || localStorage.getItem("matjark-app-installed") === "1") return;
 
     const onBeforeInstall = (event: Event) => {
+      if (localStorage.getItem("matjark-install-dismissed") === "1") return;
       event.preventDefault();
       setInstallEvent(event as InstallPromptEvent);
       setVisible(true);
@@ -39,15 +41,15 @@ export function AppInstallPrompt() {
     };
     window.addEventListener("beforeinstallprompt", onBeforeInstall);
     window.addEventListener("appinstalled", onInstalled);
-    const timer = window.setTimeout(() => {
-      if (localStorage.getItem("matjark-install-dismissed") !== "1") setVisible(true);
-    }, 4500);
+    const timer = isIosSafari && localStorage.getItem("matjark-install-dismissed") !== "1"
+      ? window.setTimeout(() => setVisible(true), 4500)
+      : undefined;
     return () => {
-      window.clearTimeout(timer);
+      if (timer !== undefined) window.clearTimeout(timer);
       window.removeEventListener("beforeinstallprompt", onBeforeInstall);
       window.removeEventListener("appinstalled", onInstalled);
     };
-  }, [hiddenArea]);
+  }, [hiddenArea, isIosSafari]);
 
   useEffect(() => {
     if (!message) return;
@@ -57,19 +59,23 @@ export function AppInstallPrompt() {
 
   async function install() {
     if (!installEvent) {
-      setShowInstructions(true);
+      if (isIosSafari) setShowInstructions(true);
       return;
     }
-    await installEvent.prompt();
-    const choice = await installEvent.userChoice;
     setInstallEvent(null);
-    if (choice.outcome === "accepted") {
-      setMessage("تم قبول تثبيت متجرك. أكمل الخطوة التي يعرضها جهازك.");
+    try {
+      await installEvent.prompt();
+      const choice = await installEvent.userChoice;
+      if (choice.outcome === "accepted") {
+        setMessage("تم قبول تثبيت متجرك. أكمل الخطوة التي يعرضها جهازك.");
+        setVisible(false);
+      } else {
+        setVisible(false);
+        localStorage.setItem("matjark-install-dismissed", "1");
+      }
+    } catch {
+      setMessage("تعذر بدء التثبيت. أعد تحميل الصفحة وحاول مرة أخرى.");
       setVisible(false);
-    } else {
-      setMessage("");
-      setVisible(false);
-      localStorage.setItem("matjark-install-dismissed", "1");
     }
   }
 
@@ -89,7 +95,7 @@ export function AppInstallPrompt() {
       <div className="min-w-0 flex-1"><p className="font-extrabold text-[var(--ink)]">نزّل تطبيق متجرك</p><p className="mt-1 text-xs leading-5 text-[var(--muted)]">ثبّت المتجر على جهازك للوصول إليه بسرعة.</p></div>
       <button type="button" onClick={dismiss} aria-label="إغلاق إشعار التثبيت" className="-mt-1 -ml-1 grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--surface)]"><X size={18}/></button>
     </div>
-    {showInstructions ? <div className="mt-3 rounded-xl bg-[var(--surface)] p-3 text-xs leading-6 text-[var(--ink)]">{isIos ? <span>اضغط زر المشاركة <Share className="mx-1 inline" size={15}/> في Safari، ثم اختر «إضافة إلى الشاشة الرئيسية».</span> : <span>افتح قائمة المتصفح ⋮ ثم اختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».</span>}</div> : null}
+    {showInstructions ? <div className="mt-3 rounded-xl bg-[var(--surface)] p-3 text-xs leading-6 text-[var(--ink)]">اضغط زر المشاركة <Share className="mx-1 inline" size={15}/> في Safari، ثم اختر «إضافة إلى الشاشة الرئيسية».</div> : null}
     <div className="mt-3 flex items-center justify-end gap-2"><button type="button" onClick={dismiss} className="rounded-xl px-3 py-2 text-xs font-bold text-[var(--muted)]">لاحقاً</button><button type="button" onClick={install} className="inline-flex items-center gap-2 rounded-xl bg-[var(--brand-orange)] px-4 py-2.5 text-sm font-extrabold text-white"><Download size={17}/>{installEvent ? "تثبيت التطبيق" : showInstructions ? "حسناً" : "طريقة التثبيت"}</button></div>
   </aside>;
 }

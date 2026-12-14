@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
-import { PRODUCT_SELECT } from "@/lib/supabase/queries";
+import { PRODUCT_CARD_SELECT } from "@/lib/supabase/queries";
 import type { Product } from "@/lib/marketplace";
 import { ProductCard } from "@/components/storefront/product-card";
 
@@ -12,7 +12,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
   const page = Math.max(1, Number(params.page) || 1);
   const from = (page - 1) * 24;
   const db = await createClient();
-  let query = db.from("products").select(PRODUCT_SELECT).eq("is_available", true).eq("vendor.status","approved").eq("vendor.is_open",true).order(params.sort === "price" ? "price" : "created_at", { ascending: params.sort === "price" }).range(from, from + 23);
+  let query = db.from("products").select(PRODUCT_CARD_SELECT).eq("is_available", true).eq("vendor.status","approved").eq("vendor.is_open",true).order(params.sort === "price" ? "price" : "created_at", { ascending: params.sort === "price" }).range(from, from + 23);
   const term = params.q?.trim().replace(/[,%()*."':]/g, " ").slice(0, 80);
   if (term) query = query.or(`name->>ar.ilike.%${term}%,name->>en.ilike.%${term}%,description->>ar.ilike.%${term}%`);
   if (params.discount === "true") query = query.not("discount_price", "is", null);

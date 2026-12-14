@@ -1,13 +1,17 @@
 import { createClient } from "@supabase/supabase-js";
 import { randomUUID } from "node:crypto";
+import nextEnv from "@next/env";
+
+nextEnv.loadEnvConfig(process.cwd());
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
 const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 if (process.env.MATJARK_RUN_LOCAL_E2E !== "1") throw new Error("Set MATJARK_RUN_LOCAL_E2E=1 to enable isolated local workflow tests.");
 const parsedUrl = new URL(url);
-if (!new Set(["localhost", "127.0.0.1", "::1"]).has(parsedUrl.hostname) || parsedUrl.port !== "55421") {
-  throw new Error("E2E script is restricted to the isolated Supabase API on localhost:55421.");
+const localSupabasePort = process.env.MATJARK_LOCAL_SUPABASE_PORT || "54321";
+if (!new Set(["localhost", "127.0.0.1", "::1"]).has(parsedUrl.hostname) || parsedUrl.port !== localSupabasePort) {
+  throw new Error(`E2E script is restricted to the isolated Supabase API on localhost:${localSupabasePort}.`);
 }
 if (!publishableKey || !serviceRoleKey) throw new Error("Local Supabase publishable and service role keys are required.");
 

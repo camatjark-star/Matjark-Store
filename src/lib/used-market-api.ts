@@ -3,6 +3,7 @@ import "server-only";
 import { fileTypeFromBuffer } from "file-type";
 import { NextResponse, type NextRequest } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { optimizeUploadedImage } from "@/lib/media/validate-image";
 
 const bucketName = "used-listings";
 const allowedConditions = new Set(["like_new", "very_good", "good", "needs_repair", "new"]);
@@ -92,8 +93,11 @@ async function uploadPhotos(db: SupabaseClient, userId: string, listingId: strin
   if (!checked) return null;
   const uploaded: string[] = [];
   for (const item of checked) {
-    const path = `${userId}/${listingId}/${crypto.randomUUID()}.${item.extension}`;
-    const { error } = await db.storage.from(bucketName).upload(path, item.bytes, { contentType: item.mime, cacheControl: "3600", upsert: false });
+    let optimized: Awaited<ReturnType<typeof optimizeUploadedImage>>;
+    try { optimized = await optimizeUploadedImage(Buffer.from(item.bytes)); }
+    catch { if (uploaded.length) await db.storage.from(bucketName).remove(uploaded); return null; }
+    const path = `${userId}/${listingId}/${crypto.randomUUID()}.${optimized.extension}`;
+    const { error } = await db.storage.from(bucketName).upload(path, optimized.bytes, { contentType: optimized.mime, cacheControl: "3600", upsert: false });
     if (error) {
       if (uploaded.length) await db.storage.from(bucketName).remove(uploaded);
       return null;

@@ -3,7 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { PRODUCT_SELECT } from "@/lib/supabase/queries";
+import { PRODUCT_CARD_SELECT } from "@/lib/supabase/queries";
 import { ProductCard } from "@/components/storefront/product-card";
 import type { Product } from "@/lib/marketplace";
 import { localized, safeRemoteImage } from "@/lib/marketplace";
@@ -13,7 +13,7 @@ export default async function CategoryPage({ params }: { params: Promise<{ slug:
  const { slug } = await params; const db = await createClient(); const { data: category } = await db.from("categories").select("id,name,description,image_url").eq("slug", slug).eq("is_active", true).maybeSingle(); if (!category) notFound();
  const [{ data: links, error: linksError }, { data, error }] = await Promise.all([
   db.from("vendor_categories").select("vendor_id").eq("category_id", category.id),
-  db.from("products").select(PRODUCT_SELECT).eq("category_id", category.id).eq("is_available", true).eq("vendor.status", "approved").eq("vendor.is_open", true).order("created_at", { ascending: false }).limit(100),
+  db.from("products").select(PRODUCT_CARD_SELECT).eq("category_id", category.id).eq("is_available", true).eq("vendor.status", "approved").eq("vendor.is_open", true).order("created_at", { ascending: false }).limit(100),
  ]);
  const vendorIds = (links ?? []).map((row) => row.vendor_id);
  const { data: stores } = vendorIds.length ? await db.from("vendors").select("id,slug,business_name,logo_url").in("id", vendorIds).eq("status", "approved").eq("is_open", true).order("business_name") : { data: [] };

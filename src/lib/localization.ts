@@ -77,7 +77,7 @@ export function statusLabel(value: string, locale?: string): string {
   const normalized = value.trim().toLowerCase();
   const orderStatuses: Record<string, TranslationKey> = {
     pending: "orderStatus.pending", accepted: "orderStatus.accepted", preparing: "orderStatus.preparing", ready: "orderStatus.ready",
-    shipped: "orderStatus.shipped", out_for_delivery: "orderStatus.out_for_delivery", delivered: "orderStatus.delivered", completed: "orderStatus.completed",
+    shipped: "orderStatus.shipped", out_for_delivery: "orderStatus.out_for_delivery", delivery_failed: "orderStatus.delivery_failed", delivered: "orderStatus.delivered", completed: "orderStatus.completed", rejected: "orderStatus.rejected",
     cancelled: "orderStatus.cancelled", canceled: "orderStatus.canceled", refunded: "paymentStatus.refunded", partially_refunded: "paymentStatus.partially_refunded",
   };
   const commonStatuses: Record<string, TranslationKey> = {

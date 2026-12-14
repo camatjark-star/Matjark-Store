@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/browser";
 import { saveMerchantProduct } from "@/app/actions";
 import { displayText } from "@/lib/localization";
+import { uploadImageFile } from "@/lib/media/upload-image-client";
 import type { Category } from "@/lib/marketplace";
 
 type Item = { id: string; name: Record<string, string>; description: Record<string, string>; price: number; discount_price: number | null; stock_quantity: number; category_id: string | null; images: unknown; is_available: boolean; sku?: string | null; barcode?: string | null; specifications?: unknown };
@@ -13,7 +14,7 @@ type InternalCategory = { id: string; name: string | Record<string, string> };
 type Spec = Record<string, string>;
 function parseSpecs(value: unknown): Spec { return value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).filter((row): row is [string, string] => typeof row[1] === "string")) : {}; }
 
-export function MerchantProductForm({ vendorId, vendorName, categories, internalCategories = [], product }: { vendorId: string; vendorName: string; categories: Category[]; internalCategories?: InternalCategory[]; product?: Item & { vendor_product_category_id?: string | null } }) {
+export function MerchantProductForm({ vendorName, categories, internalCategories = [], product }: { vendorName: string; categories: Category[]; internalCategories?: InternalCategory[]; product?: Item & { vendor_product_category_id?: string | null } }) {
   const router = useRouter(); const [busy, setBusy] = useState(false); const [message, setMessage] = useState("");
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setMessage(""); const element = event.currentTarget; const form = new FormData(element); const db = createClient(); const bucket = db.storage.from("product-media"); const uploaded: string[] = [];
@@ -22,11 +23,9 @@ export function MerchantProductForm({ vendorId, vendorName, categories, internal
       const files = form.getAll("images").filter((item): item is File => item instanceof File && item.size > 0);
       if (images.length + files.length > 5) throw new Error("image-count");
       for (const file of files) {
-        if (file.size > 8 * 1024 * 1024 || !["image/png", "image/jpeg", "image/webp"].includes(file.type)) throw new Error("image-file");
-        const extension = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
-        const path = `${vendorId}/${crypto.randomUUID()}.${extension}`;
-        const { error } = await bucket.upload(path, file, { contentType: file.type, upsert: false }); if (error) throw error;
-        uploaded.push(path); images.push(bucket.getPublicUrl(path).data.publicUrl);
+        if (file.size > 8 * 1024 * 1024) throw new Error("image-file");
+        const result = await uploadImageFile(file, "merchant-product");
+        uploaded.push(result.path); images.push(result.url);
       }
       form.delete("images");
       const specs = Object.fromEntries(String(form.get("specifications") || "").split("\n").map((line) => line.split(":")).map(([key, ...value]) => [key?.trim(), value.join(":").trim()]).filter(([key, value]) => key && value));

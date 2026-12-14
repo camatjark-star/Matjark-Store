@@ -6,7 +6,7 @@ export function WelcomeHero() {
   return (
     <section
       aria-labelledby="welcome-heading"
-      className="relative isolate mx-auto mt-5 grid max-w-7xl items-center gap-8 overflow-hidden rounded-[2rem] border border-[#f0e7dc] bg-gradient-to-br from-[#fff8ee] via-white to-[#f2f7e8] px-5 py-7 sm:px-8 sm:py-9 lg:mt-8 lg:grid-cols-2 lg:gap-10 lg:px-12 lg:py-12"
+      className="welcome-hero relative isolate mx-auto mt-5 grid max-w-7xl items-center gap-8 overflow-hidden rounded-[2rem] border border-[#f0e7dc] bg-gradient-to-br from-[#fff8ee] via-white to-[#f2f7e8] px-5 py-7 sm:px-8 sm:py-9 lg:mt-8 lg:grid-cols-2 lg:gap-10 lg:px-12 lg:py-12"
     >
       <div
         aria-hidden="true"

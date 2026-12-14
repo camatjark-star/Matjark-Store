@@ -2,12 +2,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
+import { loadEnvConfig } from "@next/env";
+
+loadEnvConfig(process.cwd());
 
 function localConfig() {
   if (process.env.MATJARK_RUN_LOCAL_E2E !== "1") throw new Error("Campaign tests require MATJARK_RUN_LOCAL_E2E=1.");
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
   const parsed = new URL(url);
-  if (!["localhost", "127.0.0.1", "::1"].includes(parsed.hostname) || parsed.port !== "55421") throw new Error("Campaign tests require isolated Supabase localhost:55421.");
+  if (!["localhost", "127.0.0.1", "::1"].includes(parsed.hostname) || parsed.port !== "54321") throw new Error("Campaign tests require isolated Supabase localhost:54321.");
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
   const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || "";
   if (!serviceKey || !publishableKey) throw new Error("Local Supabase service and publishable keys are required.");

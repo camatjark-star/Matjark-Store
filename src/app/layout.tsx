@@ -3,6 +3,7 @@ import "./globals.css";
 import { StorefrontShell } from "@/components/storefront/storefront-shell";
 import { getPublicSeoSettings } from "@/lib/seo";
 import { DEFAULT_LOCALE, directionFor } from "@/i18n";
+import { getThemePreference } from "@/lib/theme";
 
 export async function generateMetadata(): Promise<Metadata> {
   const seo = await getPublicSeoSettings();
@@ -30,12 +31,13 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export const viewport: Viewport = { themeColor: "#ffffff", width: "device-width", initialScale: 1 };
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const locale = DEFAULT_LOCALE;
+  const theme = await getThemePreference();
   const siteUrl = process.env.NEXT_PUBLIC_APP_URL || "https://matjark.store";
   const structuredData = siteUrl ? { "@context": "https://schema.org", "@graph": [
     { "@type": "Organization", "@id": `${siteUrl}/#organization`, name: "متجرك | Matjark", url: siteUrl, logo: `${siteUrl}/brand/logo-icon.png` },
     { "@type": "WebSite", "@id": `${siteUrl}/#website`, name: "متجرك | Matjark", url: siteUrl, inLanguage: "ar-EG", potentialAction: { "@type": "SearchAction", target: `${siteUrl}/search?q={search_term_string}`, "query-input": "required name=search_term_string" } },
   ] } : null;
-  return <html lang={locale} dir={directionFor(locale)} data-scroll-behavior="smooth"><body>{structuredData ? <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, "\\u003c") }} /> : null}<StorefrontShell>{children}</StorefrontShell></body></html>;
+  return <html lang={locale} dir={directionFor(locale)} data-theme={theme} data-scroll-behavior="smooth"><body>{structuredData ? <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, "\\u003c") }} /> : null}<StorefrontShell theme={theme}>{children}</StorefrontShell></body></html>;
 }

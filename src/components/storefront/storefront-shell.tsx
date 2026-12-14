@@ -4,8 +4,11 @@ import { BrandLogo } from "@/components/brand/logo";
 import { createClient } from "@/lib/supabase/server";
 import { StorefrontFrame } from "./storefront-frame";
 import { t } from "@/i18n";
+import { AppearanceControl } from "@/components/theme/appearance-control";
+import { SocialLinks } from "./social-links";
+import type { ThemePreference } from "@/lib/theme";
 
-export async function StorefrontShell({ children }: { children: React.ReactNode }) {
+export async function StorefrontShell({ children, theme }: { children: React.ReactNode; theme: ThemePreference }) {
   let cartCount = 0;
   let signedIn = false;
   let isAdmin = false;
@@ -28,7 +31,7 @@ export async function StorefrontShell({ children }: { children: React.ReactNode 
   }
   const header = <header className="sticky top-0 z-40 border-b border-[var(--line)] bg-white shadow-sm">
       <div className="mx-auto flex h-[4.25rem] max-w-7xl items-center gap-2 px-3 sm:gap-3 sm:px-4 md:h-[4.75rem] lg:gap-5 lg:px-8">
-        <StorefrontNavigation cartCount={cartCount} signedIn={signedIn} isAdmin={isAdmin} isVendor={isVendor} userId={userId} />
+        <StorefrontNavigation cartCount={cartCount} signedIn={signedIn} isAdmin={isAdmin} isVendor={isVendor} userId={userId} initialTheme={theme} />
         <Link href="/store" aria-label="متجرك الرئيسية" className="shrink-0 rounded-xl transition-opacity hover:opacity-80"><BrandLogo compact /></Link>
         <form action="/search" role="search" className="hidden min-w-0 h-11 flex-1 items-center gap-2 rounded-2xl border border-[var(--line)] bg-[var(--surface)] px-3 transition focus-within:border-[var(--brand-orange)] focus-within:bg-white md:flex">
           <SearchIcon />
@@ -50,6 +53,7 @@ export async function StorefrontShell({ children }: { children: React.ReactNode 
             <ShoppingBagIcon />{cartCount > 0 ? <span className="absolute -left-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-[var(--brand-green)] px-1 text-[10px] font-black">{cartCount}</span> : null}
           </Link>
         </nav>
+        <div className="hidden md:block"><AppearanceControl initialTheme={theme} compact /></div>
       </div>
       <form action="/search" role="search" className="flex items-center gap-2 border-t border-[var(--line)] bg-white px-3 py-2.5 sm:px-4 md:hidden">
         <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 focus-within:border-[var(--brand-orange)] focus-within:bg-white">
@@ -61,7 +65,7 @@ export async function StorefrontShell({ children }: { children: React.ReactNode 
     </header>;
   const footer = <footer className="border-t border-[var(--line)] bg-[var(--surface)] px-4 py-10">
       <div className="mx-auto grid max-w-7xl gap-8 sm:grid-cols-2 lg:grid-cols-4">
-        <div><BrandLogo compact /><p className="mt-2 max-w-xs text-sm leading-7 text-[var(--muted)]">سوق يجمعك بالمتاجر المحلية في مكان واحد.</p></div>
+        <div><BrandLogo compact /><p className="mt-2 max-w-xs text-sm leading-7 text-[var(--muted)]">سوق يجمعك بالمتاجر المحلية في مكان واحد.</p><h2 className="mt-4 text-sm font-bold">تابعنا</h2><div className="mt-2"><SocialLinks /></div></div>
         <FooterGroup title="متجرك" links={[["من نحن","/about"],["اتصل بنا","/contact"],["الأسئلة الشائعة","/faq"],["المتاجر","/stores"]]} />
         <FooterGroup title="المساعدة" links={[["سياسة الخصوصية","/privacy"],["الشروط والأحكام","/terms"],["حسابي","/account"],["الدعم والشكاوى","/account/support"]]} />
         <FooterGroup title="الشركاء" links={[[isVendor ? "لوحة التاجر" : "انضم كتاجر",isVendor ? "/merchant" : "/become-merchant"],["تصفح الأقسام","/categories"],[t("navigation.usedMarket"),"/used-market"]]} />
