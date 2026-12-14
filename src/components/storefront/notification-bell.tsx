@@ -19,12 +19,29 @@ type InboxNotification = {
 
 export function NotificationBell({ userId, placement = "header" }: { userId: string | null; placement?: "header" | "bottom" }) {
   const router = useRouter();
+  const rootRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<InboxNotification[]>([]);
   const [unread, setUnread] = useState(0);
   const [realtimeAvailable, setRealtimeAvailable] = useState<boolean | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const refreshInFlight = useRef<Promise<boolean> | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && !rootRef.current?.contains(event.target)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
 
   const refresh = useCallback(async () => {
     if (!userId) return;
@@ -157,21 +174,21 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
     await refresh();
   }
 
-  return <div className={`relative ${placement === "bottom" ? "notification-bell-bottom flex flex-col items-center" : ""}`}>
+  return <div ref={rootRef} className={`relative ${placement === "bottom" ? "notification-bell-bottom flex flex-col items-center" : "notification-bell-header"}`}>
     <button type="button" onClick={() => setOpen((value) => !value)} aria-label={`الإشعارات، ${unread} غير مقروء`}
       aria-expanded={open} className="relative grid h-10 w-10 place-items-center rounded-xl text-[var(--ink)] transition hover:bg-[var(--surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-orange)]">
       <Bell size={20} />
       {unread > 0 ? <span className="absolute -left-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-[var(--brand-orange)] px-1 text-[10px] font-black text-white">{unread > 99 ? "٩٩+" : unread}</span> : null}
     </button>
     {placement === "bottom" ? <span className="text-[10px] leading-3 text-[var(--muted)]">الإشعارات</span> : null}
-    {open ? <section dir="rtl" aria-label="أحدث الإشعارات" className="absolute left-0 top-12 z-[80] w-[min(22rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-[var(--line)] bg-white text-[var(--ink)] shadow-xl">
+    {open ? <section dir="rtl" aria-label="أحدث الإشعارات" className="notification-panel absolute left-0 top-12 z-[80] flex max-h-[min(42rem,calc(100dvh-6rem))] w-[min(22rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface-raised)] text-[var(--ink)] shadow-xl">
       <header className="flex items-center justify-between border-b border-[var(--line)] px-4 py-3">
         <h2 className="font-extrabold">الإشعارات{unread ? ` (${unread})` : ""}</h2>
         {unread ? <button type="button" onClick={markAllRead} className="inline-flex items-center gap-1 text-xs font-bold text-[var(--brand-orange)]"><CheckCheck size={15} />قراءة الكل</button> : null}
       </header>
-      {realtimeAvailable === false ? <p role="status" className="border-b border-[var(--line)] bg-[var(--surface)] px-4 py-2 text-xs leading-5 text-[var(--muted)]">الاتصال الفوري غير متاح حالياً. ستستمر مزامنة الإشعارات دورياً.</p> : null}
+      {realtimeAvailable === false ? <p role="status" className="border-b border-[var(--line)] bg-[var(--surface)] px-4 py-2 text-xs leading-5 text-[var(--muted)]">.</p> : null}
       {loadFailed ? <p role="alert" className="border-b border-[var(--line)] bg-orange-50 px-4 py-2 text-xs leading-5">تعذر تحميل الإشعارات من الخادم. تحقق من الاتصال ثم أعد المحاولة.</p> : null}
-      {items.length ? <ul className="max-h-[65vh] divide-y divide-[var(--line)] overflow-y-auto">
+      {items.length ? <ul className="notification-panel-list max-h-[65vh] divide-y divide-[var(--line)] overflow-y-auto">
         {items.map((item) => <li key={item.id} className={`flex items-start gap-2 px-3 py-3 ${item.is_read ? "" : "bg-[#f7faef]"}`}>
           <button type="button" onClick={() => void openNotification(item)} className="min-w-0 flex-1 text-right">
             <span className="block truncate text-sm font-extrabold">{localized(item.title as string | Record<string, string> | null)}</span>
