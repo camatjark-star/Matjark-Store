@@ -699,60 +699,231 @@ export async function updateCustomerAdminProfile(form: FormData) {
   revalidatePath(`/admin/customers/${id}`);
   redirect(`/admin/customers/${id}?saved=1`);
 }
-export async function updateAdminStore(form: FormData): Promise<boolean> {
-  const { db } = await requireAdminPermission("stores.manage", "/admin"); const id = String(form.get("vendor_id") || "").trim();
-  const business_name = String(form.get("business_name") || "").trim().slice(0, 120); const slug = String(form.get("slug") || "").toLowerCase().trim().replace(/[^a-z0-9-]+/g, "-").replace(/^-|-$/g, "").slice(0, 90);
-  const description = String(form.get("description") || "").trim().slice(0, 2000); const phone = String(form.get("phone") || "").trim().slice(0, 30); const email = String(form.get("email") || "").trim().slice(0, 160); const address = String(form.get("store_address") || "").trim().slice(0, 240);
-  const logo_url = String(form.get("logo_url") || "").trim(); const banner_url = String(form.get("banner_url") || "").trim(); const category_ids = form.getAll("category_ids").map(String).filter(Boolean);
-  if (!id || !business_name || !slug || !phone || !email || !address || !category_ids.length || (logo_url && !isProjectStorageUrl(logo_url)) || (banner_url && !isProjectStorageUrl(banner_url))) return false;
-  const is_open = String(form.get("is_open") || "") === "on";
-  const requestedOwner = String(form.get("owner_id") || "").trim();
-  const { data: existingStore } = await db.from("vendors").select("owner_id").eq("id", id).maybeSingle();
-  if (!existingStore) return false;
-  let ownerId: string | null = null;
-  if (requestedOwner && requestedOwner !== existingStore.owner_id) {
-    await requireSuperAdmin();
-    const [{ data: owner }, { data: otherStore }] = await Promise.all([
-      db.from("profiles").select("id").eq("id", requestedOwner).eq("role", "vendor").eq("is_active", true).maybeSingle(),
-      db.from("vendors").select("id").eq("owner_id", requestedOwner).neq("id", id).limit(1).maybeSingle(),
-    ]);
-    if (!owner || otherStore) return false;
-    ownerId = requestedOwner;
-  }
-  const { error } = await db.rpc("update_admin_store", {
-    p_vendor_id: id, p_business_name: business_name, p_slug: slug,
-    p_description: { ar: description, en: description }, p_phone: phone, p_email: email,
-    p_store_address: address, p_logo_url: logo_url || null, p_banner_url: banner_url || null,
-    p_is_open: is_open, p_category_ids: category_ids, p_owner_id: ownerId ?? null,
-  });
-  if (error) return false;
-  revalidatePath("/admin/stores"); revalidatePath(`/admin/stores/${id}`); revalidatePath("/stores"); revalidatePath(`/stores/${slug}`); revalidatePath("/categories");
-  return true;
+const storeUuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const storePhonePattern = /^[+0-9()\-\s]{6,30}$/;
+
+function parseStoreJson(form: FormData, key: string, fallback: unknown) {
+  const raw = String(form.get(key) ?? "").trim();
+  if (!raw) return fallback;
+  if (raw.length > 20000) throw new Error("invalid");
+  return JSON.parse(raw) as unknown;
 }
-export async function createAdminStore(form: FormData): Promise<{ ok: boolean; id?: string }> {
-  const { db, user } = await requireSuperAdmin("/admin/stores/new"); const owner_id = String(form.get("owner_id") || "").trim(); const name = String(form.get("business_name") || "").trim().slice(0, 120);
-  const owner_name = String(form.get("owner_name") || "").trim().slice(0, 120); const email = String(form.get("email") || "").trim().slice(0, 160); const phone = String(form.get("phone") || "").trim().slice(0, 30);
-  const store_address = String(form.get("store_address") || "").trim().slice(0, 240); const commercial_register = String(form.get("commercial_register") || "").trim().slice(0, 80); const tax_number = String(form.get("tax_number") || "").trim().slice(0, 80);
-  const category_ids = [...new Set(form.getAll("category_ids").map(String).filter(Boolean))]; const national_id_front_url = String(form.get("national_id_front_url") || "").trim(); const national_id_back_url = String(form.get("national_id_back_url") || "").trim();
-  const validDocumentPath = (path: string) => path.startsWith(`${owner_id}/stores/`) && path.length <= 300 && !path.includes("..") && !path.startsWith("/");
-  if (!owner_id || !name || !owner_name || !email || !phone || !store_address || !commercial_register || !tax_number || !category_ids.length || !validDocumentPath(national_id_front_url) || !validDocumentPath(national_id_back_url)) return { ok: false };
-  const [{ data: owner }, { data: cats }, { data: otherStore }] = await Promise.all([db.from("profiles").select("id").eq("id", owner_id).eq("role", "vendor").eq("is_active", true).maybeSingle(), db.from("categories").select("id").in("id", category_ids).eq("is_active", true), db.from("vendors").select("id").eq("owner_id", owner_id).limit(1).maybeSingle()]);
-  if (!owner || otherStore || (cats ?? []).length !== category_ids.length) return { ok: false };
-  const slug = `store-${crypto.randomUUID().slice(0, 8)}`;
-  const { data: store, error } = await db.from("vendors").insert({ owner_id, business_name: name, owner_name, email, phone, store_address, commercial_register, tax_number, national_id_front_url, national_id_back_url, category_id: category_ids[0], slug, status: "pending", is_open: false }).select("id").single();
-  if (error || !store) return { ok: false };
-  const { error: relationError } = await db.rpc("set_vendor_categories", { p_vendor_id: store.id, p_category_ids: category_ids });
-  if (relationError) { await db.from("vendors").delete().eq("id", store.id); return { ok: false }; }
-  await db.from("audit_logs").insert({ actor_id: user.id, action: "store_created", entity_type: "vendor", entity_id: store.id, metadata: { owner_id, category_ids } });
-  revalidatePath("/admin/stores"); revalidatePath("/admin/merchants"); return { ok: true, id: store.id };
+
+function storeValuesFromForm(form: FormData, creating = false) {
+  const business_name = String(form.get("business_name") || "").trim();
+  const owner_name = String(form.get("owner_name") || "").trim();
+  const email = String(form.get("email") || "").trim().toLowerCase();
+  const phone = String(form.get("phone") || "").trim();
+  const additional_phones = String(form.get("additional_phones") || "").split(/[\n,]+/).map((value) => value.trim()).filter(Boolean);
+  const descriptionText = String(form.get("description") || "").trim();
+  const slug = String(form.get("slug") || "").trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-|-$/g, "");
+  const store_address = String(form.get("store_address") || "").trim();
+  const latitudeValue = String(form.get("latitude") || "").trim();
+  const longitudeValue = String(form.get("longitude") || "").trim();
+  const latitude = latitudeValue ? Number(latitudeValue) : null;
+  const longitude = longitudeValue ? Number(longitudeValue) : null;
+  const logo_url = String(form.get("logo_url") || "").trim();
+  const banner_url = String(form.get("banner_url") || "").trim();
+  const category_ids = [...new Set(form.getAll("category_ids").map(String).filter((value) => storeUuidPattern.test(value)))];
+  const values: Record<string, unknown> = {
+    business_name,
+    owner_name,
+    email,
+    phone,
+    additional_phones,
+    slug,
+    description: { ar: descriptionText, en: descriptionText },
+    store_address,
+    latitude,
+    longitude,
+    logo_url: logo_url || null,
+    banner_url: banner_url || null,
+    city: String(form.get("city") || "").trim() || null,
+    region: String(form.get("region") || "").trim() || null,
+    specialization: String(form.get("specialization") || "").trim() || null,
+    social_links: parseStoreJson(form, "social_links", {}),
+    is_open: form.get("is_open") === "on",
+  };
+
+  if (creating || form.has("commercial_register")) {
+    values.commercial_register = String(form.get("commercial_register") || "").trim();
+    values.tax_number = String(form.get("tax_number") || "").trim();
+  }
+  if (creating || form.has("national_id_front_url")) {
+    values.national_id_front_url = String(form.get("national_id_front_url") || "").trim();
+    values.national_id_back_url = String(form.get("national_id_back_url") || "").trim();
+  }
+  if (creating || form.has("documents")) values.documents = parseStoreJson(form, "documents", []);
+  if (creating || form.has("settings")) values.settings = parseStoreJson(form, "settings", {});
+  if (form.has("rejection_reason")) values.rejection_reason = String(form.get("rejection_reason") || "").trim();
+
+  const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  const validPhones = [phone, ...additional_phones].every((value) => storePhonePattern.test(value));
+  const validCoords = (latitude === null || (Number.isFinite(latitude) && latitude >= -90 && latitude <= 90))
+    && (longitude === null || (Number.isFinite(longitude) && longitude >= -180 && longitude <= 180));
+  if (!business_name || business_name.length > 120 || !owner_name || owner_name.length > 120
+    || !validEmail || email.length > 160 || !validPhones || !store_address || store_address.length > 240
+    || additional_phones.some((value) => value.length > 30) || descriptionText.length > 2000
+    || String(values.city || "").length > 100 || String(values.region || "").length > 100
+    || String(values.specialization || "").length > 120 || !category_ids.length
+    || !validCoords || (!creating && (!slug || slug.length > 90)) || (creating && (!values.commercial_register || !values.tax_number
+      || !values.national_id_front_url || !values.national_id_back_url))
+    || String(values.commercial_register || "").length > 80 || String(values.tax_number || "").length > 80
+    || String(values.rejection_reason || "").length > 500
+    || (logo_url && !isProjectStorageUrl(logo_url)) || (banner_url && !isProjectStorageUrl(banner_url))
+    || !values.social_links || typeof values.social_links !== "object" || Array.isArray(values.social_links)
+    || values.documents !== undefined && (!Array.isArray(values.documents) || JSON.stringify(values.documents).length > 20000)
+    || values.settings !== undefined && (!values.settings || typeof values.settings !== "object" || Array.isArray(values.settings))) {
+    throw new Error("invalid");
+  }
+  if (creating) {
+    const nationalIdFront = String(values.national_id_front_url);
+    const nationalIdBack = String(values.national_id_back_url);
+    if (!storeUuidPattern.test(String(form.get("owner_id") || ""))
+      || !nationalIdFront.startsWith(`${String(form.get("owner_id"))}/stores/`)
+      || !nationalIdBack.startsWith(`${String(form.get("owner_id"))}/stores/`)
+      || nationalIdFront.includes("..") || nationalIdBack.includes("..")) throw new Error("invalid");
+  }
+  for (const key of ["national_id_front_url", "national_id_back_url"] as const) {
+    const value = values[key];
+    if (typeof value === "string" && value && !isProjectStorageUrl(value)
+      && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/stores\/[^/]+$/i.test(value)) {
+      throw new Error("invalid");
+    }
+  }
+  return { values, category_ids };
+}
+
+export async function searchAdminStoreOwners(query: string) {
+  const { db } = await requireAdminPermission("stores.manage", "/admin");
+  const { data, error } = await db.rpc("search_admin_store_owners", { p_query: query.trim().slice(0, 120) });
+  if (error) return { ok: false as const, owners: [] };
+  return { ok: true as const, owners: data ?? [] };
+}
+
+export async function updateAdminStore(form: FormData): Promise<{ ok: boolean; error?: string }> {
+  const { db } = await requireAdminPermission("stores.manage", "/admin");
+  const id = String(form.get("vendor_id") || "").trim();
+  if (!storeUuidPattern.test(id)) return { ok: false, error: "invalid" };
+  try {
+    const { values, category_ids } = storeValuesFromForm(form);
+    const requestedOwner = String(form.get("owner_id") || "").trim();
+    const owner_id = requestedOwner && storeUuidPattern.test(requestedOwner) ? requestedOwner : null;
+    if (requestedOwner && !owner_id) return { ok: false, error: "invalid" };
+    const { error } = await db.rpc("update_admin_store_details", {
+      p_vendor_id: id,
+      p_values: values,
+      p_category_ids: category_ids,
+      p_owner_id: owner_id,
+    });
+    if (error) return { ok: false, error: error.code === "23505" ? "duplicate" : "save" };
+    const slug = String(values.slug || "");
+    revalidatePath("/admin/stores"); revalidatePath(`/admin/stores/${id}`);
+    revalidatePath("/stores"); if (slug) revalidatePath(`/stores/${slug}`);
+    revalidatePath("/categories");
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof SyntaxError ? "invalid" : error instanceof Error ? error.message : "invalid" };
+  }
+}
+
+export async function updateAdminStoreMedia(form: FormData): Promise<{ ok: boolean; error?: string }> {
+  const { db } = await requireAdminPermission("stores.manage", "/admin");
+  const id = String(form.get("vendor_id") || "").trim();
+  const logo_url = String(form.get("logo_url") || "").trim();
+  const banner_url = String(form.get("banner_url") || "").trim();
+  if (!storeUuidPattern.test(id) || (logo_url && !isProjectStorageUrl(logo_url)) || (banner_url && !isProjectStorageUrl(banner_url))) {
+    return { ok: false, error: "invalid" };
+  }
+  const { error } = await db.rpc("update_admin_store_media", {
+    p_vendor_id: id,
+    p_logo_url: logo_url || null,
+    p_banner_url: banner_url || null,
+  });
+  if (error) return { ok: false, error: "save" };
+  revalidatePath("/admin/stores");
+  revalidatePath(`/admin/stores/${id}`);
+  revalidatePath("/stores");
+  return { ok: true };
+}
+
+export async function requestAdminStoreOwnerEmailChange(form: FormData) {
+  const { db } = await requireSuperAdmin("/admin/stores");
+  const id = String(form.get("vendor_id") || "").trim();
+  const email = String(form.get("new_email") || "").trim().toLowerCase();
+  if (!storeUuidPattern.test(id) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (storeUuidPattern.test(id)) redirect(`/admin/stores/${id}?error=email_invalid`);
+    redirect("/admin/stores?error=email_invalid");
+  }
+  const { error } = await db.rpc("request_admin_store_owner_email_change", {
+    p_vendor_id: id,
+    p_new_email: email,
+  });
+  if (error) redirect(`/admin/stores/${id}?error=${error.code === "23505" ? "email_duplicate" : "email_request"}`);
+  revalidatePath(`/admin/stores/${id}`);
+  redirect(`/admin/stores/${id}?email_change=requested`);
+}
+
+export async function startMyStoreOwnerEmailChange(form: FormData) {
+  const { db } = await requireUser("/account/profile");
+  const requestId = String(form.get("request_id") || "").trim();
+  if (!storeUuidPattern.test(requestId)) redirect("/account/profile?email_error=invalid");
+  const { data: request, error: requestError } = await db.rpc("get_my_store_email_change", {
+    p_request_id: requestId,
+  }).maybeSingle();
+  const newEmail = request !== null && typeof request === "object"
+    && "new_email" in request && typeof request.new_email === "string"
+    ? request.new_email
+    : null;
+  if (requestError || !newEmail) redirect("/account/profile?email_error=expired");
+  const { error: authError } = await db.auth.updateUser({ email: newEmail });
+  if (authError) redirect("/account/profile?email_error=send");
+  const { error: markError } = await db.rpc("mark_my_store_email_change_sent", {
+    p_request_id: requestId,
+  });
+  revalidatePath("/account/profile");
+  redirect(`/account/profile?email_sent=1${markError ? "&email_tracking=error" : ""}`);
+}
+
+export async function createAdminStore(form: FormData): Promise<{ ok: boolean; id?: string; error?: string }> {
+  const { db } = await requireAdminPermission("stores.manage", "/admin");
+  const requestId = String(form.get("request_id") || "").trim();
+  const owner_id = String(form.get("owner_id") || "").trim();
+  if (!storeUuidPattern.test(requestId) || !storeUuidPattern.test(owner_id)) return { ok: false, error: "invalid" };
+  try {
+    const { values, category_ids } = storeValuesFromForm(form, true);
+    const { data, error } = await db.rpc("create_admin_store", {
+      p_request_id: requestId,
+      p_owner_id: owner_id,
+      p_values: values,
+      p_category_ids: category_ids,
+    });
+    if (error || typeof data !== "string") {
+      return { ok: false, error: error?.code === "23505" ? "duplicate" : error?.code === "23514" ? "owner" : "save" };
+    }
+    revalidatePath("/admin/stores"); revalidatePath("/admin/merchants");
+    return { ok: true, id: data };
+  } catch (error) {
+    return { ok: false, error: error instanceof SyntaxError ? "invalid" : "invalid" };
+  }
 }
 
 export async function setAdminStoreApproval(form: FormData) {
-  const { db, user } = await requireSuperAdmin(); const id = String(form.get("vendor_id") || "").trim(); const status = String(form.get("status") || "");
-  if (!id || !["approved", "rejected", "pending"].includes(status)) return;
-  const { error } = await db.from("vendors").update({ status, approved_by: status === "approved" ? user.id : null, approved_at: status === "approved" ? new Date().toISOString() : null, is_open: status === "approved" }).eq("id", id);
-  if (!error) await db.from("audit_logs").insert({ actor_id: user.id, action: "store_approval_updated", entity_type: "vendor", entity_id: id, metadata: { status } });
-  if (!error) { revalidatePath("/admin/stores"); revalidatePath(`/admin/stores/${id}`); revalidatePath("/stores"); }
+  const { db } = await requireSuperAdmin();
+  const id = String(form.get("vendor_id") || "").trim();
+  const status = String(form.get("status") || "");
+  const rejection_reason = String(form.get("rejection_reason") || "").trim().slice(0, 500);
+  if (!storeUuidPattern.test(id) || !["approved", "rejected", "pending"].includes(status)) return;
+  const { error } = await db.rpc("set_admin_store_approval", {
+    p_vendor_id: id,
+    p_status: status,
+    p_rejection_reason: rejection_reason || null,
+  });
+  if (error) redirect(`/admin/stores/${id}?error=status_save`);
+  revalidatePath("/admin/stores");
+  revalidatePath(`/admin/stores/${id}`);
+  revalidatePath("/stores");
+  redirect(`/admin/stores/${id}?status=saved`);
 }
 
 export async function archiveAdminStore(form: FormData) {

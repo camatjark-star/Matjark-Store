@@ -49,9 +49,9 @@ export async function POST(request: Request) {
     if (purpose === "admin-store") {
       const storeId = String(form.get("store_id") || "");
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(storeId)) return NextResponse.json({ error: "invalid_store" }, { status: 400 });
-      const { data: store } = await db.from("vendors").select("id").eq("id", storeId).eq("status", "approved").maybeSingle();
-      if (!store) return NextResponse.json({ error: "forbidden" }, { status: 403 });
-      pathPrefix = `admin/stores/${store.id}`;
+      const { data: canUpload, error } = await db.rpc("can_upload_admin_store_media", { p_vendor_id: storeId });
+      if (error || canUpload !== true) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+      pathPrefix = `admin/stores/${storeId}`;
     } else {
       pathPrefix = `admin/${purpose === "banner" ? "banners" : purpose === "notification" ? "notifications" : "products"}`;
     }

@@ -26,6 +26,7 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
   const [realtimeAvailable, setRealtimeAvailable] = useState<boolean | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const refreshInFlight = useRef<Promise<boolean> | null>(null);
+  const failureLogged = useRef(false);
 
   useEffect(() => {
     if (!open) return;
@@ -45,6 +46,7 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
 
   const refresh = useCallback(async () => {
     if (!userId) return;
+    if (!navigator.onLine || document.visibilityState === "hidden") return false;
     if (refreshInFlight.current) return refreshInFlight.current;
     const request = (async () => {
       try {
@@ -55,11 +57,15 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
         ]);
         if (listError || countError) throw listError ?? countError;
         setLoadFailed(false);
+        failureLogged.current = false;
         setItems((data ?? []) as InboxNotification[]);
         setUnread(count ?? 0);
         return true;
       } catch (error) {
-        console.error("Notification inbox refresh failed", error);
+        if (!failureLogged.current) {
+          console.warn("Notification inbox is temporarily unavailable; it will retry with backoff.", error);
+          failureLogged.current = true;
+        }
         setLoadFailed(true);
         return false;
       }
@@ -105,6 +111,25 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
       if (previousChannel) void db.removeChannel(previousChannel).finally(finish);
       else finish();
     };
+    let pollTimer: number | null = null;
+    let pollFailures = 0;
+    let realtimeHealthy = false;
+    const stopPoll = () => {
+      if (pollTimer !== null) window.clearTimeout(pollTimer);
+      pollTimer = null;
+    };
+    const schedulePoll = (delay = 30000) => {
+      stopPoll();
+      if (stopped || !navigator.onLine || document.visibilityState === "hidden") return;
+      pollTimer = window.setTimeout(async () => {
+        pollTimer = null;
+        if (stopped) return;
+        const succeeded = await refresh();
+        pollFailures = succeeded ? 0 : Math.min(pollFailures + 1, 4);
+        const baseDelay = realtimeHealthy ? 120000 : 30000;
+        schedulePoll(Math.min(baseDelay * (2 ** pollFailures), 300000));
+      }, delay);
+    };
     const subscribe = () => {
       if (stopped) return;
       const suffix = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
@@ -114,9 +139,13 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
           if (stopped) return;
           if (status === "SUBSCRIBED") {
             attempt = 0;
+            realtimeHealthy = true;
             setRealtimeAvailable(true);
+            schedulePoll(120000);
           } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+            realtimeHealthy = false;
             setRealtimeAvailable(false);
+            schedulePoll(30000);
             if (retryTimer !== null || attempt >= 5) return;
             const delay = Math.min(30000, 1000 * (2 ** attempt));
             attempt += 1;
@@ -129,18 +158,32 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
     };
     const initialLoad = window.setTimeout(() => { void refresh(); }, 0);
     subscribe();
-    const poll = window.setInterval(() => { void refresh(); }, 30000);
+    schedulePoll(realtimeHealthy ? 120000 : 30000);
     const onOnline = () => {
       void refresh();
+      realtimeHealthy = false;
       setRealtimeAvailable(false);
       reconnect();
+      schedulePoll(30000);
+    };
+    const onOffline = () => stopPoll();
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") stopPoll();
+      else {
+        void refresh();
+        schedulePoll(realtimeHealthy ? 120000 : 30000);
+      }
     };
     window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       stopped = true;
       window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       window.clearTimeout(initialLoad);
-      window.clearInterval(poll);
+      stopPoll();
       if (retryTimer !== null) window.clearTimeout(retryTimer);
       if (channel) void db.removeChannel(channel);
     };
