@@ -1,22 +1,25 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 export function SupportReplyForm({ ticketId, allowInternal = false }: { ticketId: string; allowInternal?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const busyRef = useRef(false);
   const router = useRouter();
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busyRef.current) return;
     const form = event.currentTarget;
+    busyRef.current = true;
     setBusy(true); setError("");
     try {
       const response = await fetch("/api/support/attachments", { method: "POST", body: new FormData(form) });
       if (!response.ok) throw new Error(response.status === 415 ? "نوع الملف غير مدعوم." : response.status === 413 ? "يجب ألا يتجاوز حجم الملف 10 ميغابايت." : "تعذر إرسال ردك.");
       form.reset(); router.refresh();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "تعذر إرسال ردك."); }
-    finally { setBusy(false); }
+    finally { busyRef.current = false; setBusy(false); }
   }
   return <form onSubmit={submit} className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto]">
     <input type="hidden" name="ticket_id" value={ticketId}/>

@@ -422,8 +422,10 @@ export async function createSupportTicket(form: FormData) {
   const body = String(form.get("message") || "").trim().slice(0, 5000);
   const category = String(form.get("category") || "other");
   const orderId = String(form.get("order_id") || "").trim() || null;
+  const idempotencyKey = String(form.get("idempotency_key") || "").trim();
+  if (!/^[0-9a-f-]{36}$/i.test(idempotencyKey)) redirect("/account/support?error=invalid");
   if (subject.length < 3 || !body || !["orders","products","account","payments","settlements","shipping","other"].includes(category)) redirect("/account/support?error=invalid");
-  const { error } = await db.rpc("create_support_ticket",{p_requester_role:vendorRole?"vendor":"customer",p_vendor_id:vendor?.vendor.id||null,p_order_id:orderId,p_subject:subject,p_category:category,p_body:body});
+  const { error } = await db.rpc("create_support_ticket",{p_requester_role:vendorRole?"vendor":"customer",p_vendor_id:vendor?.vendor.id||null,p_order_id:orderId,p_subject:subject,p_category:category,p_body:body,p_idempotency_key:idempotencyKey});
   if (error) redirect("/account/support?error=save");
   revalidatePath("/account/support"); revalidatePath("/admin/support");
   redirect("/account/support?created=1");
