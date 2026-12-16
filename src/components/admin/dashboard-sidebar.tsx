@@ -51,10 +51,9 @@ const merchantItems: { label: string; href: string; Icon: LucideIcon }[] = [
   { label: "التقارير", href: "/merchant/reports", Icon: Activity },
   { label: "إعدادات المتجر", href: "/merchant/store-settings", Icon: Settings },
   { label: t("printer.title"), href: "/merchant/settings/printers", Icon: Printer },
-  { label: "الملف الشخصي", href: "/merchant/profile", Icon: UserRound },
 ];
 
-export function DashboardSidebar({ kind, permissions = ["*"], isOwner = false, initialTheme = "system" }: { kind: "admin" | "merchant"; permissions?: string[]; isOwner?: boolean; initialTheme?: ThemePreference }) {
+export function DashboardSidebar({ kind, permissions = ["*"], isOwner = false, initialTheme = "system", appName = "متجرك" }: { kind: "admin" | "merchant"; permissions?: string[]; isOwner?: boolean; initialTheme?: ThemePreference; appName?: string }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [openedOnPath, setOpenedOnPath] = useState(pathname);
@@ -116,7 +115,7 @@ export function DashboardSidebar({ kind, permissions = ["*"], isOwner = false, i
       <aside dir="rtl" role="dialog" aria-modal="true" aria-label={title}
         className="absolute bottom-0 right-0 top-0 flex h-[100dvh] max-h-[100dvh] w-[min(21rem,88vw)] flex-col overflow-hidden border-l border-[var(--line)] bg-white p-4 text-[var(--ink)] shadow-2xl">
         <div className="mb-3 flex shrink-0 items-center justify-between border-b border-[var(--line)] pb-4">
-          <div><p className="text-lg font-black">Matjark</p><p className="mt-0.5 text-xs font-bold text-[var(--muted)]">{title}</p></div>
+          <div><p className="text-lg font-black">{appName}</p><p className="mt-0.5 text-xs font-bold text-[var(--muted)]">{title}</p></div>
           <button type="button" onClick={() => setOpen(false)} aria-label="إغلاق" className="grid h-10 w-10 place-items-center rounded-xl hover:bg-[var(--surface)]"><X size={20} /></button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y">{nav}<div className="mt-4 border-t border-[var(--line)] pt-4"><AppearanceControl initialTheme={initialTheme} /></div></div>

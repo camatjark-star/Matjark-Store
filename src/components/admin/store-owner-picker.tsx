@@ -5,10 +5,11 @@ import { searchAdminStoreOwners } from "@/app/actions";
 
 export type StoreOwner = { id: string; full_name: string | null; email: string; phone: string | null };
 
-export function StoreOwnerPicker({ initialOwner, initialOwners, required = true }: {
+export function StoreOwnerPicker({ initialOwner, initialOwners, required = true, onOwnerChange }: {
   initialOwner?: StoreOwner | null;
   initialOwners: StoreOwner[];
   required?: boolean;
+  onOwnerChange?: (owner: StoreOwner | null) => void;
 }) {
   const [query, setQuery] = useState("");
   const [owners, setOwners] = useState(initialOwners);
@@ -34,7 +35,11 @@ export function StoreOwnerPicker({ initialOwner, initialOwners, required = true 
       <input value={query} onChange={(event) => setQuery(event.target.value)} type="search" maxLength={120}
         placeholder="اكتب الاسم أو البريد أو رقم الهاتف" className="rounded-xl border border-[var(--line)] px-3 py-3 font-normal"/>
     </label>
-    <select value={selected?.id ?? ""} onChange={(event) => setSelected(owners.find((owner) => owner.id === event.target.value) ?? null)}
+    <select value={selected?.id ?? ""} onChange={(event) => {
+      const owner = owners.find((item) => item.id === event.target.value) ?? null;
+      setSelected(owner);
+      onOwnerChange?.(owner);
+    }}
       required={required} className="rounded-xl border border-[var(--line)] px-3 py-3 font-normal">
       <option value="">اختر حساب المالك</option>
       {selected && !owners.some((owner) => owner.id === selected.id) ? <option value={selected.id}>{selected.full_name || selected.email} · {selected.email}</option> : null}

@@ -17,14 +17,17 @@ type InboxNotification = {
   created_at: string;
 };
 
+type PullRefreshEvent = CustomEvent<{ waitUntil: (promise: Promise<unknown>) => void }>;
+
 export function NotificationBell({ userId, placement = "header" }: { userId: string | null; placement?: "header" | "bottom" }) {
   const router = useRouter();
   const rootRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<InboxNotification[]>([]);
   const [unread, setUnread] = useState(0);
-  const [realtimeAvailable, setRealtimeAvailable] = useState<boolean | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [retrying, setRetrying] = useState(false);
   const refreshInFlight = useRef<Promise<boolean> | null>(null);
   const failureLogged = useRef(false);
 
@@ -45,8 +48,14 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
   }, [open]);
 
   const refresh = useCallback(async () => {
-    if (!userId) return;
-    if (!navigator.onLine || document.visibilityState === "hidden") return false;
+    if (!userId) return false;
+    if (!navigator.onLine) {
+      setLoadFailed(true);
+      setInitialLoading(false);
+      setRetrying(false);
+      return false;
+    }
+    if (document.visibilityState === "hidden") return false;
     if (refreshInFlight.current) return refreshInFlight.current;
     const request = (async () => {
       try {
@@ -58,7 +67,9 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
         if (listError || countError) throw listError ?? countError;
         setLoadFailed(false);
         failureLogged.current = false;
-        setItems((data ?? []) as InboxNotification[]);
+        const nextItems = (data ?? []) as InboxNotification[];
+        const unique = new Map(nextItems.map((item) => [item.id, item]));
+        setItems([...unique.values()].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 6));
         setUnread(count ?? 0);
         return true;
       } catch (error) {
@@ -68,6 +79,9 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
         }
         setLoadFailed(true);
         return false;
+      } finally {
+        setInitialLoading(false);
+        setRetrying(false);
       }
     })();
     refreshInFlight.current = request;
@@ -80,24 +94,39 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
 
   useEffect(() => {
     if (!userId) return;
+    const onPullRefresh = (event: Event) => {
+      if (!rootRef.current?.getClientRects().length) return;
+      const requestEvent = event as PullRefreshEvent;
+      requestEvent.detail.waitUntil(refresh().then((succeeded) => {
+        if (!succeeded) throw new Error("notification_refresh_failed");
+      }));
+    };
+    window.addEventListener("matjark:pull-refresh", onPullRefresh);
+    return () => window.removeEventListener("matjark:pull-refresh", onPullRefresh);
+  }, [userId, refresh]);
+
+  useEffect(() => {
+    if (!userId) return;
     let db: ReturnType<typeof createClient>;
     try {
       db = createClient();
     } catch {
       window.setTimeout(() => {
         setLoadFailed(true);
-        setRealtimeAvailable(false);
       }, 0);
       return;
     }
+
     let stopped = false;
     let attempt = 0;
     let reconnecting = false;
     let retryTimer: number | null = null;
     let channel: ReturnType<typeof db.channel> | null = null;
+    let channelStatus: "joining" | "subscribed" | "closed" = "joining";
     const reconnect = () => {
-      if (stopped || reconnecting) return;
+      if (stopped || reconnecting || channelStatus === "joining") return;
       reconnecting = true;
+      channelStatus = "joining";
       if (retryTimer !== null) {
         window.clearTimeout(retryTimer);
         retryTimer = null;
@@ -132,19 +161,20 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
     };
     const subscribe = () => {
       if (stopped) return;
+      channelStatus = "joining";
       const suffix = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
       channel = db.channel("notification-inbox-" + userId + "-" + suffix)
         .on("postgres_changes", { event: "*", schema: "public", table: "notifications", filter: "user_id=eq." + userId }, () => { void refresh(); })
         .subscribe((status) => {
           if (stopped) return;
           if (status === "SUBSCRIBED") {
+            channelStatus = "subscribed";
             attempt = 0;
             realtimeHealthy = true;
-            setRealtimeAvailable(true);
             schedulePoll(120000);
           } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+            channelStatus = "closed";
             realtimeHealthy = false;
-            setRealtimeAvailable(false);
             schedulePoll(30000);
             if (retryTimer !== null || attempt >= 5) return;
             const delay = Math.min(30000, 1000 * (2 ** attempt));
@@ -162,7 +192,6 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
     const onOnline = () => {
       void refresh();
       realtimeHealthy = false;
-      setRealtimeAvailable(false);
       reconnect();
       schedulePoll(30000);
     };
@@ -185,7 +214,7 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
       window.clearTimeout(initialLoad);
       stopPoll();
       if (retryTimer !== null) window.clearTimeout(retryTimer);
-      if (channel) void db.removeChannel(channel);
+      if (channel && channelStatus !== "joining") void db.removeChannel(channel);
     };
   }, [userId, refresh]);
 
@@ -217,8 +246,27 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
     await refresh();
   }
 
+  function togglePanel() {
+    setOpen((current) => {
+      const next = !current;
+      if (next) {
+        setInitialLoading(items.length === 0);
+        setRetrying(false);
+        void refresh();
+      }
+      return next;
+    });
+  }
+
+  function retry() {
+    setRetrying(true);
+    setInitialLoading(items.length === 0);
+    setLoadFailed(false);
+    void refresh();
+  }
+
   return <div ref={rootRef} className={`relative ${placement === "bottom" ? "notification-bell-bottom flex flex-col items-center" : "notification-bell-header"}`}>
-    <button type="button" onClick={() => setOpen((value) => !value)} aria-label={`الإشعارات، ${unread} غير مقروء`}
+    <button type="button" onClick={togglePanel} aria-label={`الإشعارات، ${unread} غير مقروء`}
       aria-expanded={open} className="relative grid h-10 w-10 place-items-center rounded-xl text-[var(--ink)] transition hover:bg-[var(--surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-orange)]">
       <Bell size={20} />
       {unread > 0 ? <span className="absolute -left-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-[var(--brand-orange)] px-1 text-[10px] font-black text-white">{unread > 99 ? "٩٩+" : unread}</span> : null}
@@ -229,9 +277,13 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
         <h2 className="font-extrabold">الإشعارات{unread ? ` (${unread})` : ""}</h2>
         {unread ? <button type="button" onClick={markAllRead} className="inline-flex items-center gap-1 text-xs font-bold text-[var(--brand-orange)]"><CheckCheck size={15} />قراءة الكل</button> : null}
       </header>
-      {realtimeAvailable === false ? <p role="status" className="border-b border-[var(--line)] bg-[var(--surface)] px-4 py-2 text-xs leading-5 text-[var(--muted)]">.</p> : null}
-      {loadFailed ? <p role="alert" className="border-b border-[var(--line)] bg-orange-50 px-4 py-2 text-xs leading-5">تعذر تحميل الإشعارات من الخادم. تحقق من الاتصال ثم أعد المحاولة.</p> : null}
-      {items.length ? <ul className="notification-panel-list max-h-[65vh] divide-y divide-[var(--line)] overflow-y-auto">
+      {initialLoading && items.length === 0 ? (
+        <div role="status" aria-label="جارٍ تحميل الإشعارات" className="grid gap-3 p-4">
+          {[1,2,3].map((item)=><div key={item} className="animate-pulse rounded-xl border border-[var(--line)] p-3"><div className="h-3 w-2/3 rounded bg-[var(--surface)]"/><div className="mt-2 h-3 w-full rounded bg-[var(--surface)]"/><div className="mt-2 h-3 w-1/3 rounded bg-[var(--surface)]"/></div>)}
+        </div>
+      ) : loadFailed ? (
+        <div role="alert" className="grid gap-3 p-6 text-center"><p className="text-sm text-[var(--muted)]">تعذر تحميل الإشعارات من الخادم.</p><button type="button" disabled={retrying} onClick={retry} className="inline-flex min-h-10 items-center justify-center rounded-xl border border-[var(--line)] px-4 text-xs font-bold">{retrying?"جارٍ إعادة المحاولة":"إعادة المحاولة"}</button></div>
+      ) : items.length ? <ul className="notification-panel-list max-h-[65vh] divide-y divide-[var(--line)] overflow-y-auto">
         {items.map((item) => <li key={item.id} className={`flex items-start gap-2 px-3 py-3 ${item.is_read ? "" : "bg-[#f7faef]"}`}>
           <button type="button" onClick={() => void openNotification(item)} className="min-w-0 flex-1 text-right">
             <span className="block truncate text-sm font-extrabold">{localized(item.title as string | Record<string, string> | null)}</span>

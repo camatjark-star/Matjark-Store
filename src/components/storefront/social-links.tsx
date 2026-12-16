@@ -1,12 +1,17 @@
 type SocialPlatform = "TikTok" | "Facebook" | "Instagram";
 
-const links: { name: SocialPlatform; href: string }[] = [
-  { name: "TikTok", href: "https://www.tiktok.com/@matjarkstore" },
-  { name: "Facebook", href: "https://www.facebook.com/profile.php?id=61597489498517" },
-  { name: "Instagram", href: "https://www.instagram.com/matjarkstore/" },
-];
-
-export function SocialLinks({ variant = "icons" }: { variant?: "icons" | "cards" }) {
+export function SocialLinks({
+  variant = "icons",
+  links: configuredLinks,
+}: {
+  variant?: "icons" | "cards";
+  links?: { facebook: string; instagram: string; tiktok: string };
+}) {
+  const links: { name: SocialPlatform; href: string }[] = [
+    ...(configuredLinks?.facebook ? [{ name: "Facebook" as const, href: configuredLinks.facebook }] : []),
+    ...(configuredLinks?.instagram ? [{ name: "Instagram" as const, href: configuredLinks.instagram }] : []),
+    ...(configuredLinks?.tiktok ? [{ name: "TikTok" as const, href: configuredLinks.tiktok }] : []),
+  ];
   return (
     <nav aria-label="روابط التواصل الاجتماعي" className={variant === "cards" ? "grid gap-2 sm:grid-cols-3" : "flex items-center gap-2"}>
       {links.map(({ name, href }) => (

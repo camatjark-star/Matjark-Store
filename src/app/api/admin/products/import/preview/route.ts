@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdminPermission } from "@/lib/auth";
 import { normalizeAdminProductCsvHeaders } from "@/lib/admin-product-import";
-import { extractProductRowsFromExcel, extractProductRowsFromPdf, normalizeImportDigits, normalizeImportNumber, type ParsedProductRow } from "@/lib/product-pdf-import";
+import { extractProductRowsFromExcel, extractProductRowsFromLegacyExcel, extractProductRowsFromPdf, normalizeImportDigits, normalizeImportNumber, type ParsedProductRow } from "@/lib/product-pdf-import";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -41,7 +41,7 @@ function csvRows(text: string, vendorId: string): ParsedProductRow[] {
   const records = parseCsv(text.replace(/^\uFEFF/, ""));
   if (!records?.length) throw new Error("csv_format");
   const headers = normalizeAdminProductCsvHeaders(records[0]);
-  const required = ["name", "price", "stock_quantity"];
+  const required = ["name", "price"];
   const supported = new Set(["vendor_id", "category_id", "category", "name", "description", "price", "discount_price", "stock_quantity", "barcode", "sku", "cost", "brand", "unit", "tax_rate", "preparation_minutes", "specifications_json", "images_json", "is_available", "is_featured"]);
   if (new Set(headers).size !== headers.length || required.some((name) => !headers.includes(name)) || headers.some((name) => !supported.has(name))) throw new Error("csv_headers");
   if (headers.includes("vendor_id")) {
@@ -67,7 +67,7 @@ function csvRows(text: string, vendorId: string): ParsedProductRow[] {
     };
     if (!row.name) row.warnings.push("missing name");
     if (!price || !Number.isFinite(Number(price))) row.warnings.push("invalid price");
-    if (!quantity || !/^\d+$/.test(quantity)) row.warnings.push("invalid quantity");
+    if (quantity && !/^\d+$/.test(quantity)) row.warnings.push("invalid quantity");
     return row;
   });
 }
@@ -84,17 +84,19 @@ export async function POST(request: NextRequest) {
   const file = form.get("file");
   if (!(file instanceof File)) return NextResponse.json({ error: "choose_file" }, { status: 400 });
   const extension = file.name.toLowerCase().split(".").pop() || "";
-  if (!["pdf", "xlsx", "xlsm", "csv"].includes(extension)) return NextResponse.json({ error: "unsupported_file" }, { status: 415 });
+  if (!["pdf", "xlsx", "xlsm", "xls", "csv"].includes(extension)) return NextResponse.json({ error: "unsupported_file" }, { status: 415 });
   if (file.size < 10 || file.size > MAX_BYTES) return NextResponse.json({ error: "file_size" }, { status: 413 });
   const bytes = new Uint8Array(await file.arrayBuffer());
   const pdf = extension === "pdf";
   const excel = extension === "xlsx" || extension === "xlsm";
-  if ((pdf && new TextDecoder().decode(bytes.slice(0, 5)) !== "%PDF-") || (excel && !(bytes[0] === 0x50 && bytes[1] === 0x4b))) return NextResponse.json({ error: "file_signature" }, { status: 415 });
+  const legacyExcel = extension === "xls";
+  if ((pdf && new TextDecoder().decode(bytes.slice(0, 5)) !== "%PDF-") || (excel && !(bytes[0] === 0x50 && bytes[1] === 0x4b)) || (legacyExcel && !(bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0))) return NextResponse.json({ error: "file_signature" }, { status: 415 });
 
   let result: { rows: ParsedProductRow[]; pageCount: number };
   try {
     if (pdf) result = await extractProductRowsFromPdf(bytes);
     else if (excel) result = await extractProductRowsFromExcel(bytes);
+    else if (legacyExcel) result = extractProductRowsFromLegacyExcel(bytes);
     else {
       const content = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
       if (content.includes("\0")) return NextResponse.json({ error: "csv_format" }, { status: 415 });
@@ -131,5 +133,15 @@ export async function POST(request: NextRequest) {
     codes.forEach((code) => inFile.add(code));
     return { ...row, duplicate, existing: alreadyExists };
   });
-  return NextResponse.json({ fileName: file.name.slice(0, 180), fileType: extension, storeName: vendor.business_name, pageCount: result.pageCount, rows }, { headers: { "Cache-Control": "no-store" } });
+  const { data: internalCategories } = await db.from("vendor_product_categories").select("id,name").eq("vendor_id", vendorId).eq("is_active", true);
+  const normalizeCategory=(value:string)=>value.normalize("NFKC").replace(/[ًٌٍَُِْـ]/g,"").replace(/[\s_-]+/g," ").replace(/[^\p{L}\p{N} ]/gu,"").trim().toLocaleLowerCase();
+  const categoryLabel=(value:unknown)=>{if(value&&typeof value==="object"){const localized=value as Record<string,unknown>;return String(localized.ar??localized.en??"");}return String(value??"");};
+  const categoryNames=[...new Set(rows.map((row)=>row.category.trim()).filter(Boolean))];
+  const categorySummary=categoryNames.map((name)=>{
+    const key=normalizeCategory(name);
+    const match=(internalCategories??[]).find((category)=>normalizeCategory(categoryLabel(category.name))===key);
+    return {name,matchedCategoryId:match?.id??"",productCount:rows.filter((row)=>normalizeCategory(row.category)===key).length};
+  });
+  const availableCategories=(internalCategories??[]).map((category)=>({id:String(category.id),name:categoryLabel(category.name)}));
+  return NextResponse.json({ fileName: file.name.slice(0, 180), fileType: extension, storeName: vendor.business_name, pageCount: result.pageCount, categorySummary, availableCategories, rows }, { headers: { "Cache-Control": "no-store" } });
 }

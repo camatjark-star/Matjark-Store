@@ -1,5 +1,5 @@
 "use server";
-import { revalidatePath, updateTag } from "next/cache";
+import { refresh, revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { requireAdminPermission, requireMerchant, requireSuperAdmin, requireUser } from "@/lib/auth";
@@ -7,6 +7,14 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 function isProjectStorageUrl(value: string) { try { const configured = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL; return Boolean(configured && new URL(value).origin === new URL(configured).origin); } catch { return false; } }
 function isCompatibleImageUrl(value: string) { try { const parsed = new URL(value); return parsed.protocol === "https:" && !parsed.username && !parsed.password || isProjectStorageUrl(value); } catch { return false; } }
+
+export async function refreshCurrentPage(pathname: string) {
+  if (pathname === "/store" || pathname === "/categories") {
+    updateTag("storefront-categories");
+    return;
+  }
+  refresh();
+}
 
 export async function updateCartItem(form: FormData) { const itemId = String(form.get("item_id") || ""); const qty = Math.trunc(Number(form.get("quantity"))); if (!itemId || !Number.isInteger(qty) || qty < 0 || qty > 99) return; const db = await createClient(); const { data: { user } } = await db.auth.getUser(); if (!user) redirect("/login"); const { data: item } = await db.from("cart_items").select("id,product:products(stock_quantity),cart:carts!inner(user_id)").eq("id", itemId).eq("cart.user_id", user.id).maybeSingle(); if (!item) return; if (qty === 0) await db.from("cart_items").delete().eq("id", itemId); else { const product = Array.isArray(item.product) ? item.product[0] : item.product; if (!product || qty > Number(product.stock_quantity)) return; await db.from("cart_items").update({ quantity: qty }).eq("id", itemId); } revalidatePath("/cart"); revalidatePath("/store"); }
 
@@ -125,7 +133,98 @@ export async function reorderBanners(form: FormData) {
   redirect("/admin/banners?ordered=1");
 }
 
-export async function saveStoreSettings(form: FormData) { const { db, vendor } = await requireMerchant(); const { data: privateData } = await db.rpc("get_owned_vendor_registration", { p_vendor_id: vendor.id }).maybeSingle(); const registration=privateData as {commercial_register?:string|null;tax_number?:string|null}|null; const business_name=String(form.get("business_name")||vendor.business_name).trim().slice(0,120);const owner_name=String(form.get("owner_name")||vendor.owner_name).trim().slice(0,120);const phone=String(form.get("phone")||"").trim().slice(0,30);const email=String(form.get("email")||"").trim().slice(0,160);const store_address=String(form.get("store_address")||"").trim().slice(0,240);const logo_url=String(form.get("logo_url")||"").trim();const banner_url=String(form.get("banner_url")||"").trim();const commercial_register=String(form.get("commercial_register")||registration?.commercial_register||"").trim().slice(0,80);const tax_number=String(form.get("tax_number")||registration?.tax_number||"").trim().slice(0,80);if(!business_name||!owner_name||!phone||!email||!store_address||(logo_url&&!isCompatibleImageUrl(logo_url))||(banner_url&&!isCompatibleImageUrl(banner_url)))redirect("/merchant/profile?error=invalid");const{error}=await db.from("vendors").update({business_name,owner_name,phone,email,store_address,logo_url:logo_url||null,banner_url:banner_url||null,commercial_register:commercial_register||null,tax_number:tax_number||null}).eq("id",vendor.id);if(error)redirect("/merchant/profile?error=save");revalidatePath("/merchant");revalidatePath("/merchant/profile");revalidatePath("/merchant/store-settings");redirect("/merchant/profile?saved=1"); }
+export async function saveStoreSettings(form: FormData): Promise<{ ok: boolean; error?: string }> {
+  const { db, vendor } = await requireMerchant();
+  const values: Record<string, unknown> = {};
+  const read = (key: string, maxLength: number) => {
+    if (!form.has(key)) return undefined;
+    const value = String(form.get(key) ?? "").trim();
+    if (value.length > maxLength) throw new Error("invalid");
+    return value;
+  };
+
+  try {
+    const businessName = read("business_name", 120);
+    if (businessName !== undefined) {
+      if (!businessName) return { ok: false, error: "invalid" };
+      values.business_name = businessName;
+    }
+
+    const email = read("email", 160);
+    if (email) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: "invalid" };
+      values.email = email.toLowerCase();
+    }
+
+    const phone = read("phone", 30);
+    if (phone) {
+      if (!/^[+0-9()\-\s]{6,30}$/.test(phone)) return { ok: false, error: "invalid" };
+      values.phone = phone;
+    }
+
+    const address = read("store_address", 240);
+    if (address) values.store_address = address;
+
+    for (const [key, limit] of [["city", 100], ["region", 100], ["specialization", 120]] as const) {
+      const value = read(key, limit);
+      if (value !== undefined) values[key] = value || null;
+    }
+
+    const description = read("description", 2000);
+    if (description !== undefined) values.description = { ar: description, en: description };
+
+    if (form.has("is_open")) values.is_open = form.getAll("is_open").some((value) => value === "true" || value === "on");
+    for (const key of ["logo_url", "banner_url"] as const) {
+      const value = read(key, 2048);
+      if (form.get(`clear_${key}`) === "true") {
+        values[key] = null;
+      } else if (value) {
+        if (!isCompatibleImageUrl(value)) return { ok: false, error: "invalid" };
+        values[key] = value;
+      }
+    }
+  } catch {
+    return { ok: false, error: "invalid" };
+  }
+
+  if (!Object.keys(values).length) return { ok: false, error: "empty" };
+
+  const { data, error } = await db.from("vendors").update(values).eq("id", vendor.id).select("id").maybeSingle();
+  if (error || !data) return { ok: false, error: "save" };
+  revalidatePath("/merchant");
+  revalidatePath("/merchant/profile");
+  revalidatePath("/merchant/store-settings");
+  revalidatePath("/merchant/store");
+  revalidatePath("/merchant/settings");
+  revalidatePath("/stores");
+  if (vendor.slug) revalidatePath(`/stores/${vendor.slug}`);
+  return { ok: true };
+}
+
+export async function setMerchantStoreOpen(form: FormData): Promise<{ ok: boolean; isOpen?: boolean }> {
+  const { db, vendor } = await requireMerchant();
+  if (vendor.status !== "approved") return { ok: false };
+  const value = String(form.get("is_open") || "");
+  if (value !== "true" && value !== "false") return { ok: false };
+  const isOpen = value === "true";
+  const { data, error } = await db.from("vendors")
+    .update({ is_open: isOpen })
+    .eq("id", vendor.id)
+    .eq("status", "approved")
+    .select("id")
+    .maybeSingle();
+  if (error || !data) return { ok: false };
+  revalidatePath("/merchant");
+  revalidatePath("/merchant/dashboard");
+  revalidatePath("/merchant/store-settings");
+  revalidatePath("/stores");
+  revalidatePath("/products");
+  revalidatePath("/categories");
+  revalidatePath("/search");
+  revalidatePath("/sitemap.xml");
+  if (vendor.slug) revalidatePath(`/stores/${vendor.slug}`);
+  return { ok: true, isOpen };
+}
 
 export async function hideMerchantProduct(form: FormData) { const { db, vendor } = await requireMerchant(); const id=String(form.get("product_id")||"");if(!id)return;const{error}=await db.from("products").update({is_available:false}).eq("id",id).eq("vendor_id",vendor.id);if(!error){revalidatePath("/merchant/products");revalidatePath("/products");redirect("/merchant/products");} }
 
@@ -406,6 +505,14 @@ export async function saveAppSetting(form: FormData) {
   const { error } = await db.from("app_settings").update({ value, updated_by: user.id, updated_at: new Date().toISOString() }).eq("key", key);
   if (!error) {
     await db.from("audit_logs").insert({ actor_id: user.id, action: "app_setting_updated", entity_type: "app_setting", metadata: { key } });
+    if (key.startsWith("seo.") || key.startsWith("general.") || key.startsWith("contact.")) {
+      updateTag("public-platform-settings");
+      revalidatePath("/", "layout");
+    }
+    if (key === "seo.indexing") {
+      revalidatePath("/robots.txt");
+      revalidatePath("/sitemap.xml");
+    }
     revalidatePath("/admin/settings");
     revalidatePath("/checkout");
     redirect(`/admin/settings?tab=${tab}&saved=1`);
@@ -642,7 +749,24 @@ export async function deleteAdminProduct(form: FormData): Promise<void> {
   const { error } = await db.from("products").delete().eq("id", id); if (error) redirect(`/admin/products/${id}?error=delete`);
   revalidatePath("/admin/products"); revalidatePath("/products"); redirect("/admin/products?deleted=1");
 }
-export async function toggleVendor(form:FormData){const{db,user}=await requireAdminPermission("stores.manage", "/admin");const id=String(form.get("vendor_id")||"");const open=String(form.get("is_open")||"")==="true";if(!id)return;const{error}=await db.from("vendors").update({is_open:open}).eq("id",id).eq("status","approved");if(!error){await db.from("audit_logs").insert({actor_id:user.id,action:open?"store_opened":"store_closed",entity_type:"vendor",entity_id:id});revalidatePath("/admin/merchants");revalidatePath("/admin/stores");revalidatePath("/stores");}}
+export async function toggleVendor(form: FormData) {
+  const { db, user } = await requireAdminPermission("stores.manage", "/admin");
+  const id = String(form.get("vendor_id") || "");
+  const open = String(form.get("is_open") || "") === "true";
+  if (!id) return;
+  const { data: vendor, error } = await db.from("vendors").update({ is_open: open })
+    .eq("id", id).eq("status", "approved").select("id,slug").maybeSingle();
+  if (error || !vendor) return;
+  await db.from("audit_logs").insert({ actor_id: user.id, action: open ? "store_opened" : "store_closed", entity_type: "vendor", entity_id: id });
+  revalidatePath("/admin/merchants");
+  revalidatePath("/admin/stores");
+  revalidatePath("/stores");
+  revalidatePath("/products");
+  revalidatePath("/categories");
+  revalidatePath("/search");
+  revalidatePath("/sitemap.xml");
+  if (vendor.slug) revalidatePath(`/stores/${vendor.slug}`);
+}
 
 export async function setCustomerActive(form: FormData) {
   const { db, user } = await requireAdminPermission("customers.manage", "/admin");
@@ -712,68 +836,69 @@ function parseStoreJson(form: FormData, key: string, fallback: unknown) {
 }
 
 function storeValuesFromForm(form: FormData, creating = false) {
-  const business_name = String(form.get("business_name") || "").trim();
-  const owner_name = String(form.get("owner_name") || "").trim();
-  const email = String(form.get("email") || "").trim().toLowerCase();
-  const phone = String(form.get("phone") || "").trim();
-  const additional_phones = String(form.get("additional_phones") || "").split(/[\n,]+/).map((value) => value.trim()).filter(Boolean);
-  const descriptionText = String(form.get("description") || "").trim();
-  const slug = String(form.get("slug") || "").trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-|-$/g, "");
-  const store_address = String(form.get("store_address") || "").trim();
-  const latitudeValue = String(form.get("latitude") || "").trim();
-  const longitudeValue = String(form.get("longitude") || "").trim();
-  const latitude = latitudeValue ? Number(latitudeValue) : null;
-  const longitude = longitudeValue ? Number(longitudeValue) : null;
-  const logo_url = String(form.get("logo_url") || "").trim();
-  const banner_url = String(form.get("banner_url") || "").trim();
-  const category_ids = [...new Set(form.getAll("category_ids").map(String).filter((value) => storeUuidPattern.test(value)))];
-  const values: Record<string, unknown> = {
-    business_name,
-    owner_name,
-    email,
-    phone,
-    additional_phones,
-    slug,
-    description: { ar: descriptionText, en: descriptionText },
-    store_address,
-    latitude,
-    longitude,
-    logo_url: logo_url || null,
-    banner_url: banner_url || null,
-    city: String(form.get("city") || "").trim() || null,
-    region: String(form.get("region") || "").trim() || null,
-    specialization: String(form.get("specialization") || "").trim() || null,
-    social_links: parseStoreJson(form, "social_links", {}),
-    is_open: form.get("is_open") === "on",
+  const values: Record<string, unknown> = {};
+  const read = (key: string, maxLength: number) => {
+    if (!form.has(key)) return undefined;
+    const value = String(form.get(key) ?? "").trim();
+    if (value.length > maxLength) throw new Error("invalid");
+    return value;
   };
+  const business_name = read("business_name", 120);
+  const owner_name = read("owner_name", 120);
+  const email = read("email", 160)?.toLowerCase();
+  const phone = read("phone", 30);
+  const store_address = read("store_address", 240);
+  const descriptionText = read("description", 2000);
+  const logo_url = read("logo_url", 2048);
+  const banner_url = read("banner_url", 2048);
+  const category_ids = [...new Set(form.getAll("category_ids").map(String).filter((value) => storeUuidPattern.test(value)))];
 
-  if (creating || form.has("commercial_register")) {
-    values.commercial_register = String(form.get("commercial_register") || "").trim();
-    values.tax_number = String(form.get("tax_number") || "").trim();
+  if (business_name !== undefined && business_name) values.business_name = business_name;
+  if (owner_name !== undefined && owner_name) values.owner_name = owner_name;
+  if (email !== undefined && email) values.email = email;
+  if (phone !== undefined && phone) values.phone = phone;
+  if (store_address !== undefined && store_address) values.store_address = store_address;
+  if (descriptionText !== undefined) values.description = { ar: descriptionText, en: descriptionText };
+
+  if (form.has("slug")) {
+    const slug = String(form.get("slug") || "").trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-|-$/g, "");
+    if (slug) values.slug = slug;
   }
-  if (creating || form.has("national_id_front_url")) {
-    values.national_id_front_url = String(form.get("national_id_front_url") || "").trim();
-    values.national_id_back_url = String(form.get("national_id_back_url") || "").trim();
+  for (const key of ["city", "region", "specialization"] as const) {
+    const value = read(key, key === "specialization" ? 120 : 100);
+    if (value !== undefined) values[key] = value || null;
   }
+  if (logo_url) values.logo_url = logo_url;
+  if (banner_url) values.banner_url = banner_url;
+  if (form.has("is_open")) values.is_open = form.getAll("is_open").some((value) => value === "true" || value === "on");
+  if (creating && form.has("additional_phones")) {
+    const phones = String(form.get("additional_phones") || "").split(/[\n,]+/).map((value) => value.trim()).filter(Boolean);
+    values.additional_phones = phones;
+  }
+
+  if (creating || form.has("commercial_register")) values.commercial_register = String(form.get("commercial_register") || "").trim();
+  if (creating || form.has("tax_number")) values.tax_number = String(form.get("tax_number") || "").trim();
+  if (creating || form.has("national_id_front_url")) values.national_id_front_url = String(form.get("national_id_front_url") || "").trim();
+  if (creating || form.has("national_id_back_url")) values.national_id_back_url = String(form.get("national_id_back_url") || "").trim();
   if (creating || form.has("documents")) values.documents = parseStoreJson(form, "documents", []);
   if (creating || form.has("settings")) values.settings = parseStoreJson(form, "settings", {});
+  if (creating || form.has("social_links")) values.social_links = parseStoreJson(form, "social_links", {});
   if (form.has("rejection_reason")) values.rejection_reason = String(form.get("rejection_reason") || "").trim();
 
-  const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-  const validPhones = [phone, ...additional_phones].every((value) => storePhonePattern.test(value));
-  const validCoords = (latitude === null || (Number.isFinite(latitude) && latitude >= -90 && latitude <= 90))
-    && (longitude === null || (Number.isFinite(longitude) && longitude >= -180 && longitude <= 180));
-  if (!business_name || business_name.length > 120 || !owner_name || owner_name.length > 120
-    || !validEmail || email.length > 160 || !validPhones || !store_address || store_address.length > 240
-    || additional_phones.some((value) => value.length > 30) || descriptionText.length > 2000
-    || String(values.city || "").length > 100 || String(values.region || "").length > 100
-    || String(values.specialization || "").length > 120 || !category_ids.length
-    || !validCoords || (!creating && (!slug || slug.length > 90)) || (creating && (!values.commercial_register || !values.tax_number
-      || !values.national_id_front_url || !values.national_id_back_url))
+  const additional_phones = Array.isArray(values.additional_phones) ? values.additional_phones as string[] : [];
+  const validEmail = !email || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  const validPhones = [phone, ...additional_phones].filter((value): value is string => Boolean(value)).every((value) => storePhonePattern.test(value));
+  if ((creating && (!business_name || !owner_name || !email || !phone || !store_address))
+    || (!business_name && creating) || (business_name !== undefined && business_name.length > 120)
+    || (!owner_name && creating) || (owner_name !== undefined && owner_name.length > 120)
+    || !validEmail || !validPhones || !category_ids.length
+    || (store_address !== undefined && store_address.length > 240)
+    || additional_phones.some((value) => value.length > 30)
+    || (creating && (!values.commercial_register || !values.tax_number || !values.national_id_front_url || !values.national_id_back_url))
     || String(values.commercial_register || "").length > 80 || String(values.tax_number || "").length > 80
     || String(values.rejection_reason || "").length > 500
     || (logo_url && !isProjectStorageUrl(logo_url)) || (banner_url && !isProjectStorageUrl(banner_url))
-    || !values.social_links || typeof values.social_links !== "object" || Array.isArray(values.social_links)
+    || values.social_links !== undefined && (!values.social_links || typeof values.social_links !== "object" || Array.isArray(values.social_links))
     || values.documents !== undefined && (!Array.isArray(values.documents) || JSON.stringify(values.documents).length > 20000)
     || values.settings !== undefined && (!values.settings || typeof values.settings !== "object" || Array.isArray(values.settings))) {
     throw new Error("invalid");
@@ -846,6 +971,10 @@ export async function updateAdminStoreMedia(form: FormData): Promise<{ ok: boole
   revalidatePath("/admin/stores");
   revalidatePath(`/admin/stores/${id}`);
   revalidatePath("/stores");
+  revalidatePath("/products");
+  revalidatePath("/categories");
+  revalidatePath("/search");
+  revalidatePath("/sitemap.xml");
   return { ok: true };
 }
 
@@ -935,7 +1064,7 @@ export async function archiveAdminStore(form: FormData) {
   const { error } = await db.from("vendors").update({ status: "archived", is_open: false }).eq("id", id);
   if (error) redirect(`/admin/stores/${id}?error=archive`);
   await db.from("audit_logs").insert({ actor_id: user.id, action: "store_archived", entity_type: "vendor", entity_id: id });
-  revalidatePath("/admin/stores"); revalidatePath("/admin/merchants"); revalidatePath(`/admin/stores/${id}`); revalidatePath("/stores");
+  revalidatePath("/admin/stores"); revalidatePath("/admin/merchants"); revalidatePath(`/admin/stores/${id}`); revalidatePath("/stores"); revalidatePath("/products"); revalidatePath("/categories"); revalidatePath("/search"); revalidatePath("/sitemap.xml");
   redirect(`/admin/stores/${id}?archived=1`);
 }
 export async function setAdminOrderStatus(form:FormData){const{db}=await requireAdminPermission("orders.manage", "/admin");const id=String(form.get("order_id")||"");const status=String(form.get("status")||"");if(!id||!["accepted","preparing","ready","out_for_delivery","delivered","cancelled"].includes(status))redirect("/admin/orders?error=status");const{error}=await db.rpc("transition_order_status",{p_order_id:id,p_status:status});if(error)redirect("/admin/orders?error=status");revalidatePath("/admin/orders");revalidatePath("/merchant/orders");revalidatePath("/account/orders");redirect("/admin/orders?updated=1");}

@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { createClient } from "@/lib/supabase/server";
 import { getPublicSeoSettings } from "@/lib/seo";
+import { PUBLISHED_VENDOR_STATUS } from "@/lib/storefront-visibility";
 
 const PAGE_SIZE = 1000;
 
@@ -22,9 +23,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
     for (let offset = 0; ; offset += PAGE_SIZE) {
       const [productResult, categoryResult, storeResult] = await Promise.all([
-        db.from("products").select("slug,id,updated_at,vendor:vendors!inner(status,is_open)").eq("is_available", true).eq("vendor.status", "approved").eq("vendor.is_open", true).order("id").range(offset, offset + PAGE_SIZE - 1),
+        db.from("products").select("slug,id,updated_at,vendor:vendors!inner(status)").eq("is_available", true).eq("vendor.status", PUBLISHED_VENDOR_STATUS).order("id").range(offset, offset + PAGE_SIZE - 1),
         db.from("categories").select("slug,created_at").eq("is_active", true).order("id").range(offset, offset + PAGE_SIZE - 1),
-        db.from("vendors").select("id,slug,created_at").eq("status", "approved").eq("is_open", true).order("id").range(offset, offset + PAGE_SIZE - 1),
+        db.from("vendors").select("id,slug,created_at").eq("status", PUBLISHED_VENDOR_STATUS).order("id").range(offset, offset + PAGE_SIZE - 1),
       ]);
       if (productResult.error || categoryResult.error || storeResult.error) throw new Error("Could not load the complete sitemap.");
       products.push(...(productResult.data ?? []) as typeof products);

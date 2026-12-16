@@ -5,6 +5,7 @@ import { PRODUCT_SELECT } from "@/lib/supabase/queries";
 import { formatPrice, localized, productImage, safeRemoteImage, vendorName, type Product } from "@/lib/marketplace";
 import { ProductCard } from "@/components/storefront/product-card";
 import { ProductImagesGallery } from "@/components/storefront/product-images-gallery";
+import { PUBLISHED_VENDOR_STATUS } from "@/lib/storefront-visibility";
 
 export const dynamic = "force-dynamic";
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -24,7 +25,7 @@ function getProductRouteValue(value: string) {
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug: routeValue } = await params; const slug = getProductRouteValue(routeValue); const db = await createClient();
-  const lookup = async (column: "id" | "slug") => db.from("products").select("name,description,images,vendor:vendors!inner(status,is_open)").eq(column, slug).eq("is_available", true).eq("vendor.status","approved").eq("vendor.is_open",true).limit(1).maybeSingle();
+  const lookup = async (column: "id" | "slug") => db.from("products").select("name,description,images,vendor:vendors!inner(status)").eq(column, slug).eq("is_available", true).eq("vendor.status", PUBLISHED_VENDOR_STATUS).limit(1).maybeSingle();
   const { data, error } = await lookup(uuidPattern.test(slug) ? "id" : "slug");
   if (error) throw error;
   if (!data) return { title: "المنتج غير متاح" };
@@ -33,7 +34,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 }
 export default async function ProductPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug: routeValue } = await params; const slug = getProductRouteValue(routeValue); const db = await createClient();
-  const lookup = async (column: "id" | "slug") => db.from("products").select(PRODUCT_SELECT).eq(column, slug).eq("is_available", true).eq("vendor.status","approved").eq("vendor.is_open",true).limit(1).maybeSingle();
+  const lookup = async (column: "id" | "slug") => db.from("products").select(PRODUCT_SELECT).eq(column, slug).eq("is_available", true).eq("vendor.status", PUBLISHED_VENDOR_STATUS).limit(1).maybeSingle();
   const { data, error } = await lookup(uuidPattern.test(slug) ? "id" : "slug");
   if (error) throw error;
   if (!data) notFound();

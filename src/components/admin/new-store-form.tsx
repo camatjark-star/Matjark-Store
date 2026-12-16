@@ -20,6 +20,9 @@ export function NewStoreForm({ categories, owners }: { categories: Category[]; o
   const requestId = useRef("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [step, setStep] = useState(1);
+  const [ownerName, setOwnerName] = useState("");
+  const [ownerNameFromAccount, setOwnerNameFromAccount] = useState(false);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -98,15 +101,27 @@ export function NewStoreForm({ categories, owners }: { categories: Category[]; o
     }
   }
 
-  return <form onSubmit={submit} className="grid gap-5 rounded-2xl border border-[var(--line)] p-5 sm:grid-cols-2" dir="rtl">
-    <div className="sm:col-span-2"><StoreOwnerPicker initialOwners={owners}/></div>
-    <section className="grid gap-3 sm:col-span-2 sm:grid-cols-2">
+  return <form onSubmit={submit} noValidate className="grid gap-5 rounded-2xl border border-[var(--line)] p-5 sm:grid-cols-2" dir="rtl">
+    <div className="sm:col-span-2 rounded-2xl bg-[var(--surface)] p-3">
+      <div className="grid grid-cols-3 gap-2">{["المالك والبيانات","التصنيف والتواصل","الهوية والمراجعة"].map((label,index)=><button type="button" key={label} onClick={()=>setStep(index+1)} className={`min-h-10 rounded-xl text-xs font-bold ${step===index+1?"bg-[var(--ink)] text-white":"bg-white text-[var(--muted)]"}`}>{index+1}. {label}</button>)}</div>
+    </div>
+    <div className={`${step===1?"":"hidden"} grid gap-3 sm:col-span-2`}>
+      <StoreOwnerPicker initialOwners={owners} onOwnerChange={(owner) => {
+        const name = owner?.full_name?.trim() ?? "";
+        setOwnerName(name);
+        setOwnerNameFromAccount(Boolean(name));
+      }}/>
+      {ownerNameFromAccount
+        ? <><input type="hidden" name="owner_name" value={ownerName}/><p className="text-xs text-[var(--muted)]">اسم المالك مأخوذ من الحساب المرتبط.</p></>
+        : <label className="grid gap-1 text-sm font-bold">اسم المالك
+          <input name="owner_name" value={ownerName} onChange={(event) => setOwnerName(event.target.value)} required maxLength={120} className="rounded-xl border border-[var(--line)] px-3 py-3 font-normal"/>
+        </label>}
+    </div>
+    <section className={`${step===1?"":"hidden"} grid gap-3 sm:col-span-2 sm:grid-cols-2`}>
       <h2 className="text-lg font-black sm:col-span-2">بيانات المتجر الأساسية</h2>
       {field("اسم المتجر", "business_name", "text", true)}
-      {field("اسم المسؤول عن المتجر", "owner_name", "text", true)}
       {field("بريد التواصل التجاري", "email", "email", true)}
       {field("الهاتف الأساسي", "phone", "tel", true)}
-      {field("أرقام إضافية (افصل بينها بفاصلة أو سطر)", "additional_phones", "text")}
       {field("السجل التجاري", "commercial_register", "text", true)}
       {field("الرقم الضريبي", "tax_number", "text", true)}
       {field("التخصص", "specialization")}
@@ -118,11 +133,9 @@ export function NewStoreForm({ categories, owners }: { categories: Category[]; o
       <label className="grid gap-1 text-sm font-bold sm:col-span-2">وصف المتجر
         <textarea name="description" rows={4} maxLength={2000} className="rounded-xl border border-[var(--line)] px-3 py-3 font-normal"/>
       </label>
-      {field("خط العرض", "latitude", "number")}
-      {field("خط الطول", "longitude", "number")}
     </section>
 
-    <section className="grid gap-3 sm:col-span-2 sm:grid-cols-2">
+    <section className={`${step===2?"":"hidden"} grid gap-3 sm:col-span-2 sm:grid-cols-2`}>
       <h2 className="text-lg font-black sm:col-span-2">التصنيف والتواصل</h2>
       <div className="grid gap-2 sm:col-span-2">
         <p className="text-sm font-bold">الأقسام الرئيسية</p>
@@ -131,12 +144,9 @@ export function NewStoreForm({ categories, owners }: { categories: Category[]; o
           {typeof category.name === "string" ? category.name : category.name?.ar || category.name?.en}
         </label>)}
       </div>
-      <label className="grid gap-1 text-sm font-bold sm:col-span-2">روابط التواصل الاجتماعي (JSON)
-        <textarea name="social_links" rows={3} defaultValue="{}" className="rounded-xl border border-[var(--line)] px-3 py-3 font-mono text-sm font-normal"/>
-      </label>
     </section>
 
-    <section className="grid gap-3 sm:col-span-2 sm:grid-cols-2">
+    <section className={`${step===3?"":"hidden"} grid gap-3 sm:col-span-2 sm:grid-cols-2`}>
       <h2 className="text-lg font-black sm:col-span-2">الهوية والصور</h2>
       <label className="grid gap-1 text-sm font-bold">صورة الهوية (الوجه)
         <input name="national_id_front" type="file" required accept="image/png,image/jpeg,image/webp" className="rounded-xl border border-[var(--line)] px-3 py-2 text-xs font-normal"/>
@@ -155,10 +165,11 @@ export function NewStoreForm({ categories, owners }: { categories: Category[]; o
     <p className="text-xs leading-6 text-[var(--muted)] sm:col-span-2">
       بريد التواصل ورقم الهاتف هنا خاصان بالمتجر ولا يغيران بيانات دخول المالك. ينشأ المتجر قيد المراجعة ولا يصبح ظاهراً قبل الاعتماد.
     </p>
-    <button disabled={busy || !categories.length || !owners.length}
+    {step>1?<button type="button" onClick={()=>setStep(step-1)} className="min-h-11 rounded-xl border border-[var(--line)] px-4 text-sm font-bold">السابق</button>:<span/>}
+    {step<3?<button type="button" onClick={()=>setStep(step+1)} className="min-h-11 justify-self-end rounded-xl bg-[var(--ink)] px-5 text-sm font-bold text-white">الخطوة التالية</button>:<button disabled={busy || !categories.length || !owners.length}
       className="rounded-xl bg-[var(--brand-orange)] px-4 py-3 font-bold text-white disabled:opacity-50 sm:col-span-2">
       {busy ? "جارٍ إنشاء المتجر..." : "إنشاء المتجر"}
-    </button>
+    </button>}
     {message ? <p role="alert" className="text-sm text-red-700 sm:col-span-2">{message}</p> : null}
   </form>;
 }

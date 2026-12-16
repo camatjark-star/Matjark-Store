@@ -1,13 +1,87 @@
-import Link from "next/link";
 import { requireAdminPermission } from "@/lib/auth";
-import { displayText, statusLabel } from "@/lib/localization";
+import { displayText } from "@/lib/localization";
+import { StoresManagement, type StoreRow, type StoreStats } from "@/components/admin/stores-management";
+
 export const dynamic = "force-dynamic";
-export default async function AdminStoresPage() {
- const { db } = await requireAdminPermission("stores.manage");
- const [{ data: stores, error }, { data: links }] = await Promise.all([
-  db.from("vendors").select("id,slug,business_name,owner_name,status,is_open,created_at").order("created_at", { ascending: false }).limit(500),
-  db.from("vendor_categories").select("vendor_id,category_id,category:categories(name)").limit(2000),
- ]);
- const groups = new Map<string, string[]>(); for (const row of links ?? []) { const category = Array.isArray(row.category) ? row.category[0] : row.category; const name = category?.name; const label = typeof name === "string" ? displayText(name) : name && typeof name === "object" ? displayText(String((name as Record<string, unknown>).ar || (name as Record<string, unknown>).en || "")) : ""; groups.set(row.vendor_id, [...(groups.get(row.vendor_id) ?? []), label]); }
- return <><h1 className="text-2xl font-black">إدارة المتاجر</h1><Link href="/admin/stores/new" className="mb-3 inline-flex rounded-xl bg-[var(--brand-orange)] px-4 py-2.5 text-sm font-bold text-white">إضافة متجر</Link><p className="mt-2 text-sm text-[var(--muted)]">المتاجر المسجلة وربطها بالأقسام الرئيسية.</p>{error ? <p role="alert" className="mt-5 rounded-xl bg-orange-50 p-4 text-sm">تعذر تحميل المتاجر. تأكد من تطبيق ترحيل ربط المتاجر بالأقسام.</p> : stores?.length ? <div className="mt-5 grid gap-3">{stores.map((store) => <Link key={store.id} href={`/admin/stores/${store.id}`} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--line)] p-4 hover:border-[var(--brand-green)]"><div><p className="font-extrabold">{displayText(store.business_name)}</p><p className="mt-1 text-xs text-[var(--muted)]">{displayText(store.owner_name)} · {statusLabel(store.status)} · {store.is_open ? "مفتوح" : "مغلق"}</p><p className="mt-1 text-xs text-[var(--muted)]">{(groups.get(store.id) ?? []).join("، ") || "غير مربوط بقسم"}</p></div><span className="text-xs font-bold text-[var(--brand-orange)]">إدارة المتجر ←</span></Link>)}</div> : <p className="mt-5 rounded-2xl border border-dashed border-[var(--line)] p-8 text-center text-sm text-[var(--muted)]">لا توجد متاجر مسجلة بعد.</p>}</>;
+
+export default async function AdminStoresPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; sort?: string; page?: string; size?: string }> }) {
+  const { db } = await requireAdminPermission("stores.manage");
+  const params = await searchParams;
+  const q = (params.q ?? "").trim().toLocaleLowerCase();
+  const status = (params.status ?? "").trim();
+  const sort = ["created_at", "business_name", "status"].includes(params.sort ?? "") ? params.sort! : "created_at";
+  const pageSize = Math.min(50, Math.max(10, Number(params.size) || 20));
+  const page = Math.max(1, Number(params.page) || 1);
+
+  const [{ data: allStores, error }, { data: links }, { data: profiles }, { data: summaries }] = await Promise.all([
+    db.from("vendors").select("id,slug,business_name,owner_name,owner_id,status,is_open,logo_url,created_at,updated_at").order(sort, { ascending: sort === "business_name" }).limit(1000),
+    db.from("vendor_categories").select("vendor_id,category_id,category:categories(name)").limit(3000),
+    db.from("profiles").select("id,email,phone,full_name"),
+    db.rpc("get_admin_vendor_summary"),
+  ]);
+
+  const profileMap = new Map((profiles ?? []).map((profile) => [profile.id, profile]));
+  const categoryMap = new Map<string, string[]>();
+  for (const link of links ?? []) {
+    const category = Array.isArray(link.category) ? link.category[0] : link.category;
+    const name = category?.name;
+    const label = typeof name === "string" ? displayText(name) : name && typeof name === "object" ? displayText(String((name as Record<string, unknown>).ar ?? (name as Record<string, unknown>).en ?? "")) : "";
+    if (label) categoryMap.set(link.vendor_id, [...(categoryMap.get(link.vendor_id) ?? []), label]);
+  }
+  type StoreSummary = { vendor_id: string; product_count: number; order_count: number; delivered_sales: number };
+  const summaryRows = (summaries ?? []) as StoreSummary[];
+  const summaryMap = new Map(summaryRows.map((summary) => [summary.vendor_id, summary]));
+
+  let filtered = (allStores ?? []).filter((store) => !status || store.status === status);
+  if (q) {
+    filtered = filtered.filter((store) => {
+      const owner = profileMap.get(store.owner_id);
+      const haystack = [store.business_name, store.owner_name, store.owner_id, store.slug, owner?.full_name, owner?.email, owner?.phone].map((value) => String(value ?? "").toLocaleLowerCase()).join(" ");
+      return haystack.includes(q);
+    });
+  }
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paged = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const rows: StoreRow[] = paged.map((store) => {
+    const owner = profileMap.get(store.owner_id);
+    const summary = summaryMap.get(store.id);
+    return {
+      id: store.id,
+      slug: store.slug,
+      business_name: displayText(store.business_name),
+      owner_name: displayText(store.owner_name),
+      owner_id: store.owner_id,
+      owner_email: owner?.email ?? "",
+      owner_phone: owner?.phone ?? "",
+      status: store.status,
+      is_open: store.is_open,
+      logo_url: store.logo_url,
+      category_names: categoryMap.get(store.id) ?? [],
+      product_count: Number(summary?.product_count ?? 0),
+      order_count: Number(summary?.order_count ?? 0),
+      created_at: store.created_at,
+      updated_at: store.updated_at,
+    };
+  });
+
+  const counts = (allStores ?? []).reduce((result, store) => {
+    result.total++;
+    if (store.status === "approved") result.approved++;
+    if (store.status === "pending") result.pending++;
+    if (store.status === "rejected") result.rejected++;
+    if (store.status === "archived") result.archived++;
+    if (store.status === "suspended") result.suspended++;
+    if (store.is_open) result.open++;
+    return result;
+  }, { total: 0, approved: 0, pending: 0, rejected: 0, archived: 0, suspended: 0, open: 0 });
+  const stats: StoreStats = {
+    ...counts,
+    products: summaryRows.reduce((sum: number, item) => sum + Number(item.product_count ?? 0), 0),
+    orders: summaryRows.reduce((sum: number, item) => sum + Number(item.order_count ?? 0), 0),
+  };
+
+  return error ? (
+    <p role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">تعذر تحميل المتاجر. راجع الصلاحيات وترحيلات قاعدة البيانات.</p>
+  ) : <StoresManagement stores={rows} stats={stats} page={safePage} pageSize={pageSize} totalPages={totalPages} />;
 }

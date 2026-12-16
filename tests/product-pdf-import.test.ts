@@ -45,6 +45,43 @@ test('generates parseable CSV, XLSX and PDF exports',async()=>{
  assert.match(csvProducts(rows),/اسم المنتج/);assert.match(csvProducts(rows),/0009/);const book=new ExcelJS.Workbook();await book.xlsx.load(Buffer.from(await xlsxProducts(rows,'متجر')) as never);assert.equal(book.worksheets[0].name,'المنتجات');assert.equal(book.worksheets[0].getRow(2).getCell(1).value,'اسم المنتج');assert.equal(book.worksheets[0].getRow(3).getCell(7).value,'001');
  const pdf=await PDFDocument.load(await pdfProducts(rows,'Matjark'));assert.equal(pdf.getPageCount(),1);
 });
+test('accepts name-and-price-only Excel sheets using sheet names as categories',async()=>{
+ const book=new ExcelJS.Workbook();
+ const coffee=book.addWorksheet('قهوة');
+ coffee.addRow(['اسم المنتج','السعر']); coffee.addRow(['قهوة عربية',30]); coffee.addRow(['كابتشينو','35']);
+ const sweets=book.addWorksheet('حلويات');
+ sweets.addRow(['اسم المنتج','السعر']); sweets.addRow(['كنافة','80 / 110 / 150']);
+ const buffer=new Uint8Array(await book.xlsx.writeBuffer());
+ const result=await extractProductRowsFromExcel(buffer);
+ assert.equal(result.rows.length,3);
+ assert.deepEqual([...new Set(result.rows.map((row)=>row.category))],['قهوة','حلويات']);
+ assert.equal(result.rows[0].stock_quantity_missing,true);
+ assert.equal(result.rows[0].barcode,'');
+ assert.equal(result.rows[0].sku,'');
+ assert.deepEqual(result.rows[2].price_options,['80','110','150']);
+});
+
+test('reads every menu category sheet and preserves repeated and multiple prices',async()=>{
+ const { readFile } = await import('node:fs/promises');
+ const bytes=new Uint8Array(await readFile(join(process.cwd(),'tests','fixtures','menu_hulw_allaban.xlsx')));
+ const result=await extractProductRowsFromExcel(bytes);
+ const categories=[...new Set(result.rows.map((row)=>row.category))];
+ assert.equal(result.pageCount,16);
+ assert.equal(categories.length,15);
+ assert.equal(result.rows.length,117);
+ assert.ok(categories.includes('أرز باللبن'));
+ assert.ok(categories.includes('مدلعة'));
+ assert.ok(categories.includes('كنافة'));
+ assert.ok(categories.includes('تورت حسب الطلب'));
+ assert.equal(result.rows.find((row)=>row.category==='أرز باللبن' && row.name==='سادة')?.price,'30');
+ const knafeh=result.rows.filter((row)=>row.category==='كنافة');
+ assert.equal(knafeh.find((row)=>row.name==='نابلسية')?.price_options?.length,6);
+ assert.deepEqual(knafeh.find((row)=>row.name==='نابلسية')?.price_options,['80','110','150','200','250','300']);
+ const cakes=result.rows.filter((row)=>row.category==='تورت حسب الطلب' && row.name==='تورتة');
+ assert.equal(cakes.length,6);
+ assert.deepEqual(cakes.map((row)=>row.price),['180','250','300','350','400','450']);
+ assert.equal(result.rows.filter((row)=>row.category==='أصناف حلو اللبن').every((row)=>row.price_options?.length),true);
+});
 test('round-trips Arabic product rows through Excel and PDF templates',async()=>{
  const rows=[{name:{ar:'قهوة عربية',en:'Arabic coffee'},description:{ar:'تحميص طازج'},price:120,discount_price:110,stock_quantity:10,barcode:'123456789',sku:'SAMPLE-001',category:{ar:'مشروبات'},tax_rate:14,preparation_minutes:5,images:['https://example.test/image.jpg'],specifications:{brand:'مثال'},is_available:true,is_featured:false}];
  const excel=await extractProductRowsFromExcel(new Uint8Array(await xlsxProducts(rows,'قالب استيراد المنتجات')));

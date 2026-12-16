@@ -1,0 +1,51 @@
+-- Store imports and internal category management may use only vendor-scoped
+-- categories. Platform category_id remains nullable for backward compatibility.
+create or replace function public.enforce_product_vendor_category()
+returns trigger
+language plpgsql
+security definer
+set search_path=public,pg_temp
+as $$
+begin
+  if tg_op='UPDATE'
+     and old.category_id is null
+     and old.vendor_product_category_id is null
+     and new.category_id is null
+     and new.vendor_product_category_id is null
+     and new.vendor_id=old.vendor_id then
+    return new;
+  end if;
+
+  if new.vendor_product_category_id is not null then
+    if not exists (
+      select 1
+      from public.vendor_product_categories c
+      where c.id=new.vendor_product_category_id
+        and c.vendor_id=new.vendor_id
+        and c.is_active
+    ) then
+      raise exception 'The internal category must belong to the selected store'
+        using errcode='23514';
+    end if;
+  end if;
+
+  if new.category_id is not null then
+    if not exists (
+      select 1
+      from public.vendor_categories vc
+      join public.categories c on c.id=vc.category_id
+      where vc.vendor_id=new.vendor_id
+        and vc.category_id=new.category_id
+        and c.is_active
+    ) then
+      raise exception 'The platform category must belong to the selected store'
+        using errcode='23514';
+    end if;
+  elsif new.vendor_product_category_id is null then
+    raise exception 'A product must belong to a store category'
+      using errcode='23514';
+  end if;
+
+  return new;
+end;
+$$;
