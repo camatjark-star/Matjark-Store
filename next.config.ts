@@ -27,6 +27,7 @@ const nextConfig: NextConfig = {
     "/api/merchant/products/import/preview": importRuntimeFiles,
   },
   experimental: {
+    inlineCss: true,
     serverActions: {
       bodySizeLimit: "25mb",
     },
