@@ -8,6 +8,15 @@ export type ProductInventoryRow = {
   inventory_mode: InventoryMode;
 };
 
+export function isMissingInventoryModeColumn(error: { code?: string; message?: string } | null) {
+  if (!error) return false;
+  const mentionsInventoryMode = /inventory_mode/i.test(error.message ?? "");
+  return mentionsInventoryMode && (
+    error.code === "42703"
+    || (error.code === "PGRST204" && /column|schema cache/i.test(error.message ?? ""))
+  );
+}
+
 export function isInventoryMode(value: string): value is InventoryMode {
   return INVENTORY_MODES.includes(value as InventoryMode);
 }
