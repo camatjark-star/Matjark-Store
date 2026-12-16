@@ -45,9 +45,10 @@ function descriptionOf(value: unknown) {
 }
 
 function field(label: string, name: string, defaultValue = "", type = "text", required = false) {
+  const maxLength = ["commercial_register", "tax_number"].includes(name) ? 80 : name === "business_name" ? 120 : 240;
   return <label key={name} className="grid gap-1 text-sm font-bold">
     {label}
-    <input name={name} type={type} defaultValue={defaultValue} maxLength={name === "business_name" ? 120 : 240} required={required}
+    <input name={name} type={type} defaultValue={defaultValue} maxLength={maxLength} required={required}
       className="rounded-xl border border-[var(--line)] bg-[var(--surface-raised)] px-3 py-3 font-normal text-[var(--ink)]"/>
   </label>;
 }
@@ -198,10 +199,10 @@ export function StoreEditor({ store, categories, selected, owner, canTransfer = 
     {canViewPrivateFields ? <section className="grid gap-3 border-t border-[var(--line)] pt-5 sm:grid-cols-2">
       <div className="sm:col-span-2">
         <h2 className="text-xl font-black">بيانات التسجيل المحمية</h2>
-        <p className="mt-1 text-xs text-[var(--muted)]">للعرض فقط هنا؛ لا نعرض مسارات ملفات الهوية أو حقول JSON الخام.</p>
+        <p className="mt-1 text-xs text-[var(--muted)]">يمكن للإدارة المخوّلة تعديل أرقام التسجيل. لا نعرض مسارات ملفات الهوية أو حقول JSON الخام.</p>
       </div>
-      <div className="rounded-xl bg-[var(--surface)] p-3 text-sm"><b>السجل التجاري</b><p className="mt-1 break-all">{store.commercial_register || "غير مسجل"}</p></div>
-      <div className="rounded-xl bg-[var(--surface)] p-3 text-sm"><b>الرقم الضريبي</b><p className="mt-1 break-all">{store.tax_number || "غير مسجل"}</p></div>
+      {field("رقم السجل التجاري", "commercial_register", store.commercial_register ?? "")}
+      {field("الرقم الضريبي", "tax_number", store.tax_number ?? "")}
       <p className="text-xs text-[var(--muted)] sm:col-span-2">ملفات الهوية {hasIdentity ? "موجودة" : "غير مكتملة"} · مستندات إضافية: {documents}</p>
     </section> : null}
 

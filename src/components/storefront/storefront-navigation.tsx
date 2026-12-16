@@ -5,7 +5,6 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Bell, Heart, Home, LayoutDashboard, ListTree, Menu, UserRound, X, ClipboardList, Settings, Store, LogOut, BookOpen, FileText, ShieldCheck, Phone, CircleHelp, Tag } from "lucide-react";
-import { createClient } from "@/lib/supabase/browser";
 import { NotificationBell } from "./notification-bell";
 import { CartLink } from "./cart-link";
 import { t } from "@/i18n";
@@ -57,7 +56,7 @@ export function StorefrontNavigation({ initialTheme, socialLinks }: { initialThe
     if (href === "/account") return pathname === href || pathname.startsWith("/account/") && !pathname.startsWith("/account/orders");
     return pathname === href || pathname.startsWith(`${href}/`);
   };
-  async function signOut() { setBusy(true); try { await createClient().auth.signOut(); router.replace("/store"); router.refresh(); } finally { setBusy(false); setOpen(false); } }
+  async function signOut() { setBusy(true); try { const { createClient } = await import("@/lib/supabase/browser"); await createClient().auth.signOut(); router.replace("/store"); router.refresh(); } finally { setBusy(false); setOpen(false); } }
 
   const drawer = drawerOpen ? createPortal(
     <div className="fixed inset-0 z-[9999] xl:hidden">

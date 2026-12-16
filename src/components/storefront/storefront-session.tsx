@@ -2,7 +2,6 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
-import { createClient } from "@/lib/supabase/browser";
 
 type StorefrontSession = {
   loaded: boolean;
@@ -27,69 +26,75 @@ export function StorefrontSessionProvider({ children }: { children: React.ReactN
     if (chromeHidden) return;
     let active = true;
     let generation = 0;
-    let client: ReturnType<typeof createClient>;
-    try {
-      client = createClient();
-    } catch (error) {
-      console.error("Could not initialize storefront session state.", error);
-      window.setTimeout(() => {
-        if (active) setSnapshot({ pathname, session: { ...emptySession, loaded: true } });
-      }, 0);
-      return;
-    }
-
-    const loadSession = async (knownUserId?: string | null) => {
-      const currentGeneration = ++generation;
-      let userId = knownUserId ?? null;
+    let unsubscribe: (() => void) | undefined;
+    let removeRefreshListeners: (() => void) | undefined;
+    const initialize = async () => {
       try {
-        if (knownUserId === undefined) {
-          const { data, error } = await client.auth.getSession();
-          if (error) throw error;
-          userId = data.session?.user.id ?? null;
-        }
-        if (!userId) {
-          if (active && currentGeneration === generation) {
-            setSnapshot({ pathname, session: { ...emptySession, loaded: true } });
-          }
-          return;
-        }
+        const { createClient } = await import("@/lib/supabase/browser");
+        if (!active) return;
+        const client = createClient();
+        const loadSession = async (knownUserId?: string | null) => {
+          const currentGeneration = ++generation;
+          let userId = knownUserId ?? null;
+          try {
+            if (knownUserId === undefined) {
+              const { data, error } = await client.auth.getSession();
+              if (error) throw error;
+              userId = data.session?.user.id ?? null;
+            }
+            if (!userId) {
+              if (active && currentGeneration === generation) {
+                setSnapshot({ pathname, session: { ...emptySession, loaded: true } });
+              }
+              return;
+            }
 
-        const { data: profile, error } = await client.from("profiles").select("role").eq("id", userId).maybeSingle();
-        if (error) throw error;
-        if (active && currentGeneration === generation) {
-          setSnapshot({
-            pathname,
-            session: {
-              loaded: true,
-              userId,
-              isAdmin: profile?.role === "admin" || profile?.role === "super_admin",
-              isVendor: profile?.role === "vendor",
-            },
-          });
-        }
+            const { data: profile, error } = await client.from("profiles").select("role").eq("id", userId).maybeSingle();
+            if (error) throw error;
+            if (active && currentGeneration === generation) {
+              setSnapshot({
+                pathname,
+                session: {
+                  loaded: true,
+                  userId,
+                  isAdmin: profile?.role === "admin" || profile?.role === "super_admin",
+                  isVendor: profile?.role === "vendor",
+                },
+              });
+            }
+          } catch (error) {
+            console.error("Could not load storefront session state.", error);
+            if (active && currentGeneration === generation) {
+              setSnapshot({ pathname, session: { loaded: true, userId, isAdmin: false, isVendor: false } });
+            }
+          }
+        };
+
+        void loadSession();
+        const { data: { subscription } } = client.auth.onAuthStateChange((event, authSession) => {
+          if (event === "INITIAL_SESSION") return;
+          window.setTimeout(() => { void loadSession(authSession?.user.id ?? null); }, 0);
+        });
+        unsubscribe = () => subscription.unsubscribe();
+        const refreshSession = () => { void loadSession(); };
+        window.addEventListener("focus", refreshSession);
+        window.addEventListener("matjark:pull-refresh", refreshSession);
+        removeRefreshListeners = () => {
+          window.removeEventListener("focus", refreshSession);
+          window.removeEventListener("matjark:pull-refresh", refreshSession);
+        };
       } catch (error) {
-        console.error("Could not load storefront session state.", error);
-        if (active && currentGeneration === generation) {
-          setSnapshot({ pathname, session: { loaded: true, userId, isAdmin: false, isVendor: false } });
-        }
+        console.error("Could not initialize storefront session state.", error);
+        if (active) setSnapshot({ pathname, session: { ...emptySession, loaded: true } });
       }
     };
-
-    void loadSession();
-    const { data: { subscription } } = client.auth.onAuthStateChange((event, authSession) => {
-      if (event === "INITIAL_SESSION") return;
-      window.setTimeout(() => { void loadSession(authSession?.user.id ?? null); }, 0);
-    });
-    const refreshSession = () => { void loadSession(); };
-    window.addEventListener("focus", refreshSession);
-    window.addEventListener("matjark:pull-refresh", refreshSession);
+    void initialize();
 
     return () => {
       active = false;
       generation += 1;
-      subscription.unsubscribe();
-      window.removeEventListener("focus", refreshSession);
-      window.removeEventListener("matjark:pull-refresh", refreshSession);
+      unsubscribe?.();
+      removeRefreshListeners?.();
     };
   }, [chromeHidden, pathname]);
 

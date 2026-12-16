@@ -80,8 +80,7 @@ export function WelcomeHero() {
               src="/images/branding/app-intro.png"
               alt="رسم توضيحي لمتجر متجرك"
               fill
-              loading="eager"
-              fetchPriority="high"
+              preload
               sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 512px"
               className="object-contain p-3 sm:p-5"
             />
