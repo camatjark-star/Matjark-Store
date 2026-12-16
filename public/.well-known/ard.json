@@ -1,0 +1,19 @@
+{
+  "specVersion": "0.91",
+  "host": "https://www.matjark.store",
+  "entries": [
+    {
+      "@context": "https://agenticresourcediscovery.org/context/v1",
+      "identifier": "urn:air:matjark.store:public-storefront",
+      "displayName": "Matjark public storefront",
+      "type": "text/html",
+      "url": "https://www.matjark.store/store",
+      "description": "Public marketplace pages for discovering stores, categories, and products.",
+      "representativeQueries": [
+        "Find local stores and products on Matjark",
+        "Browse stores by business category on Matjark",
+        "Search products available from Matjark stores"
+      ]
+    }
+  ]
+}

@@ -10,9 +10,8 @@ function isProjectStorageUrl(value: string) { try { const configured = process.e
 function isCompatibleImageUrl(value: string) { try { const parsed = new URL(value); return parsed.protocol === "https:" && !parsed.username && !parsed.password || isProjectStorageUrl(value); } catch { return false; } }
 
 export async function refreshCurrentPage(pathname: string) {
-  if (pathname === "/store" || pathname === "/categories") {
+  if (pathname === "/store" || pathname === "/categories" || pathname.startsWith("/categories/")) {
     updateTag("storefront-categories");
-    return;
   }
   refresh();
 }

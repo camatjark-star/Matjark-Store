@@ -12,6 +12,7 @@ import { t } from "@/i18n";
 import { AppearanceControl } from "@/components/theme/appearance-control";
 import type { ThemePreference } from "@/lib/theme";
 import { SocialLinks } from "./social-links";
+import { useStorefrontSession } from "./storefront-session";
 
 const items = [
   { href: "/store", label: "الرئيسية", Icon: Home },
@@ -21,9 +22,21 @@ const items = [
   { href: "/account", label: "حسابي", Icon: UserRound },
 ];
 
-export function StorefrontNavigation({ cartCount, signedIn, isAdmin, isVendor, userId, initialTheme, socialLinks }: { cartCount: number; signedIn: boolean; isAdmin: boolean; isVendor: boolean; userId: string | null; initialTheme: ThemePreference; socialLinks?: { facebook: string; instagram: string; tiktok: string } }) {
+export function StorefrontDesktopAccountLinks() {
+  const { loaded, userId, isAdmin, isVendor } = useStorefrontSession();
+  if (!loaded) return <span aria-label="جارٍ تحميل الحساب" role="status" className="mx-3 h-5 w-28 animate-pulse rounded bg-[var(--surface-muted)]"/>;
+  return <>
+    <Link href={isVendor ? "/merchant" : "/become-merchant"} className="rounded-xl px-3 py-2 transition hover:bg-[var(--surface)] hover:text-[var(--brand-orange)]">{isVendor ? "لوحة التاجر" : "انضم كتاجر"}</Link>
+    {isAdmin ? <Link href="/admin" className="rounded-xl px-3 py-2 transition hover:bg-[var(--surface)] hover:text-[var(--brand-orange)]">لوحة الإدارة</Link> : null}
+    <Link href={userId ? "/account" : "/login"} className="rounded-xl px-3 py-2 transition hover:bg-[var(--surface)] hover:text-[var(--brand-orange)]">{userId ? "حسابي" : "تسجيل الدخول"}</Link>
+  </>;
+}
+
+export function StorefrontNavigation({ initialTheme, socialLinks }: { initialTheme: ThemePreference; socialLinks?: { facebook: string; instagram: string; tiktok: string } }) {
   const pathname = usePathname();
   const router = useRouter();
+  const { loaded, userId, isAdmin, isVendor } = useStorefrontSession();
+  const signedIn = Boolean(userId);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [openedOnPath, setOpenedOnPath] = useState(pathname);
@@ -52,12 +65,12 @@ export function StorefrontNavigation({ cartCount, signedIn, isAdmin, isVendor, u
       <aside dir="rtl" role="dialog" aria-modal="true" aria-label="قائمة المتجر" className="absolute bottom-0 right-0 top-0 flex h-[100dvh] max-h-[100dvh] w-[min(21rem,88vw)] flex-col overflow-hidden border-l border-[var(--line)] bg-[var(--surface-raised)] p-5 text-[var(--ink)] shadow-2xl">
         <div className="flex shrink-0 items-center justify-between border-b border-[var(--line)] pb-4"><div><p className="text-lg font-black">Matjark</p><p className="text-xs font-bold text-[var(--muted)]">قائمة المتجر</p></div><button type="button" onClick={() => setOpen(false)} aria-label="إغلاق" className="grid h-10 w-10 place-items-center rounded-xl hover:bg-[var(--surface)]"><X /></button></div>
         <div className="mt-5 min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y">
-          <div className="rounded-2xl bg-[var(--surface)] p-4"><p className="font-bold">{signedIn ? "مرحباً بعودتك" : "أهلاً بك في متجرك"}</p><Link href={signedIn ? "/account" : "/login"} onClick={() => setOpen(false)} className="mt-2 inline-flex text-sm font-bold text-[var(--brand-orange)]">{signedIn ? "الملف الشخصي" : "تسجيل الدخول أو إنشاء حساب"}</Link></div>
+          <div className="rounded-2xl bg-[var(--surface)] p-4"><p className="font-bold">{!loaded ? "جارٍ التحقق من الحساب" : signedIn ? "مرحباً بعودتك" : "أهلاً بك في متجرك"}</p>{loaded ? <Link href={signedIn ? "/account" : "/login"} onClick={() => setOpen(false)} className="mt-2 inline-flex text-sm font-bold text-[var(--brand-orange)]">{signedIn ? "الملف الشخصي" : "تسجيل الدخول أو إنشاء حساب"}</Link> : <span aria-hidden="true" className="mt-3 block h-4 w-28 animate-pulse rounded bg-[var(--surface-muted)]"/>}</div>
           <div className="mt-3"><AppearanceControl initialTheme={initialTheme} /></div>
-          <nav aria-label="روابط المتجر" className="mt-4 grid gap-1">{[{ label: "الرئيسية", href: "/store", Icon: Home }, { label: t("navigation.categories"), href: "/categories", Icon: ListTree }, { label: t("navigation.usedMarket"), href: "/used-market", Icon: Tag }, { label: "المتاجر", href: "/stores", Icon: Store }, { label: "طلباتي", href: "/account/orders", Icon: ClipboardList }, { label: "المفضلة", href: "/favorites", Icon: Heart }, ...(signedIn ? [{ label: "إعلاناتي", href: "/used-market/my-listings", Icon: Tag }, { label: "استفساراتي", href: "/used-market/inquiries", Icon: ClipboardList }] : []), { label: "الإعدادات", href: "/account/profile", Icon: Settings }, { label: isVendor ? "لوحة التاجر" : "انضم كتاجر", href: isVendor ? "/merchant" : "/become-merchant", Icon: Store }, ...(isAdmin ? [{ label: "لوحة الإدارة", href: "/admin", Icon: LayoutDashboard }] : [])].map(({ label, href, Icon }) => <Link key={href} href={href} onClick={() => setOpen(false)} className="flex min-h-11 items-center gap-3 rounded-xl px-3 py-3 text-sm font-bold hover:bg-[var(--surface)]"><Icon size={18} />{label}</Link>)}</nav>
+          <nav aria-label="روابط المتجر" className="mt-4 grid gap-1">{[{ label: "الرئيسية", href: "/store", Icon: Home }, { label: t("navigation.categories"), href: "/categories", Icon: ListTree }, { label: t("navigation.usedMarket"), href: "/used-market", Icon: Tag }, { label: "المتاجر", href: "/stores", Icon: Store }, { label: "طلباتي", href: "/account/orders", Icon: ClipboardList }, { label: "المفضلة", href: "/favorites", Icon: Heart }, ...(loaded && signedIn ? [{ label: "إعلاناتي", href: "/used-market/my-listings", Icon: Tag }, { label: "استفساراتي", href: "/used-market/inquiries", Icon: ClipboardList }] : []), { label: "الإعدادات", href: "/account/profile", Icon: Settings }, ...(loaded ? [{ label: isVendor ? "لوحة التاجر" : "انضم كتاجر", href: isVendor ? "/merchant" : "/become-merchant", Icon: Store }] : []), ...(loaded && isAdmin ? [{ label: "لوحة الإدارة", href: "/admin", Icon: LayoutDashboard }] : [])].map(({ label, href, Icon }) => <Link key={href} href={href} onClick={() => setOpen(false)} className="flex min-h-11 items-center gap-3 rounded-xl px-3 py-3 text-sm font-bold hover:bg-[var(--surface)]"><Icon size={18} />{label}</Link>)}</nav>
           <div className="mt-5 border-t border-[var(--line)] pt-3"><p className="px-3 pb-1 text-xs font-extrabold text-[var(--muted)]">معلومات ومساعدة</p><nav aria-label="معلومات ومساعدة" className="grid gap-1">{[{ label: "من نحن", href: "/about", Icon: BookOpen }, { label: "اتصل بنا", href: "/contact", Icon: Phone }, { label: "الأسئلة الشائعة", href: "/faq", Icon: CircleHelp }, { label: "الشروط والأحكام", href: "/terms", Icon: FileText }, { label: "سياسة الخصوصية", href: "/privacy", Icon: ShieldCheck }].map(({ label, href, Icon }) => <Link key={href} href={href} onClick={() => setOpen(false)} className="flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)]"><Icon size={17} />{label}</Link>)}</nav></div>
           <div className="mt-5 border-t border-[var(--line)] pt-4"><p className="px-1 pb-3 text-xs font-extrabold text-[var(--muted)]">تابع متجرك</p><SocialLinks variant="cards" links={socialLinks} /></div>
-          <div className="mt-3 border-t border-[var(--line)] pt-2">{signedIn ? <button type="button" disabled={busy} onClick={signOut} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-bold text-red-600"><LogOut size={18} />{busy ? "جارٍ تسجيل الخروج" : "تسجيل الخروج"}</button> : null}</div>
+          <div className="mt-3 border-t border-[var(--line)] pt-2">{loaded && signedIn ? <button type="button" disabled={busy} onClick={signOut} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-bold text-red-600"><LogOut size={18} />{busy ? "جارٍ تسجيل الخروج" : "تسجيل الخروج"}</button> : null}</div>
         </div>
       </aside>
     </div>, document.body,
@@ -77,7 +90,7 @@ export function StorefrontNavigation({ cartCount, signedIn, isAdmin, isVendor, u
         <span className={center ? "mt-auto mb-1 whitespace-nowrap text-[9px] font-black leading-3 text-[var(--ink)]" : "max-w-full truncate"}>{label}</span>
       </Link>)}
     </nav>
-    <div style={{ display: visible ? undefined : "none" }} className="order-last flex h-11 w-[5.5rem] shrink-0 items-center justify-center gap-1 rounded-xl border border-[var(--line)] bg-[var(--surface-raised)] px-1 md:h-auto md:w-auto md:rounded-none md:border-0 md:border-r md:bg-transparent md:pr-2 md:pl-0">{signedIn ? <NotificationBell userId={userId} /> : <Link href="/login" aria-label="سجل الدخول للاطلاع على الإشعارات" title="الإشعارات" className="grid h-10 w-10 place-items-center rounded-xl text-[var(--ink)] transition hover:bg-[var(--surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-orange)]"><Bell size={20} /></Link>}<CartLink key={cartCount} userId={userId} initialCount={cartCount}/></div>
+    <div style={{ display: visible ? undefined : "none" }} className="order-last flex h-11 w-[5.5rem] shrink-0 items-center justify-center gap-1 rounded-xl border border-[var(--line)] bg-[var(--surface-raised)] px-1 md:h-auto md:w-auto md:rounded-none md:border-0 md:border-r md:bg-transparent md:pr-2 md:pl-0">{!loaded ? <span aria-label="جارٍ تحميل الحساب" role="status" className="h-8 w-8 animate-pulse rounded-xl bg-[var(--surface-muted)]"/> : signedIn ? <NotificationBell userId={userId} /> : <Link href="/login" aria-label="سجل الدخول للاطلاع على الإشعارات" title="الإشعارات" className="grid h-10 w-10 place-items-center rounded-xl text-[var(--ink)] transition hover:bg-[var(--surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-orange)]"><Bell size={20} /></Link>}<CartLink userId={loaded ? userId : null} initialCount={0}/></div>
     {drawer}
   </>;
 }

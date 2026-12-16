@@ -59,17 +59,30 @@ export default async function StorePage({ params, searchParams }: {
   if (storeError) throw storeError;
   if (!store) notFound();
 
-  const { data: categoryRows, error: categoriesError } = await db.from("vendor_product_categories")
+  const categoriesRequest = db.from("vendor_product_categories")
     .select("id,name").eq("vendor_id", store.id).eq("is_active", true).order("sort_order").order("created_at");
-  const categories = (categoryRows ?? []) as StoreCategory[];
-  const selectedCategory = categories.find((category) => category.id === requestedCategoryId);
   let productQuery = db.from("products").select(PRODUCT_CARD_SELECT)
     .eq("vendor_id", store.id).eq("is_available", true).order("created_at", { ascending: false }).limit(100);
   if (q) productQuery = productQuery.ilike("name->>ar", `%${q}%`);
 
-  const result = requestedCategoryId && !selectedCategory
-    ? { data: [], error: null }
-    : await (selectedCategory ? productQuery.eq("vendor_product_category_id", selectedCategory.id) : productQuery);
+  let categoriesError;
+  let categories: StoreCategory[];
+  let selectedCategory: StoreCategory | undefined;
+  let result;
+  if (requestedCategoryId) {
+    const categoryResult = await categoriesRequest;
+    categoriesError = categoryResult.error;
+    categories = (categoryResult.data ?? []) as StoreCategory[];
+    selectedCategory = categories.find((category) => category.id === requestedCategoryId);
+    result = selectedCategory
+      ? await productQuery.eq("vendor_product_category_id", selectedCategory.id)
+      : { data: [], error: null };
+  } else {
+    const [categoryResult, productResult] = await Promise.all([categoriesRequest, productQuery]);
+    categoriesError = categoryResult.error;
+    categories = (categoryResult.data ?? []) as StoreCategory[];
+    result = productResult;
+  }
   const products = (result.data ?? []) as unknown as Product[];
   const category = Array.isArray(store.category) ? store.category[0] : store.category;
   const storeDescription = localizedStoreValue(store.description);

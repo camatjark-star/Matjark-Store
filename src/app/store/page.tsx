@@ -15,16 +15,9 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: { absolute: seo.title }, description: seo.description, alternates: { canonical: "/store" } };
 }
 
-export default async function HomePage() {
-  let banners:Banner[]=[];
-  try {
-    const db=await createClient();
-    const now = new Date().toISOString();
-    const {data}=await db.from("banners").select("id,title,image_desktop,image_mobile,target_url,display_duration_seconds").eq("is_active",true).or(`starts_at.is.null,starts_at.lte.${now}`).or(`ends_at.is.null,ends_at.gt.${now}`).order("sort_order").limit(6);
-    banners=(data??[]) as Banner[];
-  } catch { /* Homepage shelves render their own empty states. */ }
+export default function HomePage() {
   return <>
-    <BannerCarousel banners={banners}/>
+    <Suspense fallback={<BannerSkeleton/>}><HomepageBanners/></Suspense>
     <section className="mx-auto max-w-7xl px-4 pt-5 lg:px-8"><Link href="/used-market" className="group flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-[var(--line)] bg-[var(--surface)] p-5 transition hover:border-[var(--brand-green)] sm:p-6"><span className="flex items-start gap-3"><span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[var(--surface-2)] text-[#749a37]"><Recycle size={21}/></span><span><strong className="block font-extrabold">{t("usedMarket.homePromoTitle")}</strong><span className="mt-1 block text-sm text-[var(--muted)]">{t("usedMarket.homePromoText")}</span></span></span><span className="inline-flex items-center gap-2 rounded-xl bg-[var(--brand-green)] px-4 py-2.5 text-sm font-extrabold text-[#24300e]">{t("usedMarket.homePromoLink")}<ArrowLeft size={16}/></span></Link></section>
     <Suspense fallback={<CategorySkeleton/>}><StorefrontCategories/></Suspense>
     <Suspense fallback={<ShelfSkeleton/>}><StorefrontProductShelf kind="featured"/></Suspense>
@@ -34,5 +27,23 @@ export default async function HomePage() {
   </>;
 }
 
+async function HomepageBanners() {
+  let banners: Banner[] = [];
+  let failed = false;
+  try {
+    const db=await createClient();
+    const now = new Date().toISOString();
+    const {data,error}=await db.from("banners").select("id,title,image_desktop,image_mobile,target_url,display_duration_seconds").eq("is_active",true).or(`starts_at.is.null,starts_at.lte.${now}`).or(`ends_at.is.null,ends_at.gt.${now}`).order("sort_order").limit(6);
+    if (error) throw error;
+    banners = (data ?? []) as Banner[];
+  } catch (error) {
+    console.error("Failed to load homepage banners.", error);
+    failed = true;
+  }
+  if (failed) return <section role="status" aria-label="العروض" className="mx-auto mt-5 max-w-7xl px-4 lg:mt-8 lg:px-8"><div className="grid aspect-[1.35/1] place-items-center rounded-3xl border border-dashed border-[var(--line)] bg-[var(--surface)] text-sm text-[var(--muted)] sm:aspect-[2.8/1]">تعذر تحميل العروض حالياً.</div></section>;
+  return <BannerCarousel banners={banners}/>;
+}
+
+function BannerSkeleton(){return <section aria-label="تحميل العروض" className="mx-auto mt-5 max-w-7xl px-4 lg:mt-8 lg:px-8"><div className="aspect-[1.35/1] animate-pulse rounded-3xl bg-[var(--surface-muted)] sm:aspect-[2.8/1]"/></section>}
 function CategorySkeleton(){return <section aria-label="تحميل الأقسام" className="mx-auto max-w-7xl px-4 py-7 lg:px-8"><div className="h-7 w-48 animate-pulse rounded bg-[var(--surface-muted)]"/><div className="mt-4 flex gap-3">{Array.from({length:6},(_,i)=><div key={i} className="h-28 w-28 shrink-0 animate-pulse rounded-2xl bg-[var(--surface-muted)]"/>)}</div></section>}
 function ShelfSkeleton(){return <section aria-label="تحميل المنتجات" className="mx-auto max-w-7xl px-4 py-7 lg:px-8"><div className="h-7 w-56 animate-pulse rounded bg-[var(--surface-muted)]"/><div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">{Array.from({length:5},(_,i)=><div key={i} className="aspect-[.78] animate-pulse rounded-2xl bg-[var(--surface-muted)]"/>)}</div></section>}

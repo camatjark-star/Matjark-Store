@@ -1,5 +1,5 @@
 import { requireMerchant } from "@/lib/auth";
-import { displayText } from "@/lib/localization";
+import { localized } from "@/lib/marketplace";
 import { MerchantStoreSettingsForm } from "@/components/merchant/store-settings-form";
 import { saveMerchantInventoryMode } from "@/app/actions";
 import { INVENTORY_MODE_DESCRIPTIONS, INVENTORY_MODE_LABELS, INVENTORY_MODES } from "@/lib/inventory";
@@ -14,7 +14,7 @@ export default async function StoreSettingsPage({ searchParams }: { searchParams
   const { data: categoryRows, error: categoriesError } = categoryIds.length
     ? await db.from("categories").select("id,name").in("id", categoryIds)
     : { data: [], error: null };
-  const categories = (categoryRows ?? []).map((category) => displayText(category.name));
+  const categories = (categoryRows ?? []).map((category) => localizedCategoryName(category.name));
   const categoryError = linksError || categoriesError;
 
   return <>
@@ -40,4 +40,15 @@ export default async function StoreSettingsPage({ searchParams }: { searchParams
         </form> : <p role="alert" className="mt-4 rounded-xl bg-orange-50 p-3 text-sm text-orange-900">إعدادات نمط المخزون غير متاحة حالياً؛ يلزم تحديث قاعدة البيانات أولاً. يمكنك استخدام بقية إعدادات المتجر.</p>}
     </section>
   </>;
+}
+
+function localizedCategoryName(value: unknown): string {
+  if (typeof value === "string") return localized(value);
+  if (!value || typeof value !== "object" || Array.isArray(value)) return "";
+
+  const translations: Record<string, string> = {};
+  for (const [locale, text] of Object.entries(value)) {
+    if (typeof text === "string") translations[locale] = text;
+  }
+  return localized(translations);
 }

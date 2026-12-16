@@ -6,9 +6,6 @@ import { refreshCurrentPage } from "@/app/actions";
 
 const PULL_DISTANCE = 72;
 const MAX_DISTANCE = 112;
-const REFRESH_TIMEOUT = 15000;
-
-type PullRefreshEvent = CustomEvent<{ waitUntil: (promise: Promise<unknown>) => void }>;
 
 export function PullToRefresh() {
   const pathname = usePathname();
@@ -33,28 +30,13 @@ export function PullToRefresh() {
     setStatus("refreshing");
     distanceRef.current = PULL_DISTANCE;
     setDistance(PULL_DISTANCE);
-    let timedOut = false;
-    const timeout = window.setTimeout(() => {
-      timedOut = true;
-      distanceRef.current = 0;
-      setDistance(0);
-      setStatus("error");
-      window.setTimeout(() => setStatus("idle"), 1200);
-    }, REFRESH_TIMEOUT);
     void (async () => {
       try {
         await refreshCurrentPage(pathname);
-        const clientRefreshes: Promise<unknown>[] = [];
-        window.dispatchEvent(new CustomEvent("matjark:pull-refresh", {
-          detail: { waitUntil: (promise: Promise<unknown>) => clientRefreshes.push(promise) },
-        }) as PullRefreshEvent);
-        await Promise.all(clientRefreshes);
-        if (!timedOut) finish(true);
+        window.dispatchEvent(new Event("matjark:pull-refresh"));
+        finish(true);
       } catch {
-        if (!timedOut) finish(false);
-      } finally {
-        window.clearTimeout(timeout);
-        if (timedOut) refreshing.current = false;
+        finish(false);
       }
     })();
   }, [pathname, finish]);

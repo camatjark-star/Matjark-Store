@@ -1,0 +1,24 @@
+# Matjark
+
+> Matjark is an Egyptian marketplace for discovering local stores, browsing products, and shopping online.
+
+Base URL: https://www.matjark.store/
+
+Use the public pages below to discover currently published stores and products. Product prices and availability can change; confirm current details on the live page before purchase. Account, merchant, and administration pages are private and require authorization.
+
+## Public marketplace
+
+- [Storefront](/store): Browse products from published stores.
+- [Categories](/categories): Browse the marketplace's main store categories.
+- [Stores](/stores): Discover published stores.
+- [Products](/products): Browse available products.
+- [Search](/search): Search public stores and products.
+- [Used marketplace](/used-market): Browse used-market listings.
+
+## Policies and support
+
+- [About Matjark](/about)
+- [Contact](/contact)
+- [Frequently asked questions](/faq)
+- [Privacy policy](/privacy)
+- [Terms and conditions](/terms)

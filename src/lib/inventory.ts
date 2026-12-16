@@ -17,6 +17,13 @@ export function isMissingInventoryModeColumn(error: { code?: string; message?: s
   );
 }
 
+export function isMissingAuthorizedProductInventoryFunction(error: { code?: string; message?: string } | null) {
+  const message = error?.message ?? "";
+  return error?.code === "PGRST202"
+    && /get_authorized_product_inventory/i.test(message)
+    && /(schema cache|could not find|searched for)/i.test(message);
+}
+
 export function isInventoryMode(value: string): value is InventoryMode {
   return INVENTORY_MODES.includes(value as InventoryMode);
 }

@@ -17,8 +17,6 @@ type InboxNotification = {
   created_at: string;
 };
 
-type PullRefreshEvent = CustomEvent<{ waitUntil: (promise: Promise<unknown>) => void }>;
-
 export function NotificationBell({ userId, placement = "header" }: { userId: string | null; placement?: "header" | "bottom" }) {
   const router = useRouter();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -94,12 +92,9 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
 
   useEffect(() => {
     if (!userId) return;
-    const onPullRefresh = (event: Event) => {
+    const onPullRefresh = () => {
       if (!rootRef.current?.getClientRects().length) return;
-      const requestEvent = event as PullRefreshEvent;
-      requestEvent.detail.waitUntil(refresh().then((succeeded) => {
-        if (!succeeded) throw new Error("notification_refresh_failed");
-      }));
+      void refresh();
     };
     window.addEventListener("matjark:pull-refresh", onPullRefresh);
     return () => window.removeEventListener("matjark:pull-refresh", onPullRefresh);
