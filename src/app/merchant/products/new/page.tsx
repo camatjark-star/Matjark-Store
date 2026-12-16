@@ -9,5 +9,5 @@ export default async function NewProductPage() {
   ]);
   const ids = (assignments ?? []).map((row) => row.category_id);
   const { data: categories } = ids.length ? await db.from("categories").select("id,name,slug,image_url").in("id", ids).eq("is_active", true).order("sort_order") : { data: [] };
-  return <><h1 className="text-2xl font-black">إضافة منتج</h1><MerchantProductForm vendorName={vendor.business_name} categories={categories ?? []} internalCategories={internalCategories ?? []}/></>;
+  return <><h1 className="text-2xl font-black">إضافة منتج</h1><MerchantProductForm vendorName={vendor.business_name} inventoryMode={vendor.inventory_mode} categories={categories ?? []} internalCategories={internalCategories ?? []}/></>;
 }

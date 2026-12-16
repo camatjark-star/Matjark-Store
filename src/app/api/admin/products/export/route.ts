@@ -1,5 +1,6 @@
 import { requireAdminPermission } from '@/lib/auth';
 import { csvProducts, pdfProducts, xlsxProducts, type ExportProduct } from '@/lib/product-export';
+import type { ProductInventoryRow } from '@/lib/inventory';
 
 export const dynamic='force-dynamic';
 function safeName(value:string){return value.normalize('NFKD').replace(/[^a-zA-Z0-9_-]+/g,'-').replace(/^-|-$/g,'').slice(0,60)||'store';}
@@ -17,19 +18,23 @@ export async function GET(request:Request){
   const stock=params.get('stock');
   const pageSize=1000;const rows:ExportProduct[]=[];
   for(let offset=0;;offset+=pageSize){
-    let query=db.from('products').select('id,vendor_id,name,description,price,discount_price,stock_quantity,sku,barcode,tax_rate,preparation_minutes,images,is_available,is_featured,specifications,category:categories(name),internal_category:vendor_product_categories(name),vendor:vendors(business_name)');
+    let query=db.from('products').select('id,vendor_id,name,description,price,discount_price,sku,barcode,tax_rate,preparation_minutes,images,is_available,is_featured,specifications,category:categories(name),internal_category:vendor_product_categories(name),vendor:vendors(business_name)');
     if(vendorId)query=query.eq('vendor_id',vendorId);
     if(selected.length)query=query.in('id',selected);
     if(categoryId)query=query.or(`category_id.eq.${categoryId},vendor_product_category_id.eq.${categoryId}`);
     if(availability)query=query.eq('is_available',availability==='true');
-    if(stock==='out')query=query.eq('stock_quantity',0);else if(stock==='low')query=query.gt('stock_quantity',0).lte('stock_quantity',5);else if(stock==='in')query=query.gt('stock_quantity',0);
     const {data,error}=await query.order('vendor_id').order('created_at',{ascending:false}).order('id').range(offset,offset+pageSize-1);
     if(error)return Response.json({error:'تعذر تجهيز الملف.'},{status:503});
     rows.push(...(data??[]).map((r)=>({...r,category:r.category??r.internal_category})));
     if(!data||data.length<pageSize)break;
   }
+  const inventoryFilter=stock==='out'||stock==='low'||stock==='in'?stock:null;
+  const {data:inventory,error:inventoryError}=rows.length?await db.rpc('get_authorized_product_inventory',{p_vendor_id:vendorId&&/^[0-9a-f-]{36}$/i.test(vendorId)?vendorId:null,p_product_ids:rows.map((row)=>String(row.id)),p_stock_filter:inventoryFilter}):{data:[],error:null};
+  if(inventoryError)return Response.json({error:'تعذر تجهيز بيانات المخزون.'},{status:503});
+  const inventoryById=new Map<string,number>(((inventory??[]) as ProductInventoryRow[]).map((row)=>[row.product_id,row.stock_quantity]));
+  const filteredRows=rows.filter((row)=>!inventoryFilter||inventoryById.has(String(row.id))).map((row)=>({...row,stock_quantity:inventoryById.get(String(row.id))??0}));
   const date=new Date().toISOString().slice(0,10);const displayDate=new Date().toLocaleDateString('ar-EG');
-  const title=`تقرير ${storeDisplayName} · ${rows.length} منتج · ${displayDate}`;
-  let body:BodyInit;let type:string;if(format==='xlsx'){body=await xlsxProducts(rows,title);type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';}else if(format==='pdf'){body=await pdfProducts(rows,title);type='application/pdf';}else{body=new TextEncoder().encode(csvProducts(rows));type='text/csv; charset=utf-8';}
+  const title=`تقرير ${storeDisplayName} · ${filteredRows.length} منتج · ${displayDate}`;
+  let body:BodyInit;let type:string;if(format==='xlsx'){body=await xlsxProducts(filteredRows,title);type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';}else if(format==='pdf'){body=await pdfProducts(filteredRows,title);type='application/pdf';}else{body=new TextEncoder().encode(csvProducts(filteredRows));type='text/csv; charset=utf-8';}
   return new Response(body,{headers:{'Content-Type':type,'Content-Disposition':`attachment; filename="products-${safeName(storeName)}-${date}.${format}"`,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 }

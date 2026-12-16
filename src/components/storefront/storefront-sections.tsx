@@ -6,6 +6,7 @@ import { localized, safeRemoteImage, type Product } from "@/lib/marketplace";
 import { PRODUCT_CARD_SELECT } from "@/lib/supabase/queries";
 import { ProductSection } from "./product-section";
 import { PUBLISHED_VENDOR_STATUS } from "@/lib/storefront-visibility";
+import { diversifyProducts } from "@/lib/product-diversity";
 
 export async function StorefrontCategories() {
   const { categories } = await getCachedStorefrontCategories();
@@ -24,7 +25,7 @@ export async function StorefrontProductShelf({ kind }: { kind: ShelfKind }) {
   const db = await createClient();
   let products: Product[] = [];
   if (kind === "popular") {
-    const { data: ids } = await db.rpc("get_best_selling_products", { p_limit: 10 });
+    const { data: ids } = await db.rpc("get_best_selling_products", { p_limit: 24 });
     const orderedIds = ((ids ?? []) as { product_id: string }[]).map(row => row.product_id);
     if (orderedIds.length) {
       const { data } = await db.from("products").select(PRODUCT_CARD_SELECT).in("id", orderedIds).eq("is_available", true).eq("vendor.status", PUBLISHED_VENDOR_STATUS);
@@ -35,9 +36,10 @@ export async function StorefrontProductShelf({ kind }: { kind: ShelfKind }) {
     let query = db.from("products").select(PRODUCT_CARD_SELECT).eq("is_available", true).eq("vendor.status", PUBLISHED_VENDOR_STATUS);
     if (kind === "featured") query = query.eq("is_featured", true);
     if (kind === "discounts") query = query.not("discount_price", "is", null);
-    const { data } = await query.order("created_at", { ascending: false }).limit(10);
+    const { data } = await query.order("created_at", { ascending: false }).order("id", { ascending: true }).limit(60);
     products = ((data ?? []) as unknown as Product[]).filter(product => kind !== "discounts" || (Number(product.discount_price) > 0 && Number(product.discount_price) < Number(product.price)));
   }
+  products = diversifyProducts(products, 10);
   const config = shelfConfig[kind];
   return <ProductSection title={config.title} eyebrow={config.eyebrow} products={products} href={config.href}/>;
 }

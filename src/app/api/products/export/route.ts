@@ -1,5 +1,6 @@
 import { requireMerchant } from '@/lib/auth';
 import { csvProducts, pdfProducts, xlsxProducts } from '@/lib/product-export';
+import type { ProductInventoryRow } from '@/lib/inventory';
 
 export const dynamic='force-dynamic';
 
@@ -15,13 +16,10 @@ export async function GET(request:Request){
   const availability=available==='true'||available==='false'?available:null;
   const stock=params.get('stock');
   const buildQuery=()=>{
-    let query=db.from('products').select('id,name,description,price,discount_price,stock_quantity,sku,barcode,tax_rate,preparation_minutes,images,is_available,is_featured,specifications,category:categories(name),internal_category:vendor_product_categories(name)').eq('vendor_id',vendor.id);
+    let query=db.from('products').select('id,name,description,price,discount_price,sku,barcode,tax_rate,preparation_minutes,images,is_available,is_featured,specifications,category:categories(name),internal_category:vendor_product_categories(name)').eq('vendor_id',vendor.id);
     if(selected.length)query=query.in('id',selected);
     if(categoryId)query=query.or(`category_id.eq.${categoryId},vendor_product_category_id.eq.${categoryId}`);
     if(availability)query=query.eq('is_available',availability);
-    if(stock==='out')query=query.eq('stock_quantity',0);
-    else if(stock==='low')query=query.gt('stock_quantity',0).lte('stock_quantity',5);
-    else if(stock==='in')query=query.gt('stock_quantity',0);
     return query;
   };
   const pageSize=1000;
@@ -32,7 +30,15 @@ export async function GET(request:Request){
     rowsFromDatabase.push(...(data??[]));
     if(!data||data.length<pageSize)break;
   }
-  const rows=rowsFromDatabase.map((row)=>({...row,category:row.category??row.internal_category}));
+  const inventoryFilter = stock === 'out' || stock === 'low' || stock === 'in' ? stock : null;
+  const { data: inventory, error: inventoryError } = rowsFromDatabase.length ? await db.rpc('get_authorized_product_inventory', {
+    p_vendor_id: vendor.id,
+    p_product_ids: rowsFromDatabase.map((row) => row.id),
+    p_stock_filter: inventoryFilter,
+  }) : { data: [], error: null };
+  if(inventoryError)return Response.json({error:'تعذر تجهيز بيانات المخزون.'},{status:503});
+  const inventoryById=new Map<string,number>(((inventory??[]) as ProductInventoryRow[]).map((row)=>[row.product_id,row.stock_quantity]));
+  const rows=rowsFromDatabase.filter((row)=>!inventoryFilter||inventoryById.has(row.id)).map((row)=>({...row,stock_quantity:inventoryById.get(row.id)??0,category:row.category??row.internal_category}));
   const date=new Date().toISOString().slice(0,10);
   const safeSlug=vendor.slug?.replace(/[^a-zA-Z0-9_-]/g,'-')||'store';
   const filename=`products-${safeSlug}-${date}.${format}`;

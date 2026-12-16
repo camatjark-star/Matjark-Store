@@ -1,5 +1,6 @@
 import { displayText } from "@/lib/localization";
 import { formatCurrency } from "@/i18n";
+import type { InventoryMode } from "@/lib/inventory";
 
 export type Localized = string | Record<string, string> | null;
 export type Product = {
@@ -10,11 +11,12 @@ export type Product = {
   images: unknown;
   price: number;
   discount_price: number | null;
-  stock_quantity: number;
+  in_stock: boolean;
+  category_id?: string | null;
   is_featured?: boolean;
   vendor_id: string;
   created_at: string;
-  vendor?: { business_name: string; status?: string; is_open?: boolean } | { business_name: string; status?: string; is_open?: boolean }[] | null;
+  vendor?: { business_name: string; status?: string; is_open?: boolean; inventory_mode?: InventoryMode } | { business_name: string; status?: string; is_open?: boolean; inventory_mode?: InventoryMode }[] | null;
 };
 export type Category = { id: string; name: Localized; slug: string; image_url: string | null };
 export type Banner = { id: string; title: Localized; image_desktop: string; image_mobile: string | null; target_url: string | null; display_duration_seconds?: number };

@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { requireAdminPermission, requireMerchant, requireSuperAdmin, requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { isInventoryMode } from "@/lib/inventory";
 
 function isProjectStorageUrl(value: string) { try { const configured = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL; return Boolean(configured && new URL(value).origin === new URL(configured).origin); } catch { return false; } }
 function isCompatibleImageUrl(value: string) { try { const parsed = new URL(value); return parsed.protocol === "https:" && !parsed.username && !parsed.password || isProjectStorageUrl(value); } catch { return false; } }
@@ -16,7 +17,7 @@ export async function refreshCurrentPage(pathname: string) {
   refresh();
 }
 
-export async function updateCartItem(form: FormData) { const itemId = String(form.get("item_id") || ""); const qty = Math.trunc(Number(form.get("quantity"))); if (!itemId || !Number.isInteger(qty) || qty < 0 || qty > 99) return; const db = await createClient(); const { data: { user } } = await db.auth.getUser(); if (!user) redirect("/login"); const { data: item } = await db.from("cart_items").select("id,product:products(stock_quantity),cart:carts!inner(user_id)").eq("id", itemId).eq("cart.user_id", user.id).maybeSingle(); if (!item) return; if (qty === 0) await db.from("cart_items").delete().eq("id", itemId); else { const product = Array.isArray(item.product) ? item.product[0] : item.product; if (!product || qty > Number(product.stock_quantity)) return; await db.from("cart_items").update({ quantity: qty }).eq("id", itemId); } revalidatePath("/cart"); revalidatePath("/store"); }
+export async function updateCartItem(form: FormData) { const itemId = String(form.get("item_id") || ""); const qty = Math.trunc(Number(form.get("quantity"))); if (!itemId || !Number.isInteger(qty) || qty < 0 || qty > 99) redirect("/cart?error=quantity"); const db = await createClient(); const { data: { user } } = await db.auth.getUser(); if (!user) redirect("/login"); const { data: item, error: itemError } = await db.from("cart_items").select("id,cart:carts!inner(user_id)").eq("id", itemId).eq("cart.user_id", user.id).maybeSingle(); if (itemError || !item) redirect("/cart?error=quantity"); if (qty === 0) { const { error } = await db.from("cart_items").delete().eq("id", itemId); if (error) redirect("/cart?error=quantity"); } else { const { error } = await db.from("cart_items").update({ quantity: qty }).eq("id", itemId); if (error) redirect(`/cart?error=${error.code === "P0001" ? "stock" : "quantity"}`); } revalidatePath("/cart"); revalidatePath("/store"); }
 
 export async function createParentOrder(form: FormData) { const addressId = String(form.get("address_id") || ""); const notes = String(form.get("notes") || "").slice(0, 1000); const paymentMethod = String(form.get("payment_method") || "cash"); const db = await createClient(); const { data: { user } } = await db.auth.getUser(); if (!user) redirect("/login?next=/checkout"); if (!addressId) redirect("/checkout?error=address"); if (!["cash", "vodafone_cash", "instapay"].includes(paymentMethod)) redirect("/checkout?error=payment"); const { data: address } = await db.from("addresses").select("id").eq("id", addressId).eq("user_id", user.id).maybeSingle(); if (!address) redirect("/checkout?error=address"); const { data, error } = await db.rpc("create_parent_order_with_options", { p_address_id: addressId, p_notes: notes || null, p_payment_method: paymentMethod }); if (error || !data?.length) redirect("/checkout?error=order"); revalidatePath("/cart"); revalidatePath("/account/orders"); revalidatePath("/admin/orders"); redirect(`/checkout/success?order=${encodeURIComponent(data[0].order_number)}`); }
 
@@ -201,6 +202,47 @@ export async function saveStoreSettings(form: FormData): Promise<{ ok: boolean; 
   return { ok: true };
 }
 
+export async function saveMerchantInventoryMode(form: FormData) {
+  const { db, vendor } = await requireMerchant();
+  const mode = String(form.get("inventory_mode") || "");
+  if (!isInventoryMode(mode)) redirect("/merchant/store-settings?error=inventory");
+  const { error } = await db.rpc("set_store_inventory_mode", {
+    p_vendor_id: vendor.id,
+    p_inventory_mode: mode,
+  });
+  if (error) redirect("/merchant/store-settings?error=inventory");
+  revalidatePath("/merchant");
+  revalidatePath("/merchant/products");
+  revalidatePath("/merchant/inventory");
+  revalidatePath("/merchant/reports");
+  revalidatePath("/store");
+  revalidatePath("/products");
+  revalidatePath("/stores");
+  if (vendor.slug) revalidatePath(`/stores/${vendor.slug}`);
+  redirect("/merchant/store-settings?inventory=updated");
+}
+
+export async function saveAdminInventoryMode(form: FormData) {
+  const { db } = await requireAdminPermission("stores.manage", "/admin");
+  const vendorId = String(form.get("vendor_id") || "");
+  const mode = String(form.get("inventory_mode") || "");
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(vendorId)
+    || !isInventoryMode(mode)) redirect("/admin/stores?error=inventory");
+  const { error } = await db.rpc("set_store_inventory_mode", {
+    p_vendor_id: vendorId,
+    p_inventory_mode: mode,
+  });
+  if (error) redirect(`/admin/stores/${vendorId}?error=inventory#settings`);
+  revalidatePath("/admin");
+  revalidatePath("/admin/stores");
+  revalidatePath(`/admin/stores/${vendorId}`);
+  revalidatePath("/admin/inventory");
+  revalidatePath("/admin/products");
+  revalidatePath("/products");
+  revalidatePath("/store");
+  redirect(`/admin/stores/${vendorId}?inventory=updated#settings`);
+}
+
 export async function setMerchantStoreOpen(form: FormData): Promise<{ ok: boolean; isOpen?: boolean }> {
   const { db, vendor } = await requireMerchant();
   if (vendor.status !== "approved") return { ok: false };
@@ -232,7 +274,7 @@ export async function deleteMerchantProduct(form: FormData): Promise<void> {
   const { db, vendor } = await requireMerchant(); const id = String(form.get("product_id") || "").trim(); if (!id) redirect("/merchant/products?error=delete");
   const { data: product } = await db.from("products").select("id").eq("id", id).eq("vendor_id", vendor.id).maybeSingle(); if (!product) redirect("/merchant/products?error=delete");
   const { count, error: orderError } = await db.from("order_items").select("id", { count: "exact", head: true }).eq("product_id", id); if (orderError) redirect("/merchant/products?error=delete");
-  if ((count ?? 0) > 0) { const { error } = await db.from("products").update({ is_available: false, stock_quantity: 0 }).eq("id", id).eq("vendor_id", vendor.id); if (error) redirect("/merchant/products?error=delete"); revalidatePath("/merchant/products"); revalidatePath("/products"); redirect("/merchant/products?archived=1"); }
+  if ((count ?? 0) > 0) { const { error } = await db.from("products").update({ is_available: false }).eq("id", id).eq("vendor_id", vendor.id); if (error) redirect("/merchant/products?error=delete"); revalidatePath("/merchant/products"); revalidatePath("/products"); redirect("/merchant/products?archived=1"); }
   const { error } = await db.from("products").delete().eq("id", id).eq("vendor_id", vendor.id); if (error) redirect("/merchant/products?error=delete");
   revalidatePath("/merchant/products"); revalidatePath("/products"); redirect("/merchant/products?deleted=1");
 }
@@ -250,10 +292,12 @@ export async function saveMerchantProduct(form: FormData): Promise<{ ok: boolean
   const barcode = String(form.get("barcode") || "").trim().slice(0, 80);
   const price = Number(form.get("price"));
   const discount = String(form.get("discount_price") || "").trim();
-  const stock = Number(form.get("stock_quantity"));
+  const stockText = String(form.get("stock_quantity") ?? "");
+  const tracksStock = vendor.inventory_mode === "tracked";
+  const stock = Number(stockText);
   let images: unknown; let specifications: unknown = {};
   try { images = JSON.parse(String(form.get("images_json") || "[]")); specifications = JSON.parse(String(form.get("specifications_json") || "{}")); } catch { return { ok: false, reason: "invalid" }; }
-  if (!name || !categoryId || (barcode && !/^[A-Za-z0-9._-]{3,80}$/.test(barcode)) || !Number.isFinite(price) || price <= 0 || !Number.isInteger(stock) || stock < 0 || (discount && (!Number.isFinite(Number(discount)) || Number(discount) < 0 || Number(discount) >= price))) return { ok: false, reason: "invalid" };
+  if (!name || !categoryId || (barcode && !/^[A-Za-z0-9._-]{3,80}$/.test(barcode)) || !Number.isFinite(price) || price <= 0 || (tracksStock && (!/^\d+$/.test(stockText) || !Number.isInteger(stock) || stock < 0)) || (discount && (!Number.isFinite(Number(discount)) || Number(discount) < 0 || Number(discount) >= price))) return { ok: false, reason: "invalid" };
   if (!Array.isArray(images) || images.length > 5 || images.some((url) => typeof url !== "string" || !isProjectStorageUrl(url))) return { ok: false, reason: "images" };
   if (!specifications || typeof specifications !== "object" || Array.isArray(specifications)) return { ok: false, reason: "invalid" };
   const { data: assigned } = await db.from("vendor_categories").select("category_id").eq("vendor_id", vendor.id).eq("category_id", categoryId).maybeSingle();
@@ -262,7 +306,7 @@ export async function saveMerchantProduct(form: FormData): Promise<{ ok: boolean
     const { data: internalCategory } = await db.from("vendor_product_categories").select("id").eq("id", internalCategoryId).eq("vendor_id", vendor.id).eq("is_active", true).maybeSingle();
     if (!internalCategory) return { ok: false, reason: "internal-category" };
   }
-  const payload = { vendor_id: vendor.id, category_id: categoryId, vendor_product_category_id: internalCategoryId || null, name: { ar: name, en: name }, description: { ar: description, en: description }, sku: sku || null, barcode: barcode || null, price, discount_price: discount ? Number(discount) : null, stock_quantity: stock, images, specifications, is_available: String(form.get("is_available") || "") === "true" };
+  const payload = { vendor_id: vendor.id, category_id: categoryId, vendor_product_category_id: internalCategoryId || null, name: { ar: name, en: name }, description: { ar: description, en: description }, sku: sku || null, barcode: barcode || null, price, discount_price: discount ? Number(discount) : null, ...(tracksStock ? { stock_quantity: stock } : {}), images, specifications, is_available: String(form.get("is_available") || "") === "true" };
   let error: { message: string } | null = null;
   if (id) {
     const result = await db.from("products").update(payload).eq("id", id).eq("vendor_id", vendor.id).select("id").maybeSingle();
@@ -349,17 +393,19 @@ export async function saveAdminProduct(form: FormData): Promise<{ ok: boolean; r
   const id = String(form.get("product_id") || "").trim(); const vendorId = String(form.get("vendor_id") || "").trim();
   const categoryId = String(form.get("category_id") || "").trim(); const name = String(form.get("name") || "").trim().slice(0, 160);
   const description = String(form.get("description") || "").trim().slice(0, 4000); const sku = String(form.get("sku") || "").trim().slice(0, 80); const barcode = String(form.get("barcode") || "").trim().slice(0, 80);
-  const price = Number(form.get("price")); const discount = String(form.get("discount_price") || "").trim(); const stock = Number(form.get("stock_quantity"));
+  const price = Number(form.get("price")); const discount = String(form.get("discount_price") || "").trim(); const stockText = String(form.get("stock_quantity") ?? ""); const stock = Number(stockText);
   let images: unknown; let specifications: unknown;
   try { images = JSON.parse(String(form.get("images_json") || "[]")); specifications = JSON.parse(String(form.get("specifications_json") || "{}")); } catch { return { ok: false, reason: "invalid" }; }
-  if (!vendorId || !categoryId || !name || (barcode && !/^[A-Za-z0-9._-]{3,80}$/.test(barcode)) || !Number.isFinite(price) || price <= 0 || !Number.isInteger(stock) || stock < 0 || (discount && (!Number.isFinite(Number(discount)) || Number(discount) < 0 || Number(discount) >= price))) return { ok: false, reason: "invalid" };
+  if (!vendorId || !categoryId || !name || (barcode && !/^[A-Za-z0-9._-]{3,80}$/.test(barcode)) || !Number.isFinite(price) || price <= 0 || (discount && (!Number.isFinite(Number(discount)) || Number(discount) < 0 || Number(discount) >= price))) return { ok: false, reason: "invalid" };
   if (!Array.isArray(images) || images.length > 5 || images.some((url) => typeof url !== "string" || !isProjectStorageUrl(url)) || !specifications || typeof specifications !== "object" || Array.isArray(specifications)) return { ok: false, reason: "invalid" };
   const [{ data: assignment }, { data: vendor }] = await Promise.all([
     db.from("vendor_categories").select("category_id").eq("vendor_id", vendorId).eq("category_id", categoryId).maybeSingle(),
-    db.from("vendors").select("id,status").eq("id", vendorId).maybeSingle(),
+    db.from("vendors").select("id,status,inventory_mode").eq("id", vendorId).maybeSingle(),
   ]);
   if (!assignment || vendor?.status !== "approved") return { ok: false, reason: "relationship" };
-  const payload = { vendor_id: vendorId, category_id: categoryId, name: { ar: name, en: name }, description: { ar: description, en: description }, sku: sku || null, barcode: barcode || null, price, discount_price: discount ? Number(discount) : null, stock_quantity: stock, images, specifications, is_available: String(form.get("is_available") || "") === "true", is_featured: String(form.get("is_featured") || "") === "true" };
+  const tracksStock = vendor.inventory_mode === "tracked";
+  if (tracksStock && (!/^\d+$/.test(stockText) || !Number.isInteger(stock) || stock < 0)) return { ok: false, reason: "invalid" };
+  const payload = { vendor_id: vendorId, category_id: categoryId, name: { ar: name, en: name }, description: { ar: description, en: description }, sku: sku || null, barcode: barcode || null, price, discount_price: discount ? Number(discount) : null, ...(tracksStock ? { stock_quantity: stock } : {}), images, specifications, is_available: String(form.get("is_available") || "") === "true", is_featured: String(form.get("is_featured") || "") === "true" };
   let error: { message: string } | null = null;
   if (id) { const result = await db.from("products").update(payload).eq("id", id).select("id").maybeSingle(); error = result.error; if (!error && !result.data) return { ok: false, reason: "missing" }; }
   else { const result = await db.from("products").insert({ ...payload, slug: `${name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 55)}-${crypto.randomUUID().slice(0, 8)}` }).select("id").single(); error = result.error; }
@@ -404,7 +450,7 @@ export async function duplicateAdminProduct(form: FormData) {
 
 export async function updateBannerStatus(form: FormData) { const { db } = await requireAdminPermission("marketing.manage", "/admin"); const id=String(form.get("banner_id")||"");const action=String(form.get("banner_action")||"");if(!/^[0-9a-f-]{36}$/i.test(id)||!["delete","activate","pause"].includes(action))redirect("/admin/banners?error=action");const result=action==="delete"?await db.from("banners").delete().eq("id",id):await db.from("banners").update({is_active:action==="activate"}).eq("id",id);if(result.error)redirect("/admin/banners?error=save");revalidatePath("/admin/banners");revalidatePath("/store");redirect(action==="delete"?"/admin/banners?deleted=1":"/admin/banners?saved=1"); }
 
-export async function saveCategory(form: FormData): Promise<boolean> { const { db }=await requireAdminPermission("catalog.manage", "/admin");const name=String(form.get("name")||"").trim().slice(0,100);const description=String(form.get("description")||"").trim().slice(0,1000);const image=String(form.get("image_url")||"").trim();const sort=Math.trunc(Number(form.get("sort_order")||0));if(!name|| !Number.isInteger(sort) || (image&&!isProjectStorageUrl(image)))return false;const slug=name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,"-").replace(/^-|-$/g,"").slice(0,80);const{error}=await db.from("categories").insert({name:{ar:name,en:name},description:{ar:description,en:description},slug,image_url:image||null,sort_order:sort,is_active:true});if(error)return false;updateTag("storefront-categories");revalidatePath("/admin/categories");revalidatePath("/categories");return true; }
+export async function saveCategory(form: FormData): Promise<boolean> { const { db }=await requireAdminPermission("catalog.manage", "/admin");const name=String(form.get("name")||"").trim().slice(0,100);const description=String(form.get("description")||"").trim().slice(0,1000);const image=String(form.get("image_url")||"").trim();const sort=Math.trunc(Number(form.get("sort_order")||0));const inventoryMode=String(form.get("default_inventory_mode")||"");if(!name|| !Number.isInteger(sort) || (image&&!isProjectStorageUrl(image)) || (inventoryMode&&!isInventoryMode(inventoryMode)))return false;const slug=name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,"-").replace(/^-|-$/g,"").slice(0,80);const{error}=await db.from("categories").insert({name:{ar:name,en:name},description:{ar:description,en:description},slug,image_url:image||null,sort_order:sort,is_active:true,default_inventory_mode:inventoryMode||null});if(error)return false;updateTag("storefront-categories");revalidatePath("/admin/categories");revalidatePath("/categories");return true; }
 
 export async function setEmployeeAdminRole(form: FormData) {
   const { db, user } = await requireSuperAdmin();
@@ -647,9 +693,10 @@ export async function updateCategory(form: FormData): Promise<boolean> {
   const description = String(form.get("description") || "").trim().slice(0, 1000);
   const image = String(form.get("image_url") || "").trim();
   const sort = Math.trunc(Number(form.get("sort_order") || 0));
-  if (!id || !name || !Number.isInteger(sort) || (image && !isProjectStorageUrl(image))) return false;
+  const inventoryMode = String(form.get("default_inventory_mode") || "");
+  if (!id || !name || !Number.isInteger(sort) || (image && !isProjectStorageUrl(image)) || (inventoryMode && !isInventoryMode(inventoryMode))) return false;
   const slug = name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 80);
-  const { error } = await db.from("categories").update({ name: { ar: name, en: name }, description: { ar: description, en: description }, slug, image_url: image || null, sort_order: sort }).eq("id", id);
+  const { error } = await db.from("categories").update({ name: { ar: name, en: name }, description: { ar: description, en: description }, slug, image_url: image || null, sort_order: sort, default_inventory_mode: inventoryMode || null }).eq("id", id);
   if (error) return false; updateTag("storefront-categories"); revalidatePath("/admin/categories"); revalidatePath("/categories"); revalidatePath(`/categories/${slug}`); return true;
 }
 
@@ -745,7 +792,7 @@ export async function importAdminProducts() {
 export async function deleteAdminProduct(form: FormData): Promise<void> {
   const { db } = await requireAdminPermission("catalog.manage", "/admin"); const id = String(form.get("product_id") || "").trim(); if (!id) redirect("/admin/products?error=delete");
   const { count, error: orderError } = await db.from("order_items").select("id", { count: "exact", head: true }).eq("product_id", id); if (orderError) redirect(`/admin/products/${id}?error=delete`);
-  if ((count ?? 0) > 0) { const { error } = await db.from("products").update({ is_available: false, stock_quantity: 0 }).eq("id", id); if (error) redirect(`/admin/products/${id}?error=delete`); revalidatePath("/admin/products"); revalidatePath("/products"); redirect("/admin/products?archived=1"); }
+  if ((count ?? 0) > 0) { const { error } = await db.from("products").update({ is_available: false }).eq("id", id); if (error) redirect(`/admin/products/${id}?error=delete`); revalidatePath("/admin/products"); revalidatePath("/products"); redirect("/admin/products?archived=1"); }
   const { error } = await db.from("products").delete().eq("id", id); if (error) redirect(`/admin/products/${id}?error=delete`);
   revalidatePath("/admin/products"); revalidatePath("/products"); redirect("/admin/products?deleted=1");
 }
