@@ -6,16 +6,9 @@ import { OrderStatusSubmitButton } from "@/components/orders/order-status-submit
 import { requireMerchant } from "@/lib/auth";
 import { formatPrice } from "@/lib/marketplace";
 import { paymentMethodLabel, paymentStatusLabel, statusLabel } from "@/lib/localization";
+import { getOrderStatusChoices, ORDER_STATUS_OPTIONS } from "@/lib/order-workflow";
 
 export const dynamic = "force-dynamic";
-
-const nextStates: Record<string, string[]> = {
-  pending: ["accepted", "cancelled"],
-  accepted: ["preparing", "cancelled"],
-  preparing: ["ready", "cancelled"],
-  ready: ["out_for_delivery", "cancelled"],
-  out_for_delivery: ["delivered"],
-};
 
 type OrderItem = {
   id: string;
@@ -44,7 +37,7 @@ export default async function MerchantOrderDetailPage({ params, searchParams }: 
   ]);
   const contact = (contacts ?? [])[0] as { customer_name: string | null; customer_email: string | null; customer_phone: string | null } | undefined;
   const items = (order.items ?? []) as OrderItem[];
-  const choices = nextStates[order.status] ?? [];
+  const choices = getOrderStatusChoices(order.status);
 
   return <>
     {query.updated ? <p role="status" className="mb-3 rounded-xl bg-[#eef5df] p-3 text-sm">تم تحديث حالة الطلب.</p> : null}
@@ -59,7 +52,7 @@ export default async function MerchantOrderDetailPage({ params, searchParams }: 
       <section className="rounded-2xl border border-[var(--line)] p-4"><h2 className="font-extrabold">الدفع والإجمالي</h2><dl className="mt-3 grid gap-2 text-sm"><Pair label="طريقة الدفع" value={paymentMethodLabel(order.payment_method)}/><Pair label="حالة الدفع" value={paymentStatusLabel(order.payment_status)}/><Pair label="قيمة المنتجات" value={formatPrice(Number(order.subtotal))}/><Pair label="الخصم" value={formatPrice(Number(order.discount_amount))}/><Pair label="الضريبة والتوصيل" value={formatPrice(Number(order.tax_amount) + Number(order.delivery_fee))}/><Pair label="الإجمالي" value={formatPrice(Number(order.total_amount))}/></dl></section>
     </div>
     <section className="mt-5 rounded-2xl border border-[var(--line)] p-4"><h2 className="font-extrabold">المنتجات</h2>{items.length ? <div className="mt-3 grid gap-2">{items.map((item) => <div key={item.id} className="flex flex-wrap justify-between gap-2 rounded-xl bg-[var(--surface)] p-3 text-sm"><span>{typeof item.product_name === "string" ? item.product_name : item.product_name.ar || item.product_name.en || "منتج"} × {item.quantity}</span><b>{formatPrice(Number(item.total_amount))}</b></div>)}</div> : <p className="mt-3 text-sm text-[var(--muted)]">لا توجد تفاصيل منتجات محفوظة لهذا الطلب.</p>}
-      {choices.length ? <form action={updateMerchantOrderStatus} className="mt-4 flex flex-wrap gap-2"><input type="hidden" name="order_id" value={order.id}/><input type="hidden" name="return_to" value={`/merchant/orders/${order.id}`}/><select name="status" defaultValue={choices[0]} className="min-h-11 rounded-xl border border-[var(--line)] px-3 py-2 text-sm">{choices.map((value) => <option key={value} value={value}>{statusLabel(value)}</option>)}</select><OrderStatusSubmitButton label="تحديث حالة الطلب" className="min-h-11 rounded-xl bg-[var(--brand-orange)] px-4 py-2 text-sm font-bold text-white"/></form> : null}
+      {choices.length ? <form action={updateMerchantOrderStatus} className="mt-4 flex flex-wrap gap-2"><input type="hidden" name="order_id" value={order.id}/><input type="hidden" name="return_to" value={`/merchant/orders/${order.id}`}/><select name="status" defaultValue="" required aria-label={`اختر مرحلة الطلب لتحديث طلب ${statusLabel(order.status)}`} className="min-h-11 rounded-xl border border-[var(--line)] px-3 py-2 text-sm"><option value="" disabled>اختر مرحلة الطلب</option>{ORDER_STATUS_OPTIONS.map((value) => <option key={value} value={value} disabled={!choices.some((choice) => choice === value)}>{statusLabel(value)}{value === order.status ? " · الحالة الحالية" : ""}</option>)}</select><OrderStatusSubmitButton label="تحديث حالة الطلب" className="min-h-11 rounded-xl bg-[var(--brand-orange)] px-4 py-2 text-sm font-bold text-white"/></form> : null}
       <div className="mt-4"><InvoicePreviewButton orderId={order.id} orderNumber={order.order_number} amount={Number(order.total_amount)} subtotal={Number(order.subtotal)} taxAmount={Number(order.tax_amount)} deliveryFee={Number(order.delivery_fee)} discountAmount={Number(order.discount_amount)} couponCode={order.coupon_code} createdAt={order.created_at} items={items} paymentMethod={order.payment_method} paymentStatus={order.payment_status} orderStatus={order.status} serviceFee={Number(order.service_fee)} tipAmount={Number(order.tip_amount)} notes={order.notes} customerName={contact?.customer_name} customerEmail={contact?.customer_email} customerPhone={contact?.customer_phone} storeName={vendor.business_name} storePhone={vendor.phone} storeAddress={vendor.store_address} storeLogo={vendor.logo_url}/></div>
     </section>
     {history?.length ? <section className="mt-5 rounded-2xl border border-[var(--line)] p-4"><h2 className="font-extrabold">سجل الحالة</h2><ol className="mt-3 grid gap-2">{history.map((event, index) => <li key={`${event.created_at}-${index}`} className="flex flex-wrap justify-between gap-2 text-sm"><span>{event.old_status ? `${statusLabel(event.old_status)} ← ` : ""}{statusLabel(event.new_status)}</span><time className="text-xs text-[var(--muted)]">{new Date(event.created_at).toLocaleString("ar-EG")}</time></li>)}</ol></section> : null}

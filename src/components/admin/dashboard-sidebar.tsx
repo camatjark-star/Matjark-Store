@@ -24,6 +24,7 @@ const adminItems: { label: string; href: string; Icon: LucideIcon; permission?: 
   { label: "التقارير", href: "/admin/reports", Icon: ChartNoAxesCombined, permission: "reports.view" },
   { label: "المدفوعات", href: "/admin/payments", Icon: ClipboardList, permission: "payments.manage" },
   { label: "العمولات", href: "/admin/commissions", Icon: ChartNoAxesCombined, permission: "commissions.manage" },
+  { label: "الحسابات المالية للمتاجر", href: "/admin/finances", Icon: WalletCards, permission: "settlements.manage" },
   { label: "التسويات المالية", href: "/admin/settlements", Icon: WalletCards, permission: "settlements.manage" },
   { label: "الدعم والشكاوى", href: "/admin/support", Icon: Activity, permission: "support.manage" },
   { label: "البنرات", href: "/admin/banners", Icon: LayoutDashboard, permission: "marketing.manage" },
@@ -101,16 +102,16 @@ export function DashboardSidebar({ kind, permissions = ["*"], isOwner = false, i
     </nav>
   );
 
-  return <>
+  return <div className="min-w-0">
     <button type="button" onClick={() => { setOpenedOnPath(pathname); setOpen(true); }} aria-label={title}
-      className="mb-4 flex min-h-12 w-full items-center justify-between rounded-2xl border border-[var(--line)] bg-white px-4 text-sm font-extrabold shadow-sm lg:hidden">
+      className="mb-4 flex min-h-12 w-full items-center justify-between rounded-2xl border border-[var(--line)] bg-white px-4 text-sm font-extrabold shadow-sm">
       <span className="flex items-center gap-3"><Menu size={19} className="text-[var(--brand-orange)]" />{title}</span>
       <span className="text-xs text-[var(--muted)]">فتح القائمة</span>
     </button>
     <aside className="sticky top-24 hidden h-fit max-h-[calc(100vh-7rem)] overflow-y-auto rounded-2xl border border-[var(--line)] bg-white p-2 shadow-sm lg:block">
       <p className="px-3 pb-2 pt-2 text-xs font-extrabold text-[var(--muted)]">{title}</p>{nav}
     </aside>
-    {drawerOpen ? <div className="fixed inset-0 z-[100] lg:hidden">
+    {drawerOpen ? <div className="fixed inset-0 z-[100]">
       <button type="button" aria-label="إغلاق القائمة" onClick={() => setOpen(false)} className="absolute inset-0 h-full w-full bg-black/50" />
       <aside dir="rtl" role="dialog" aria-modal="true" aria-label={title}
         className="absolute bottom-0 right-0 top-0 flex h-[100dvh] max-h-[100dvh] w-[min(21rem,88vw)] flex-col overflow-hidden border-l border-[var(--line)] bg-white p-4 text-[var(--ink)] shadow-2xl">
@@ -121,5 +122,5 @@ export function DashboardSidebar({ kind, permissions = ["*"], isOwner = false, i
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y">{nav}<div className="mt-4 border-t border-[var(--line)] pt-4"><AppearanceControl initialTheme={initialTheme} /></div></div>
       </aside>
     </div> : null}
-  </>;
+  </div>;
 }

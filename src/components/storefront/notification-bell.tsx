@@ -102,42 +102,9 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
 
   useEffect(() => {
     if (!userId) return;
-    let db: ReturnType<typeof createClient>;
-    try {
-      db = createClient();
-    } catch {
-      window.setTimeout(() => {
-        setLoadFailed(true);
-      }, 0);
-      return;
-    }
-
     let stopped = false;
-    let attempt = 0;
-    let reconnecting = false;
-    let retryTimer: number | null = null;
-    let channel: ReturnType<typeof db.channel> | null = null;
-    let channelStatus: "joining" | "subscribed" | "closed" = "joining";
-    const reconnect = () => {
-      if (stopped || reconnecting || channelStatus === "joining") return;
-      reconnecting = true;
-      channelStatus = "joining";
-      if (retryTimer !== null) {
-        window.clearTimeout(retryTimer);
-        retryTimer = null;
-      }
-      const previousChannel = channel;
-      channel = null;
-      const finish = () => {
-        reconnecting = false;
-        subscribe();
-      };
-      if (previousChannel) void db.removeChannel(previousChannel).finally(finish);
-      else finish();
-    };
     let pollTimer: number | null = null;
     let pollFailures = 0;
-    let realtimeHealthy = false;
     const stopPoll = () => {
       if (pollTimer !== null) window.clearTimeout(pollTimer);
       pollTimer = null;
@@ -150,52 +117,23 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
         if (stopped) return;
         const succeeded = await refresh();
         pollFailures = succeeded ? 0 : Math.min(pollFailures + 1, 4);
-        const baseDelay = realtimeHealthy ? 120000 : 30000;
-        schedulePoll(Math.min(baseDelay * (2 ** pollFailures), 300000));
+        schedulePoll(Math.min(30000 * (2 ** pollFailures), 300000));
       }, delay);
     };
-    const subscribe = () => {
-      if (stopped) return;
-      channelStatus = "joining";
-      const suffix = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
-      channel = db.channel("notification-inbox-" + userId + "-" + suffix)
-        .on("postgres_changes", { event: "*", schema: "public", table: "notifications", filter: "user_id=eq." + userId }, () => { void refresh(); })
-        .subscribe((status) => {
-          if (stopped) return;
-          if (status === "SUBSCRIBED") {
-            channelStatus = "subscribed";
-            attempt = 0;
-            realtimeHealthy = true;
-            schedulePoll(120000);
-          } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
-            channelStatus = "closed";
-            realtimeHealthy = false;
-            schedulePoll(30000);
-            if (retryTimer !== null || attempt >= 5) return;
-            const delay = Math.min(30000, 1000 * (2 ** attempt));
-            attempt += 1;
-            retryTimer = window.setTimeout(() => {
-              retryTimer = null;
-              reconnect();
-            }, delay);
-          }
-        });
-    };
     const initialLoad = window.setTimeout(() => { void refresh(); }, 0);
-    subscribe();
-    schedulePoll(realtimeHealthy ? 120000 : 30000);
+    schedulePoll();
     const onOnline = () => {
+      pollFailures = 0;
       void refresh();
-      realtimeHealthy = false;
-      reconnect();
-      schedulePoll(30000);
+      schedulePoll();
     };
     const onOffline = () => stopPoll();
     const onVisibilityChange = () => {
       if (document.visibilityState === "hidden") stopPoll();
       else {
+        pollFailures = 0;
         void refresh();
-        schedulePoll(realtimeHealthy ? 120000 : 30000);
+        schedulePoll();
       }
     };
     window.addEventListener("online", onOnline);
@@ -208,8 +146,6 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.clearTimeout(initialLoad);
       stopPoll();
-      if (retryTimer !== null) window.clearTimeout(retryTimer);
-      if (channel && channelStatus !== "joining") void db.removeChannel(channel);
     };
   }, [userId, refresh]);
 

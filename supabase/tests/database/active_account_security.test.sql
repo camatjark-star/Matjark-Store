@@ -134,8 +134,8 @@ select ok(
 );
 
 select ok(
-  position('current_app_role()' in pg_get_functiondef('public.review_payment_refund(uuid,text,text)'::regprocedure)) > 0
-    and position('super_admin' in pg_get_functiondef('public.review_payment_refund(uuid,text,text)'::regprocedure)) > 0,
+  position('current_app_role()' in pg_get_functiondef('public.review_payment_refund(uuid,text,text,text)'::regprocedure)) > 0
+    and position('super_admin' in pg_get_functiondef('public.review_payment_refund(uuid,text,text,text)'::regprocedure)) > 0,
   'payment refunds are restricted to the active application owner in the database'
 );
 
@@ -223,8 +223,8 @@ select ok(
 );
 
 select ok(
-  position('has_staff_permission' in pg_get_functiondef('public.review_payment(uuid,public.payment_status,text)'::regprocedure)) > 0
-    and position('payment_review_rpc' in pg_get_functiondef('public.review_payment(uuid,public.payment_status,text)'::regprocedure)) > 0,
+  position('has_staff_permission' in pg_get_functiondef('public.review_payment(uuid,public.payment_status,text,text,text)'::regprocedure)) > 0
+    and position('payment_review_rpc' in pg_get_functiondef('public.review_payment(uuid,public.payment_status,text,text,text)'::regprocedure)) > 0,
   'payment approval and rejection use the authorized review workflow'
 );
 
@@ -307,15 +307,15 @@ select ok(
 );
 
 select ok(
-  position('v_order.status not in (''delivered'', ''cancelled'')' in pg_get_functiondef('public.review_payment_refund(uuid,text,text)'::regprocedure)) > 0
+  position('v_order.status not in (''delivered'',''cancelled'')' in pg_get_functiondef('public.review_payment_refund(uuid,text,text,text)'::regprocedure)) > 0
     and position('old.status in (''delivered'',''cancelled'') and new.status=''refunded''' in pg_get_functiondef('public.enforce_order_workflow()'::regprocedure)) > 0
     and position('new.status <> ''refunded''' in pg_get_triggerdef((select oid from pg_trigger where tgname='trg_payment_status_notify'))) > 0,
   'owner refunds support paid cancelled orders and emit a single order-status notification'
 );
 
 select ok(
-  position('receipt_path is null' in pg_get_functiondef('public.review_payment(uuid,public.payment_status,text)'::regprocedure)) > 0
-    and position('Cancelled or refunded orders cannot be approved as paid' in pg_get_functiondef('public.review_payment(uuid,public.payment_status,text)'::regprocedure)) > 0,
+  position('receipt_path is null' in pg_get_functiondef('public.review_payment(uuid,public.payment_status,text,text,text)'::regprocedure)) > 0
+    and position('Cancelled or refunded orders cannot be approved as paid' in pg_get_functiondef('public.review_payment(uuid,public.payment_status,text,text,text)'::regprocedure)) > 0,
   'manual transfer approval requires a submitted receipt and rejects cancelled orders'
 );
 

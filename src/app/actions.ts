@@ -5,9 +5,24 @@ import { createClient } from "@/lib/supabase/server";
 import { requireAdminPermission, requireMerchant, requireSuperAdmin, requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isInventoryMode } from "@/lib/inventory";
+import { normalizeBannerTarget } from "@/lib/banner-target";
+import { EDITABLE_ORDER_STATUSES } from "@/lib/order-workflow";
 
 function isProjectStorageUrl(value: string) { try { const configured = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL; return Boolean(configured && new URL(value).origin === new URL(configured).origin); } catch { return false; } }
 function isCompatibleImageUrl(value: string) { try { const parsed = new URL(value); return parsed.protocol === "https:" && !parsed.username && !parsed.password || isProjectStorageUrl(value); } catch { return false; } }
+function getBannerValidationError({ id, title, desktop, mobile, sort, duration, startsAt, endsAt }: { id?: string; title: string; desktop: string; mobile: string; sort: number; duration: number; startsAt: Date | null; endsAt: Date | null }) {
+  if (id !== undefined && !/^[0-9a-f-]{36}$/i.test(id)) return "invalid_id";
+  if (!title) return "title";
+  if (!isProjectStorageUrl(desktop)) return "desktop_image";
+  if (mobile && !isProjectStorageUrl(mobile)) return "mobile_image";
+  if (!Number.isInteger(sort) || sort < 0) return "sort";
+  if (!Number.isInteger(duration) || duration < 3 || duration > 30) return "duration";
+  if ((startsAt && Number.isNaN(startsAt.getTime())) || (endsAt && Number.isNaN(endsAt.getTime()))) return "dates";
+  if (startsAt && endsAt && endsAt <= startsAt) return "date_order";
+  return null;
+}
+function normalizeCustomerPhone(value: string) { return value.trim().replace(/[()\s-]/g, ""); }
+function isValidCustomerPhone(value: string) { return /^\+?\d{7,15}$/.test(value); }
 
 export async function refreshCurrentPage(pathname: string) {
   if (pathname === "/store" || pathname === "/categories" || pathname.startsWith("/categories/")) {
@@ -18,7 +33,92 @@ export async function refreshCurrentPage(pathname: string) {
 
 export async function updateCartItem(form: FormData) { const itemId = String(form.get("item_id") || ""); const qty = Math.trunc(Number(form.get("quantity"))); if (!itemId || !Number.isInteger(qty) || qty < 0 || qty > 99) redirect("/cart?error=quantity"); const db = await createClient(); const { data: { user } } = await db.auth.getUser(); if (!user) redirect("/login"); const { data: item, error: itemError } = await db.from("cart_items").select("id,cart:carts!inner(user_id)").eq("id", itemId).eq("cart.user_id", user.id).maybeSingle(); if (itemError || !item) redirect("/cart?error=quantity"); if (qty === 0) { const { error } = await db.from("cart_items").delete().eq("id", itemId); if (error) redirect("/cart?error=quantity"); } else { const { error } = await db.from("cart_items").update({ quantity: qty }).eq("id", itemId); if (error) redirect(`/cart?error=${error.code === "P0001" ? "stock" : "quantity"}`); } revalidatePath("/cart"); revalidatePath("/store"); }
 
-export async function createParentOrder(form: FormData) { const addressId = String(form.get("address_id") || ""); const notes = String(form.get("notes") || "").slice(0, 1000); const paymentMethod = String(form.get("payment_method") || "cash"); const phoneInput = String(form.get("customer_phone") || "").trim(); const phone = phoneInput.replace(/[()\s-]/g, ""); const db = await createClient(); const { data: { user } } = await db.auth.getUser(); if (!user) redirect("/login?next=/checkout"); if (!addressId) redirect("/checkout?error=address"); if (!/^\+?\d{7,15}$/.test(phone)) redirect("/checkout?error=phone"); if (!["cash", "vodafone_cash", "instapay"].includes(paymentMethod)) redirect("/checkout?error=payment"); const { data: address } = await db.from("addresses").select("id").eq("id", addressId).eq("user_id", user.id).maybeSingle(); if (!address) redirect("/checkout?error=address"); const { data: profile, error: phoneError } = await db.from("profiles").update({ phone }).eq("id", user.id).select("id").maybeSingle(); if (phoneError || !profile) redirect("/checkout?error=phone"); const { data, error } = await db.rpc("create_parent_order_with_options", { p_address_id: addressId, p_notes: notes || null, p_payment_method: paymentMethod }); if (error || !data?.length) redirect("/checkout?error=order"); revalidatePath("/cart"); revalidatePath("/account/orders"); revalidatePath("/account/profile"); revalidatePath("/admin/orders"); revalidatePath("/merchant/orders"); redirect(`/checkout/success?order=${encodeURIComponent(data[0].order_number)}`); }
+export async function createParentOrder(form: FormData) {
+  const addressId = String(form.get("address_id") || "");
+  const notes = String(form.get("notes") || "").slice(0, 1000);
+  const paymentMethod = String(form.get("payment_method") || "cash");
+  const phone = normalizeCustomerPhone(String(form.get("customer_phone") || ""));
+  const stagedReceiptPath = String(form.get("staged_receipt_path") || "");
+  const db = await createClient();
+  const { data: { user } } = await db.auth.getUser();
+  if (!user) redirect("/login?next=/checkout");
+  if (!addressId) return { status: "error" as const, error: "address" };
+  if (!isValidCustomerPhone(phone)) return { status: "error" as const, error: "phone" };
+  if (!["cash", "vodafone_cash", "instapay"].includes(paymentMethod)) return { status: "error" as const, error: "payment" };
+  if (paymentMethod !== "cash") {
+    const stagedPathPattern = new RegExp(`^staging/${user.id}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.receipt$`, "i");
+    if (!stagedPathPattern.test(stagedReceiptPath)) return { status: "error" as const, error: "receipt" };
+    const { data: stagedReceipt, error: stagedReceiptError } = await db.storage.from("payment-receipts").download(stagedReceiptPath);
+    if (stagedReceiptError || !stagedReceipt || !["image/jpeg", "image/png", "image/webp"].includes(stagedReceipt.type) || stagedReceipt.size < 1 || stagedReceipt.size > 5 * 1024 * 1024) {
+      return { status: "error" as const, error: "receipt" };
+    }
+  }
+  const { data: address, error: addressError } = await db.from("addresses").select("id").eq("id", addressId).eq("user_id", user.id).maybeSingle();
+  if (addressError || !address) return { status: "error" as const, error: "address" };
+  const { error: addressPhoneError } = await db.from("addresses").update({ phone }).eq("id", addressId).eq("user_id", user.id);
+  if (addressPhoneError) return { status: "error" as const, error: "phone" };
+  const { data: profile, error: profileError } = await db.from("profiles").update({ phone }).eq("id", user.id).select("id").maybeSingle();
+  if (profileError || !profile) return { status: "error" as const, error: "phone" };
+  const { data, error } = await db.rpc("create_parent_order_with_options", { p_address_id: addressId, p_notes: notes || null, p_payment_method: paymentMethod });
+  if (error || !data?.length) {
+    console.error("Checkout order creation failed", { code: error?.code, message: error?.message });
+    return { status: "error" as const, error: "order" };
+  }
+
+  const orderNumber = data[0].order_number as string;
+  if (paymentMethod !== "cash") {
+    const { data: childOrders, error: childOrdersError } = await db
+      .from("orders")
+      .select("id")
+      .eq("parent_order_id", data[0].parent_order_id)
+      .eq("customer_id", user.id);
+    if (childOrdersError || !childOrders?.length) {
+      console.error("Could not resolve checkout receipt orders", { code: childOrdersError?.code, message: childOrdersError?.message });
+      revalidatePath("/cart");
+      revalidatePath("/account/orders");
+      revalidatePath("/account/profile");
+      revalidatePath("/admin/orders");
+      revalidatePath("/merchant/orders");
+      return { status: "receipt_setup_error" as const, orderNumber, paymentMethod };
+    }
+
+    const { data: payments, error: paymentsError } = await db
+      .from("payments")
+      .select("id,order_id")
+      .in("order_id", childOrders.map((order) => order.id))
+      .eq("method", paymentMethod)
+      .in("status", ["pending", "failed"]);
+    const paymentsByOrder = new Map((payments ?? []).map((payment) => [payment.order_id, payment.id]));
+    if (paymentsError || childOrders.some((order) => !paymentsByOrder.has(order.id))) {
+      console.error("Could not resolve checkout receipt payments", { code: paymentsError?.code, message: paymentsError?.message });
+      revalidatePath("/cart");
+      revalidatePath("/account/orders");
+      revalidatePath("/account/profile");
+      revalidatePath("/admin/orders");
+      revalidatePath("/merchant/orders");
+      return { status: "receipt_setup_error" as const, orderNumber, paymentMethod };
+    }
+
+    revalidatePath("/cart");
+    revalidatePath("/account/orders");
+    revalidatePath("/account/profile");
+    revalidatePath("/admin/orders");
+    revalidatePath("/merchant/orders");
+    return {
+      status: "created" as const,
+      orderNumber,
+      paymentMethod,
+      receiptTargets: childOrders.map((order) => ({ orderId: order.id, paymentId: paymentsByOrder.get(order.id)! })),
+    };
+  }
+
+  revalidatePath("/cart");
+  revalidatePath("/account/orders");
+  revalidatePath("/account/profile");
+  revalidatePath("/admin/orders");
+  revalidatePath("/merchant/orders");
+  return { status: "created" as const, orderNumber, paymentMethod, receiptTargets: [] };
+}
 
 export async function applyCouponToCart(form: FormData) {
   const { db, user } = await requireUser("/cart");
@@ -58,7 +158,25 @@ export async function removeCouponFromCart(form: FormData) {
   redirect("/cart?coupon=removed");
 }
 
-export async function createAddress(form: FormData) { const db = await createClient(); const { data: { user } } = await db.auth.getUser(); if (!user) redirect("/login"); const label = String(form.get("label") || "المنزل").trim().slice(0, 40); const line1 = String(form.get("line1") || "").trim().slice(0, 200); const line2 = String(form.get("line2") || "").trim().slice(0, 200); const city = String(form.get("city") || "").trim().slice(0, 100); if (!line1 || !city) redirect("/checkout?error=address"); const { count } = await db.from("addresses").select("id", { count: "exact", head: true }).eq("user_id", user.id); const { error } = await db.from("addresses").insert({ user_id: user.id, label, line1, line2: line2 || null, city, country: "EG", is_default: (count ?? 0) === 0 }); if (error) redirect("/checkout?error=address"); revalidatePath("/checkout"); revalidatePath("/account/profile"); }
+export async function createAddress(form: FormData) {
+  const returnTo = form.get("return_to") === "/account/profile" ? "/account/profile" : "/checkout";
+  const db = await createClient();
+  const { data: { user } } = await db.auth.getUser();
+  if (!user) redirect(`/login?next=${encodeURIComponent(returnTo)}`);
+  const label = String(form.get("label") || "المنزل").trim().slice(0, 40);
+  const line1 = String(form.get("line1") || "").trim().slice(0, 200);
+  const line2 = String(form.get("line2") || "").trim().slice(0, 200);
+  const city = String(form.get("city") || "").trim().slice(0, 100);
+  const phone = normalizeCustomerPhone(String(form.get("phone") || ""));
+  if (!line1 || !city) redirect(`${returnTo}?error=address`);
+  if (!isValidCustomerPhone(phone)) redirect(`${returnTo}?error=phone`);
+  const { count } = await db.from("addresses").select("id", { count: "exact", head: true }).eq("user_id", user.id);
+  const { error } = await db.from("addresses").insert({ user_id: user.id, label, line1, line2: line2 || null, city, phone, country: "EG", is_default: (count ?? 0) === 0 });
+  if (error) redirect(`${returnTo}?error=address`);
+  revalidatePath(returnTo);
+  revalidatePath("/account/profile");
+  if (returnTo === "/account/profile") redirect("/account/profile?saved=1");
+}
 
 export async function updateProfile(form: FormData) { const db = await createClient(); const { data: { user } } = await db.auth.getUser(); if (!user) redirect("/login"); const fullName = String(form.get("full_name") || "").trim().slice(0, 100); const phone = String(form.get("phone") || "").trim().slice(0, 30); const { error } = await db.from("profiles").update({ full_name: fullName || null, phone: phone || null }).eq("id", user.id); if (error) redirect("/account/profile?error=save"); revalidatePath("/account/profile"); revalidatePath("/account"); redirect("/account/profile?saved=1"); }
 
@@ -76,7 +194,7 @@ export async function updateMerchantOrderStatus(form: FormData) {
   const { db } = await requireMerchant();
   const id = String(form.get("order_id") || "");
   const status = String(form.get("status") || "");
-  if (!/^[0-9a-f-]{36}$/i.test(id) || !["accepted", "preparing", "ready", "out_for_delivery", "delivered", "cancelled"].includes(status)) {
+  if (!/^[0-9a-f-]{36}$/i.test(id) || !EDITABLE_ORDER_STATUSES.some((value) => value === status)) {
     redirect(orderStatusRedirect(form, "merchant", id, "error"));
   }
   const { error } = await db.rpc("transition_order_status", { p_order_id: id, p_status: status });
@@ -112,17 +230,21 @@ export async function createBanner(form: FormData) {
   const title = String(form.get("title") || "").trim().slice(0, 160);
   const desktop = String(form.get("image_desktop") || "").trim();
   const mobile = String(form.get("image_mobile") || "").trim();
-  const target = String(form.get("target_url") || "").trim();
+  const target = normalizeBannerTarget(String(form.get("target_url") || "").trim(), process.env.NEXT_PUBLIC_APP_URL || "https://matjark.store");
   const startsRaw = String(form.get("starts_at") || "").trim();
   const endsRaw = String(form.get("ends_at") || "").trim();
   const duration = Number(form.get("display_duration_seconds") || 6);
   const startsAt = startsRaw ? new Date(startsRaw) : null;
   const endsAt = endsRaw ? new Date(endsRaw) : null;
   const sort = Number(form.get("sort_order") || 0);
-  const validTarget = !target || (target.startsWith("/") && !target.startsWith("//") && !target.startsWith("/\\"));
-  if (!title || !isProjectStorageUrl(desktop) || (mobile && !isProjectStorageUrl(mobile)) || !validTarget || !Number.isInteger(sort) || !Number.isInteger(duration) || duration < 3 || duration > 30 || (startsAt && Number.isNaN(startsAt.getTime())) || (endsAt && Number.isNaN(endsAt.getTime())) || (startsAt && endsAt && endsAt <= startsAt)) redirect("/admin/banners?error=invalid");
-  const { error } = await db.from("banners").insert({ title: { ar: title, en: title }, image_desktop: desktop, image_mobile: mobile || null, target_url: target || null, sort_order: sort, display_duration_seconds: duration, starts_at: startsAt?.toISOString() ?? null, ends_at: endsAt?.toISOString() ?? null, is_active: true });
-  if (error) redirect("/admin/banners?error=save");
+  if (target === undefined) redirect("/admin/banners?error=target");
+  const validationError = getBannerValidationError({ title, desktop, mobile, sort, duration, startsAt, endsAt });
+  if (validationError) redirect(`/admin/banners?error=${validationError}`);
+  const { error } = await db.from("banners").insert({ title: { ar: title, en: title }, image_desktop: desktop, image_mobile: mobile || null, target_url: target, sort_order: sort, display_duration_seconds: duration, starts_at: startsAt?.toISOString() ?? null, ends_at: endsAt?.toISOString() ?? null, is_active: true });
+  if (error) {
+    console.error("Banner creation failed", { code: error.code, message: error.message });
+    redirect("/admin/banners?error=save");
+  }
   revalidatePath("/admin/banners"); revalidatePath("/store");
   redirect("/admin/banners?created=1");
 }
@@ -130,19 +252,25 @@ export async function createBanner(form: FormData) {
 export async function updateBanner(form: FormData) {
   const { db } = await requireAdminPermission("marketing.manage", "/admin");
   const id = String(form.get("banner_id") || "");
+  const editQuery = /^[0-9a-f-]{36}$/i.test(id) ? `&edit=${encodeURIComponent(id)}` : "";
   const title = String(form.get("title") || "").trim().slice(0, 160);
   const desktop = String(form.get("image_desktop") || "").trim();
   const mobile = String(form.get("image_mobile") || "").trim();
-  const target = String(form.get("target_url") || "").trim();
+  const target = normalizeBannerTarget(String(form.get("target_url") || "").trim(), process.env.NEXT_PUBLIC_APP_URL || "https://matjark.store");
   const startsRaw = String(form.get("starts_at") || "").trim();
   const endsRaw = String(form.get("ends_at") || "").trim();
   const startsAt = startsRaw ? new Date(startsRaw) : null;
   const endsAt = endsRaw ? new Date(endsRaw) : null;
   const duration = Number(form.get("display_duration_seconds"));
-  const targetOk = !target || (target.startsWith("/") && !target.startsWith("//") && !target.startsWith("/\\") && !/[\u0000-\u001f]/.test(target));
-  if (!/^[0-9a-f-]{36}$/i.test(id) || !title || !isProjectStorageUrl(desktop) || (mobile && !isProjectStorageUrl(mobile)) || !targetOk || !Number.isInteger(duration) || duration < 3 || duration > 30 || (startsAt && Number.isNaN(startsAt.getTime())) || (endsAt && Number.isNaN(endsAt.getTime())) || (startsAt && endsAt && endsAt <= startsAt)) redirect("/admin/banners?error=invalid");
-  const { error } = await db.from("banners").update({ title: { ar: title, en: title }, image_desktop: desktop, image_mobile: mobile || null, target_url: target || null, display_duration_seconds: duration, starts_at: startsAt?.toISOString() ?? null, ends_at: endsAt?.toISOString() ?? null }).eq("id", id);
-  if (error) redirect("/admin/banners?error=save");
+  const sort = Number(form.get("sort_order"));
+  if (target === undefined) redirect(`/admin/banners?error=target${editQuery}`);
+  const validationError = getBannerValidationError({ id, title, desktop, mobile, sort, duration, startsAt, endsAt });
+  if (validationError) redirect(`/admin/banners?error=${validationError}${editQuery}`);
+  const { data, error } = await db.from("banners").update({ title: { ar: title, en: title }, image_desktop: desktop, image_mobile: mobile || null, target_url: target || null, sort_order: sort, display_duration_seconds: duration, starts_at: startsAt?.toISOString() ?? null, ends_at: endsAt?.toISOString() ?? null }).eq("id", id).select("id").maybeSingle();
+  if (error || !data) {
+    console.error("Banner update failed", error ? { code: error.code, message: error.message } : { reason: "not_found", id });
+    redirect(`/admin/banners?error=save${editQuery}`);
+  }
   revalidatePath("/admin/banners"); revalidatePath("/store");
   redirect("/admin/banners?saved=1");
 }
@@ -472,7 +600,19 @@ export async function duplicateAdminProduct(form: FormData) {
   redirect(`/admin/products/${copy.id}`);
 }
 
-export async function updateBannerStatus(form: FormData) { const { db } = await requireAdminPermission("marketing.manage", "/admin"); const id=String(form.get("banner_id")||"");const action=String(form.get("banner_action")||"");if(!/^[0-9a-f-]{36}$/i.test(id)||!["delete","activate","pause"].includes(action))redirect("/admin/banners?error=action");const result=action==="delete"?await db.from("banners").delete().eq("id",id):await db.from("banners").update({is_active:action==="activate"}).eq("id",id);if(result.error)redirect("/admin/banners?error=save");revalidatePath("/admin/banners");revalidatePath("/store");redirect(action==="delete"?"/admin/banners?deleted=1":"/admin/banners?saved=1"); }
+export async function updateBannerStatus(form: FormData) {
+  const { db } = await requireAdminPermission("marketing.manage", "/admin");
+  const id = String(form.get("banner_id") || "");
+  const action = String(form.get("banner_action") || "");
+  if (!/^[0-9a-f-]{36}$/i.test(id) || !["delete", "activate", "pause"].includes(action)) redirect("/admin/banners?error=action");
+  const result = action === "delete"
+    ? await db.from("banners").delete().eq("id", id).select("id").maybeSingle()
+    : await db.from("banners").update({ is_active: action === "activate" }).eq("id", id).select("id").maybeSingle();
+  if (result.error || !result.data) redirect("/admin/banners?error=save");
+  revalidatePath("/admin/banners");
+  revalidatePath("/store");
+  redirect(action === "delete" ? "/admin/banners?deleted=1" : "/admin/banners?saved=1");
+}
 
 export async function saveCategory(form: FormData): Promise<boolean> { const { db }=await requireAdminPermission("catalog.manage", "/admin");const name=String(form.get("name")||"").trim().slice(0,100);const description=String(form.get("description")||"").trim().slice(0,1000);const image=String(form.get("image_url")||"").trim();const sort=Math.trunc(Number(form.get("sort_order")||0));const inventoryMode=String(form.get("default_inventory_mode")||"");if(!name|| !Number.isInteger(sort) || (image&&!isProjectStorageUrl(image)) || (inventoryMode&&!isInventoryMode(inventoryMode)))return false;const slug=name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,"-").replace(/^-|-$/g,"").slice(0,80);const{error}=await db.from("categories").insert({name:{ar:name,en:name},description:{ar:description,en:description},slug,image_url:image||null,sort_order:sort,is_active:true,default_inventory_mode:inventoryMode||null});if(error)return false;updateTag("storefront-categories");revalidatePath("/admin/categories");revalidatePath("/categories");return true; }
 
@@ -631,8 +771,9 @@ export async function adminSupportReply(form: FormData) {
 export async function createMerchantSettlement(form: FormData) {
   const { db }=await requireAdminPermission("settlements.manage","/admin/settlements");
   const vendor=String(form.get("vendor_id")||""); const amount=Number(form.get("amount")); const method=String(form.get("method")||""); const notes=String(form.get("notes")||"").trim().slice(0,500);
-  if(!vendor||!Number.isFinite(amount)||amount<=0) redirect("/admin/settlements?error=invalid");
-  const {error}=await db.rpc("create_merchant_settlement",{p_vendor_id:vendor,p_amount:amount,p_method:method,p_notes:notes||null});
+  const idempotencyKey=String(form.get("idempotency_key")||"");
+  if(!/^[0-9a-f-]{36}$/i.test(vendor)||!Number.isFinite(amount)||amount<=0||!/^[0-9a-f-]{36}$/i.test(idempotencyKey)) redirect("/admin/settlements?error=invalid");
+  const {error}=await db.rpc("create_merchant_settlement",{p_vendor_id:vendor,p_amount:amount,p_method:method,p_notes:notes||null,p_idempotency_key:idempotencyKey});
   if(error) redirect("/admin/settlements?error=save");
   revalidatePath("/admin/settlements"); revalidatePath("/merchant/finances"); redirect("/admin/settlements?saved=1");
 }
@@ -657,11 +798,55 @@ export async function rejectMerchantSettlement(form: FormData) {
 
 export async function postMerchantFinanceCorrection(form: FormData) {
   const {db}=await requireAdminPermission("settlements.manage","/admin/settlements");
-  const vendor=String(form.get("vendor_id")||"");const reversal=String(form.get("reversal_of")||"")||null;const amount=reversal?1:Number(form.get("amount"));const note=String(form.get("notes")||"").trim().slice(0,500);
-  if(!vendor||!note||(!reversal&&(!Number.isFinite(amount)||amount===0)))redirect("/admin/settlements?error=invalid");
-  const {error}=await db.rpc("post_merchant_finance_correction",{p_vendor_id:vendor,p_amount:amount,p_notes:note,p_reversal_of:reversal});
+  const vendor=String(form.get("vendor_id")||"");const reversal=String(form.get("reversal_of")||"")||null;const amount=reversal?1:Number(form.get("amount"));const note=String(form.get("notes")||"").trim().slice(0,500);const idempotencyKey=String(form.get("idempotency_key")||"");
+  if(!/^[0-9a-f-]{36}$/i.test(vendor)||!note||(!reversal&&(!Number.isFinite(amount)||amount===0))||!/^[0-9a-f-]{36}$/i.test(idempotencyKey))redirect("/admin/settlements?error=invalid");
+  const {error}=await db.rpc("post_merchant_finance_correction",{p_vendor_id:vendor,p_amount:amount,p_notes:note,p_reversal_of:reversal,p_idempotency_key:idempotencyKey});
   if(error)redirect("/admin/settlements?error=adjustment");
   revalidatePath("/admin/settlements");revalidatePath("/merchant/finances");revalidatePath("/merchant/transactions");redirect("/admin/settlements?saved=1");
+}
+
+export async function setVendorFinanceComponents(form: FormData) {
+  const { db } = await requireAdminPermission("settlements.manage", "/admin/finances");
+  const vendorId = String(form.get("vendor_id") || "");
+  if (!/^[0-9a-f-]{36}$/i.test(vendorId)) redirect("/admin/finances?error=invalid");
+  const { error } = await db.rpc("set_vendor_finance_components", {
+    p_vendor_id: vendorId,
+    p_include_tax: form.get("include_tax") === "on",
+    p_include_delivery: form.get("include_delivery") === "on",
+    p_include_service_fee: form.get("include_service_fee") === "on",
+  });
+  if (error) redirect(`/admin/finances/${vendorId}?error=components`);
+  revalidatePath("/admin/finances");
+  revalidatePath(`/admin/finances/${vendorId}`);
+  redirect(`/admin/finances/${vendorId}?saved=components`);
+}
+
+export async function recordAdminCodReceipt(form: FormData) {
+  const { db } = await requireAdminPermission("settlements.manage", "/admin/finances");
+  const vendorId = String(form.get("vendor_id") || "");
+  const amount = Number(form.get("amount"));
+  const reference = String(form.get("reference") || "").trim().slice(0, 160);
+  const notes = String(form.get("notes") || "").trim().slice(0, 500);
+  const idempotencyKey = String(form.get("idempotency_key") || "");
+  const redirectPath = /^[0-9a-f-]{36}$/i.test(vendorId) ? `/admin/finances/${vendorId}` : "/admin/finances";
+  if (!/^[0-9a-f-]{36}$/i.test(vendorId) || !Number.isFinite(amount) || amount <= 0 ||
+      reference.length < 3 || !/^[0-9a-f-]{36}$/i.test(idempotencyKey)) {
+    redirect(`${redirectPath}?error=receipt`);
+  }
+  const { error } = await db.rpc("record_admin_cod_receipt", {
+    p_vendor_id: vendorId,
+    p_amount_base: amount,
+    p_reference: reference,
+    p_notes: notes || null,
+    p_idempotency_key: idempotencyKey,
+  });
+  if (error) redirect(`/admin/finances/${vendorId}?error=receipt`);
+  revalidatePath("/admin/finances");
+  revalidatePath(`/admin/finances/${vendorId}`);
+  revalidatePath("/admin/settlements");
+  revalidatePath("/merchant/finances");
+  revalidatePath("/merchant/transactions");
+  redirect(`/admin/finances/${vendorId}?saved=receipt`);
 }
 
 export async function previewMerchantLedgerBackfill(form: FormData) {
@@ -1142,7 +1327,7 @@ export async function setAdminOrderStatus(form: FormData) {
   const { db } = await requireAdminPermission("orders.manage", "/admin");
   const id = String(form.get("order_id") || "");
   const status = String(form.get("status") || "");
-  if (!/^[0-9a-f-]{36}$/i.test(id) || !["accepted", "preparing", "ready", "out_for_delivery", "delivered", "cancelled"].includes(status)) {
+  if (!/^[0-9a-f-]{36}$/i.test(id) || !EDITABLE_ORDER_STATUSES.some((value) => value === status)) {
     redirect(orderStatusRedirect(form, "admin", id, "error"));
   }
   const { error } = await db.rpc("transition_order_status", { p_order_id: id, p_status: status });
@@ -1159,9 +1344,19 @@ export async function reviewPayment(form: FormData) {
   const id = String(form.get("payment_id") || "").trim();
   const status = String(form.get("payment_status") || "");
   const reason = String(form.get("reason") || "").trim().slice(0, 500);
-  if (!id || !["paid", "failed"].includes(status) || (status === "failed" && !reason)) return;
-  const { error } = await db.rpc("review_payment", { p_payment_id: id, p_status: status, p_reason: reason || null });
-  if (!error) { revalidatePath("/admin/payments"); revalidatePath("/admin"); revalidatePath("/account/orders"); }
+  const collectionParty = String(form.get("collection_party") || "");
+  const collectionReference = String(form.get("collection_reference") || "").trim().slice(0, 160);
+  if (!/^[0-9a-f-]{36}$/i.test(id) || !["paid", "failed"].includes(status) || (status === "failed" && !reason)) {
+    redirect("/admin/payments?error=review");
+  }
+  const { error } = await db.rpc("review_payment", {
+    p_payment_id: id,
+    p_status: status,
+    p_reason: reason || null,
+    p_collection_party: collectionParty || null,
+    p_collection_reference: collectionReference || null,
+  });
+  if (!error) { revalidatePath("/admin/payments"); revalidatePath("/admin/finances"); revalidatePath("/admin/settlements"); revalidatePath("/admin"); revalidatePath("/account/orders"); }
   else redirect("/admin/payments?error=review");
 }
 
@@ -1170,8 +1365,11 @@ export async function reviewPaymentRefund(form: FormData) {
   const paymentId = String(form.get("payment_id") || "").trim();
   const reason = String(form.get("reason") || "").trim().slice(0, 500);
   const reference = String(form.get("refund_reference") || "").trim().slice(0, 160);
-  if (!paymentId || !reason || !reference) redirect("/admin/payments?error=refund");
-  const { error } = await db.rpc("review_payment_refund", { p_payment_id: paymentId, p_reason: reason, p_refund_reference: reference });
+  const refundParty = String(form.get("refund_party") || "");
+  if (!paymentId || !reason || !reference || !["merchant", "admin"].includes(refundParty)) redirect("/admin/payments?error=refund");
+  const { error } = await db.rpc("review_payment_refund", {
+    p_payment_id: paymentId, p_reason: reason, p_refund_reference: reference, p_refund_party: refundParty,
+  });
   if (error) redirect("/admin/payments?error=refund");
   revalidatePath("/admin/payments");
   revalidatePath("/admin/orders");

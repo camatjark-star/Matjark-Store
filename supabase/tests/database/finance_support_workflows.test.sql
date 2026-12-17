@@ -1,5 +1,5 @@
 begin;
-select plan(20);
+select plan(21);
 
 insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,raw_user_meta_data,created_at,updated_at) values
  ('10000000-0000-0000-0000-000000000001','authenticated','authenticated','finance-customer@example.test','test',now(),'{"full_name":"Test Customer"}',now(),now()),
@@ -10,17 +10,21 @@ update public.profiles set role='vendor' where id='10000000-0000-0000-0000-00000
 update public.profiles set role='admin' where id='10000000-0000-0000-0000-000000000003';
 insert into public.vendors(id,owner_id,business_name,owner_name,phone,email,commercial_register,tax_number,store_address,national_id_front_url,national_id_back_url,status,is_open)
 values('10000000-0000-0000-0000-000000000011','10000000-0000-0000-0000-000000000002','Workflow Store','Test Merchant','01000000000','finance-merchant@example.test','test-cr','test-tax','Test address','front','back','approved',true);
-insert into public.orders(id,order_number,customer_id,vendor_id,status,subtotal,discount_amount,total_amount)
-values('10000000-0000-0000-0000-000000000021','MJ-WORKFLOW-01','10000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000011','pending',1000,100,900);
+insert into public.orders(id,order_number,customer_id,vendor_id,status,payment_method,subtotal,discount_amount,total_amount)
+values('10000000-0000-0000-0000-000000000021','MJ-WORKFLOW-01','10000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000011','pending','instapay',1000,100,900);
+insert into public.payments(id,order_id,method,status,amount,currency,receipt_path)
+values('10000000-0000-0000-0000-000000000031','10000000-0000-0000-0000-000000000021','instapay','pending',900,'EGP','finance-test.receipt');
 update public.profiles set staff_permissions_enforced=true where id='10000000-0000-0000-0000-000000000003';
 insert into public.staff_permission_grants(profile_id,permission_key) values
  ('10000000-0000-0000-0000-000000000003','support.manage'),
  ('10000000-0000-0000-0000-000000000003','commissions.manage'),
- ('10000000-0000-0000-0000-000000000003','settlements.manage');
+ ('10000000-0000-0000-0000-000000000003','settlements.manage'),
+ ('10000000-0000-0000-0000-000000000003','payments.manage');
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000003',true);
 select lives_ok($$insert into public.commission_rules(vendor_id,rate_percent,starts_at,created_by) values('10000000-0000-0000-0000-000000000011',10,now()-interval '1 day','10000000-0000-0000-0000-000000000003')$$,'commission manager can create a scoped commission rule');
+select lives_ok($$select public.review_payment('10000000-0000-0000-0000-000000000031','paid',null)$$,'payment staff can confirm an electronic payment before order delivery');
 
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',true);
 select lives_ok($$do $do$ begin
@@ -30,11 +34,11 @@ select lives_ok($$do $do$ begin
   perform public.transition_order_status('10000000-0000-0000-0000-000000000021','out_for_delivery');
   perform public.transition_order_status('10000000-0000-0000-0000-000000000021','delivered');
 end $do$ $$,'merchant can complete the normal order status workflow');
-select is((select count(*)::int from public.merchant_ledger_entries where order_id='10000000-0000-0000-0000-000000000021'),1,'delivery creates exactly one merchant ledger accrual');
-select is((select commission_amount from public.merchant_ledger_entries where order_id='10000000-0000-0000-0000-000000000021'),90::numeric,'commission applies to the discounted product subtotal');
-select is((select net_amount from public.merchant_ledger_entries where order_id='10000000-0000-0000-0000-000000000021'),810::numeric,'merchant balance accrues net sales after commission');
+select is((select count(*)::int from public.merchant_ledger_entries where order_id='10000000-0000-0000-0000-000000000021'),2,'delivery and confirmed payment each create one idempotent ledger event');
+select is((select commission_amount from public.merchant_ledger_entries where order_id='10000000-0000-0000-0000-000000000021' and entry_type='order_accrual'),90::numeric,'commission applies once to the discounted product subtotal');
+select is((select net_amount from public.merchant_ledger_entries where order_id='10000000-0000-0000-0000-000000000021' and entry_type='order_accrual'),810::numeric,'merchant balance accrues net sales after commission');
 select lives_ok($$select public.create_support_ticket('vendor','10000000-0000-0000-0000-000000000011',null,'Merchant account help','account','Please help with my store')$$,'merchant can create a merchant-scoped support ticket');
-select is((select count(*)::int from public.merchant_ledger_entries where vendor_id='10000000-0000-0000-0000-000000000011'),1,'merchant can read its own financial ledger');
+select is((select count(*)::int from public.merchant_ledger_entries where vendor_id='10000000-0000-0000-0000-000000000011'),2,'merchant can read its own financial ledger');
 select throws_ok($$insert into public.merchant_ledger_entries(vendor_id,entry_type,net_amount) values('10000000-0000-0000-0000-000000000011','adjustment',1)$$,'42501',null,'merchant cannot insert or alter ledger entries directly');
 
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',true);

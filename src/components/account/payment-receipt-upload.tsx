@@ -8,6 +8,24 @@ import { createClient } from "@/lib/supabase/browser";
 const ACCEPTED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_BYTES = 5 * 1024 * 1024;
 
+export async function uploadPaymentReceiptFile(file: File, orderId: string, paymentId: string): Promise<{ ok: true } | { ok: false; message: string }> {
+  if (!ACCEPTED_TYPES.has(file.type)) return { ok: false, message: "ارفع صورة بصيغة JPG أو PNG أو WebP." };
+  if (file.size < 1 || file.size > MAX_BYTES) return { ok: false, message: "يجب ألا يتجاوز حجم الصورة 5 ميجابايت." };
+
+  const db = createClient();
+  const path = `${orderId}/${paymentId}.receipt`;
+  const { error: uploadError } = await db.storage.from("payment-receipts").upload(path, file, {
+    cacheControl: "300",
+    contentType: file.type,
+    upsert: true,
+  });
+  if (uploadError) return { ok: false, message: "تعذر رفع الإيصال. تحقق من اتصالك ثم أعد المحاولة." };
+
+  const { error } = await db.rpc("submit_payment_receipt", { p_order_id: orderId, p_storage_path: path });
+  if (error) return { ok: false, message: "تم رفع الصورة لكن تعذر تسجيلها للطلب. أعد المحاولة أو تواصل مع الدعم." };
+  return { ok: true };
+}
+
 export function PaymentReceiptUpload({
   orderId,
   paymentId,
@@ -34,22 +52,11 @@ export function PaymentReceiptUpload({
     const input = form.elements.namedItem("receipt") as HTMLInputElement | null;
     const file = input?.files?.[0];
     if (!file) { setMessage("اختر صورة الإيصال أولاً."); return; }
-    if (!ACCEPTED_TYPES.has(file.type)) { setMessage("ارفع صورة بصيغة JPG أو PNG أو WebP."); return; }
-    if (file.size < 1 || file.size > MAX_BYTES) { setMessage("يجب ألا يتجاوز حجم الصورة 5 ميجابايت."); return; }
 
     setBusy(true);
     try {
-      const db = createClient();
-      const path = `${orderId}/${paymentId}.receipt`;
-      const { error: uploadError } = await db.storage.from("payment-receipts").upload(path, file, {
-        cacheControl: "300",
-        contentType: file.type,
-        upsert: true,
-      });
-      if (uploadError) { setMessage("تعذر رفع الإيصال. تحقق من اتصالك ثم أعد المحاولة."); return; }
-
-      const { error } = await db.rpc("submit_payment_receipt", { p_order_id: orderId, p_storage_path: path });
-      if (error) { setMessage("تم رفع الصورة لكن تعذر تسجيلها للطلب. أعد المحاولة أو تواصل مع الدعم."); return; }
+      const result = await uploadPaymentReceiptFile(file, orderId, paymentId);
+      if (!result.ok) { setMessage(result.message); return; }
       setMessage("تم إرسال الإيصال للمراجعة بنجاح.");
       form.reset();
       router.refresh();
