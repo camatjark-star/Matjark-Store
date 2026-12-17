@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Building2, CheckCircle2, Clock3, Grid2X2, List, PauseCircle, Search, Store } from "lucide-react";
 import { safeRemoteImage } from "@/lib/marketplace";
+import { DeleteAdminStoreButton } from "@/components/admin/delete-admin-store-button";
 
 export type StoreRow = {
   id: string;
@@ -41,7 +42,7 @@ export function statusText(status: string) {
   return ({ approved: "نشط", pending: "قيد المراجعة", rejected: "مرفوض", suspended: "موقوف", archived: "مؤرشف" } as Record<string, string>)[status] ?? status;
 }
 
-export function StoresManagement({ stores, stats, page, totalPages }: { stores: StoreRow[]; stats: StoreStats; page: number; pageSize: number; totalPages: number }) {
+export function StoresManagement({ stores, stats, page, totalPages, canDelete, notice }: { stores: StoreRow[]; stats: StoreStats; page: number; pageSize: number; totalPages: number; canDelete: boolean; notice?: "deleted" | "linked" | "missing" | "failed" }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [view, setView] = useState<"table" | "cards">("table");
@@ -83,6 +84,8 @@ export function StoresManagement({ stores, stats, page, totalPages }: { stores: 
           <h1 className="mt-1 text-3xl font-black">مركز إدارة المتاجر</h1>
           <p className="mt-2 text-sm text-[var(--muted)]">مراقبة المتاجر والملكية والحالات والأداء من مكان واحد.</p>
         </div>
+        {notice === "deleted" ? <p role="status" className="rounded-xl bg-[#eef5df] p-3 text-sm">حُذف المتجر وبياناته التابعة التي لا ترتبط بسجلات تاريخية.</p> : null}
+        {notice && notice !== "deleted" ? <p role="alert" className="rounded-xl bg-orange-50 p-3 text-sm">{notice === "linked" ? "لم يُحذف المتجر: توجد طلبات أو قيود أو ارتباطات تاريخية. لم تتغير البيانات." : notice === "missing" ? "المتجر غير موجود أو حُذف بالفعل." : "تعذر حذف المتجر. لم يؤكد النظام اكتمال الحذف."}</p> : null}
         <Link href="/admin/stores/new" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[var(--brand-orange)] px-4 text-sm font-bold text-white shadow-sm">
           <Building2 size={17} />إضافة متجر
         </Link>
@@ -153,7 +156,7 @@ export function StoresManagement({ stores, stats, page, totalPages }: { stores: 
                 <input type="checkbox" checked={selected.has(store.id)} onChange={() => toggleSelected(store.id)} aria-label={`تحديد ${store.business_name}`} />
               </div>
               <div className="mt-4 grid grid-cols-3 gap-2 text-center"><div className="rounded-xl bg-[var(--surface)] p-2"><b>{store.product_count}</b><p className="text-[10px] text-[var(--muted)]">منتج</p></div><div className="rounded-xl bg-[var(--surface)] p-2"><b>{store.order_count}</b><p className="text-[10px] text-[var(--muted)]">طلب</p></div><div className="rounded-xl bg-[var(--surface)] p-2"><b>{store.is_open ? "مفتوح" : "مغلق"}</b><p className="text-[10px] text-[var(--muted)]">الحالة</p></div></div>
-              <div className="mt-3 flex items-center justify-between gap-2 text-xs"><span className="rounded-full bg-[var(--surface)] px-2 py-1">{statusText(store.status)}</span><Link href={`/admin/stores/${store.id}`} className="font-bold text-[var(--brand-orange)]">فتح الملف ←</Link></div>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs"><span className="rounded-full bg-[var(--surface)] px-2 py-1">{statusText(store.status)}</span><Link href={`/admin/stores/${store.id}`} className="font-bold text-[var(--brand-orange)]">فتح الملف ←</Link>{canDelete ? <DeleteAdminStoreButton storeId={store.id} storeName={store.business_name} /> : null}</div>
             </article>;
           })}
         </div>
@@ -163,7 +166,7 @@ export function StoresManagement({ stores, stats, page, totalPages }: { stores: 
             <thead className="bg-[var(--surface)] text-xs text-[var(--muted)]"><tr><th className="p-3"><input type="checkbox" aria-label="تحديد الكل" checked={visible.length > 0 && visible.every((store) => selected.has(store.id))} onChange={(event) => setSelected(event.target.checked ? new Set(visible.map((store) => store.id)) : new Set())} /></th><th className="p-3">المتجر</th><th className="p-3">المالك</th><th className="p-3">التصنيفات</th><th className="p-3">الحالة</th><th className="p-3">المنتجات</th><th className="p-3">الطلبات</th><th className="p-3">تاريخ الإنشاء</th><th className="p-3"></th></tr></thead>
             <tbody>{visible.map((store) => {
               const logo = safeRemoteImage(store.logo_url);
-              return <tr key={store.id} className="border-t border-[var(--line)]"><td className="p-3"><input type="checkbox" checked={selected.has(store.id)} onChange={() => toggleSelected(store.id)} /></td><td className="p-3"><div className="flex items-center gap-2">{logo ? <Image src={logo} alt="" width={38} height={38} className="h-[38px] w-[38px] rounded-lg object-cover" /> : <span className="grid h-[38px] w-[38px] place-items-center rounded-lg bg-[var(--surface)]"><Store size={15} /></span>}<div><Link href={`/admin/stores/${store.id}`} className="font-bold hover:text-[var(--brand-orange)]">{store.business_name}</Link><p className="mt-1 text-[10px] text-[var(--muted)]">{store.slug}</p></div></div></td><td className="p-3"><p className="font-bold">{store.owner_name || "غير مسجل"}</p><p className="mt-1 text-xs text-[var(--muted)]">{store.owner_email}</p></td><td className="p-3 text-xs">{store.category_names.join("، ") || "غير مصنف"}</td><td className="p-3"><span className="rounded-full bg-[var(--surface)] px-2 py-1 text-xs">{statusText(store.status)}</span></td><td className="p-3">{store.product_count}</td><td className="p-3">{store.order_count}</td><td className="p-3 text-xs text-[var(--muted)]">{new Date(store.created_at).toLocaleDateString("ar-EG")}</td><td className="p-3"><Link href={`/admin/stores/${store.id}`} className="text-xs font-bold text-[var(--brand-orange)]">فتح</Link></td></tr>;
+              return <tr key={store.id} className="border-t border-[var(--line)]"><td className="p-3"><input type="checkbox" checked={selected.has(store.id)} onChange={() => toggleSelected(store.id)} /></td><td className="p-3"><div className="flex items-center gap-2">{logo ? <Image src={logo} alt="" width={38} height={38} className="h-[38px] w-[38px] rounded-lg object-cover" /> : <span className="grid h-[38px] w-[38px] place-items-center rounded-lg bg-[var(--surface)]"><Store size={15} /></span>}<div><Link href={`/admin/stores/${store.id}`} className="font-bold hover:text-[var(--brand-orange)]">{store.business_name}</Link><p className="mt-1 text-[10px] text-[var(--muted)]">{store.slug}</p></div></div></td><td className="p-3"><p className="font-bold">{store.owner_name || "غير مسجل"}</p><p className="mt-1 text-xs text-[var(--muted)]">{store.owner_email}</p></td><td className="p-3 text-xs">{store.category_names.join("، ") || "غير مصنف"}</td><td className="p-3"><span className="rounded-full bg-[var(--surface)] px-2 py-1 text-xs">{statusText(store.status)}</span></td><td className="p-3">{store.product_count}</td><td className="p-3">{store.order_count}</td><td className="p-3 text-xs text-[var(--muted)]">{new Date(store.created_at).toLocaleDateString("ar-EG")}</td><td className="p-3"><div className="flex flex-wrap items-center gap-2"><Link href={`/admin/stores/${store.id}`} className="text-xs font-bold text-[var(--brand-orange)]">فتح</Link>{canDelete ? <DeleteAdminStoreButton storeId={store.id} storeName={store.business_name} /> : null}</div></td></tr>;
             })}</tbody>
           </table>
         </div>

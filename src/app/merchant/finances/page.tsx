@@ -96,8 +96,8 @@ export default async function MerchantFinancesPage({
     <>
       <h1 className="text-2xl font-black">الحسابات المالية</h1>
       <p className="mt-2 text-sm text-[var(--muted)]">
-        تعرض هذه الصفحة دفتر متجر {vendor.business_name} فقط. المبيعات بحسب تاريخ التسليم،
-        والتحصيل بحسب تأكيد الدفع، والتسويات بحسب تاريخ قيد الصرف.
+        تعرض هذه الصفحة دفتر متجر {vendor.business_name} فقط وبالجنيه المصري وفق سعر الصرف المحفوظ لكل حركة.
+        البيع بحسب تاريخ التسليم، والتحصيل بحسب تأكيد الدفع، والتسويات بحسب تاريخ قيد الصرف.
       </p>
       {summaryResult.error || periodResult.error || statementResult.error ? (
         <p role="alert" className="mt-4 rounded-xl bg-orange-50 p-4 text-sm">تعذر تحميل بيانات الحساب. تحقق من ترحيل قاعدة البيانات 0083.</p>
@@ -128,7 +128,7 @@ export default async function MerchantFinancesPage({
             <Metric label="تحصيلات العملاء المؤكدة" value={periodSummary?.period_collected_order_value} />
             <Metric label="مستحقات المتجر" value={periodSummary?.period_sales} />
             <Metric label="عمولة المنصة" value={periodSummary?.period_commission} />
-            <Metric label="COD مطلوب تحصيله" value={periodSummary?.cash_due} />
+            <Metric label="COD غير المحصل حالياً لطلبات الفترة" value={periodSummary?.cash_due} />
             <Metric label="COD حصّله التاجر" value={periodSummary?.merchant_cash_collected} />
             <Metric label="InstaPay استلمته الإدارة" value={periodSummary?.admin_instapay} />
             <Metric label="Vodafone Cash استلمته الإدارة" value={periodSummary?.admin_vodafone_cash} />
@@ -137,6 +137,7 @@ export default async function MerchantFinancesPage({
             <Metric label="رصيد بداية الفترة" value={statement.opening_balance} />
             <Metric label="تغير الرصيد" value={statement.period_change} />
             <Metric label="الرصيد النهائي" value={statement.closing_balance} />
+            <Metric label="رصيد الدفتر الحالي (كامل التاريخ)" value={summary?.balance} />
             <Metric label="مستحق متاح بعد الحجوزات" value={summary?.available} />
           </div>
 
@@ -144,8 +145,8 @@ export default async function MerchantFinancesPage({
           <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <Metric label="إجمالي المبيعات بالدفتر" value={summary?.gross_sales} />
             <Metric label="إجمالي عمولات الدفتر" value={summary?.commission_total} />
-            <Metric label="تسويات مصروفة" value={summary?.paid_out} />
-            <Metric label="مبالغ محجوزة" value={summary?.reserved} />
+            <Metric label="تسويات صُرفت" value={summary?.paid_out} />
+            <Metric label="مبالغ محجوزة حالياً" value={summary?.reserved} />
           </div>
 
           <div className="mt-8 flex flex-wrap items-center justify-between gap-3">

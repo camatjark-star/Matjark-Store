@@ -7,6 +7,7 @@ import { StoreEditor } from "@/components/admin/store-editor";
 import { StoreApprovalForm } from "@/components/admin/store-approval-form";
 import { StoreOwnerLoginEmail } from "@/components/admin/store-owner-login-email";
 import { ArchiveStoreButton } from "@/components/admin/archive-store-button";
+import { DeleteAdminStoreButton } from "@/components/admin/delete-admin-store-button";
 import type { StoreOwner } from "@/components/admin/store-owner-picker";
 import { displayText, statusLabel, paymentMethodLabel } from "@/lib/localization";
 import { StoreDetailTabs } from "@/components/admin/store-detail-tabs";
@@ -32,7 +33,7 @@ type AdminStore = {
 export default async function AdminStoreDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ archived?: string; error?: string; media?: string; status?: string; inventory?: string; email_change?: string }> }) {
   const [{ id }, query] = await Promise.all([params, searchParams]);
   const { db, profile } = await requireAdminPermission("stores.manage");
-  const [{ data: storeData }, { data: inventorySettings, error: inventorySettingsError }, { data: links }, { data: categories }, { data: productRows }, { data: orders }, { data: summaries }, { data: activity }] = await Promise.all([
+  const [{ data: storeData }, { data: inventorySettings, error: inventorySettingsError }, { data: links }, { data: categories }, { data: productRows }, { data: orders }, { data: summaries, error: summaryError }, { data: activity }] = await Promise.all([
     db.rpc("get_admin_store_details", { p_vendor_id: id }),
     db.from("vendors").select("inventory_mode").eq("id", id).maybeSingle(),
     db.from("vendor_categories").select("category_id").eq("vendor_id", id),
@@ -44,6 +45,7 @@ export default async function AdminStoreDetailPage({ params, searchParams }: { p
   ]);
   const store = storeData as AdminStore | null;
   if (!store) notFound();
+  if (summaryError) throw summaryError;
   if (inventorySettingsError && !isMissingInventoryModeColumn(inventorySettingsError)) throw inventorySettingsError;
   const inventoryModeAvailable = !inventorySettingsError && Boolean(inventorySettings);
   const inventoryMode = inventorySettings?.inventory_mode ?? "tracked";
@@ -59,14 +61,14 @@ export default async function AdminStoreDetailPage({ params, searchParams }: { p
   const products = (productRows ?? []).map((product) => ({ ...product, stock_quantity: inventoryDataAvailable ? inventoryById.get(product.id) ?? 0 : null }));
   const owner = store.owner_account;
   const selected = (links ?? []).map((link) => link.category_id);
-  const summary = (summaries ?? []).find((item: { vendor_id: string }) => item.vendor_id === id) as { product_count: number; order_count: number; delivered_sales: number } | undefined;
-  const deliveredCount = (orders ?? []).filter((order) => order.status === "delivered").length;
+  const summary = (summaries ?? []).find((item: { vendor_id: string }) => item.vendor_id === id) as { product_count: number; order_count: number; delivered_order_count: number; delivered_sales: number } | undefined;
+  const deliveredCount = Number(summary?.delivered_order_count ?? 0);
   const inventoryUnits = inventoryDataAvailable ? products.reduce((sum, product) => sum + Number(product.stock_quantity), 0) : "غير متاح";
   const orderIds = (orders ?? []).map((order) => order.id);
   const { data: payments } = orderIds.length ? await db.from("payments").select("order_id,status,amount,method").in("order_id", orderIds) : { data: [] };
   const paymentByOrder = new Map((payments ?? []).map((payment) => [payment.order_id, payment]));
   const logo = safeRemoteImage(store.logo_url);
-  const metrics = [["المنتجات", summary?.product_count ?? products?.length ?? 0], ["الطلبات", summary?.order_count ?? orders?.length ?? 0], ["الطلبات المسلّمة", deliveredCount], ["المبيعات المسلّمة", formatPrice(Number(summary?.delivered_sales ?? 0))], ["الكميات الداخلية", inventoryUnits]];
+  const metrics = [["المنتجات", Number(summary?.product_count ?? 0)], ["الطلبات", Number(summary?.order_count ?? 0)], ["الطلبات المسلّمة", deliveredCount], ["قيمة الطلبات المسلّمة", formatPrice(Number(summary?.delivered_sales ?? 0))], ["الكميات الداخلية", inventoryUnits]];
   return <>
     <div className="overflow-hidden rounded-3xl border border-[var(--line)] bg-gradient-to-l from-[#fff3e4] via-white to-[#eef5df] p-5">
       <div className="flex flex-wrap items-center gap-3">
@@ -89,7 +91,7 @@ export default async function AdminStoreDetailPage({ params, searchParams }: { p
     <p className="mt-2 text-xs text-[var(--muted)]">أُنشئ: {new Date(store.created_at).toLocaleString("ar-EG")} · آخر تعديل: {new Date(store.updated_at).toLocaleString("ar-EG")}</p>
     <p className="mt-3 text-xs text-[var(--muted)]">التقييم: {Number(store.rating).toFixed(2)} · تاريخ الاعتماد: {store.approved_at ? new Date(store.approved_at).toLocaleString("ar-EG") : "غير معتمد"}{store.approved_by ? ` · حساب الاعتماد: ${store.approved_by}` : ""}</p>
     <StoreDetailTabs
-      overview={<div className="grid gap-3"><div className="rounded-2xl border border-[var(--line)] bg-white p-5"><h2 className="text-lg font-black">ملخص التشغيل</h2><div className="mt-4 grid gap-2 sm:grid-cols-2">{metrics.map(([title,value])=><div key={String(title)} className="rounded-xl bg-[var(--surface)] p-4"><p className="text-xs text-[var(--muted)]">{title}</p><b className="mt-1 block text-xl">{value}</b></div>)}</div></div>{profile.role==="super_admin"&&store.status!=="archived"?<div className="grid gap-3 md:grid-cols-2"><StoreApprovalForm storeId={store.id} status={store.status} rejectionReason={store.rejection_reason}/><ArchiveStoreButton storeId={store.id}/></div>:null}</div>}
+      overview={<div className="grid gap-3"><div className="rounded-2xl border border-[var(--line)] bg-white p-5"><h2 className="text-lg font-black">ملخص التشغيل</h2><div className="mt-4 grid gap-2 sm:grid-cols-2">{metrics.map(([title,value])=><div key={String(title)} className="rounded-xl bg-[var(--surface)] p-4"><p className="text-xs text-[var(--muted)]">{title}</p><b className="mt-1 block text-xl">{value}</b></div>)}</div></div>{profile.role==="super_admin"?<div className="flex flex-wrap gap-3">{store.status!=="archived"?<><StoreApprovalForm storeId={store.id} status={store.status} rejectionReason={store.rejection_reason}/><ArchiveStoreButton storeId={store.id}/></>:null}<DeleteAdminStoreButton storeId={store.id} storeName={displayText(store.business_name)}/></div>:null}</div>}
       data={<StoreEditor store={store} categories={categories ?? []} selected={selected} owner={owner} canTransfer={profile.role==="super_admin"} canViewPrivateFields={profile.role==="super_admin"||!profile.staff_permissions_enforced}/>}
       owner={<div className="grid gap-3">{owner?<div className="rounded-2xl border border-[var(--line)] bg-white p-5"><h2 className="text-lg font-black">المالك الحالي</h2><p className="mt-3 text-sm font-bold">{owner.full_name||owner.email}</p><p className="mt-1 text-xs text-[var(--muted)]">{owner.email} · {owner.phone||"لا يوجد هاتف"}</p></div>:null}{profile.role==="super_admin"&&owner?<StoreOwnerLoginEmail storeId={store.id} currentEmail={owner.email}/>:null}</div>}
       products={<section className="rounded-2xl border border-[var(--line)] bg-white p-5"><div className="flex items-center justify-between gap-3"><h2 className="text-lg font-black">منتجات المتجر</h2><Link href="/admin/products" className="text-xs font-bold text-[var(--brand-orange)]">إدارة المنتجات</Link></div>{products.length?<div className="mt-3 grid gap-2">{products.map((product)=><Link key={product.id} href={`/admin/products/${product.id}`} className="flex items-center justify-between gap-3 rounded-xl border border-[var(--line)] p-3"><span className="truncate text-sm font-bold">{localized(product.name)}</span><span className="shrink-0 text-xs text-[var(--muted)]">{formatPrice(Number(product.price))}{inventoryDataAvailable ? ` · كمية داخلية ${product.stock_quantity}` : ""} · {product.is_available?"منشور":"مخفي"}</span></Link>)}</div>:<p className="mt-3 text-sm text-[var(--muted)]">لا توجد منتجات مرتبطة بهذا المتجر.</p>}</section>}

@@ -4,8 +4,8 @@ import { StoresManagement, type StoreRow, type StoreStats } from "@/components/a
 
 export const dynamic = "force-dynamic";
 
-export default async function AdminStoresPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; sort?: string; page?: string; size?: string }> }) {
-  const { db } = await requireAdminPermission("stores.manage");
+export default async function AdminStoresPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; sort?: string; page?: string; size?: string; deleted?: string; error?: string }> }) {
+  const { db, profile } = await requireAdminPermission("stores.manage");
   const params = await searchParams;
   const q = (params.q ?? "").trim().toLocaleLowerCase();
   const status = (params.status ?? "").trim();
@@ -81,7 +81,17 @@ export default async function AdminStoresPage({ searchParams }: { searchParams: 
     orders: summaryRows.reduce((sum: number, item) => sum + Number(item.order_count ?? 0), 0),
   };
 
+  const notice = params.deleted
+    ? "deleted"
+    : params.error === "delete_linked"
+      ? "linked"
+      : params.error === "delete_missing"
+        ? "missing"
+        : params.error === "delete_failed"
+          ? "failed"
+          : undefined;
+
   return error ? (
     <p role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">تعذر تحميل المتاجر. راجع الصلاحيات وترحيلات قاعدة البيانات.</p>
-  ) : <StoresManagement stores={rows} stats={stats} page={safePage} pageSize={pageSize} totalPages={totalPages} />;
+  ) : <StoresManagement stores={rows} stats={stats} page={safePage} pageSize={pageSize} totalPages={totalPages} canDelete={profile.role === "super_admin"} notice={notice} />;
 }

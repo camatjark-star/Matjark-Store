@@ -137,7 +137,7 @@ export default async function AdminMerchantFinanceStatementPage({
       {query.saved ? <p role="status" className="mt-3 rounded-xl bg-[#eef5df] p-3 text-sm">{query.saved === "receipt" ? "تم تسجيل دفعة COD وتوزيعها محاسبياً على الطلبات المستحقة." : "تم حفظ الإعداد المالي للطلبات الجديدة."}</p> : null}
       {query.error ? <p role="alert" className="mt-3 rounded-xl bg-orange-50 p-3 text-sm">تعذر تنفيذ التحديث. راجع صلاحياتك والبيانات المدخلة.</p> : null}
       {statementResult.error || accountsResult.error ? (
-        <p role="alert" className="mt-4 rounded-xl bg-orange-50 p-4 text-sm">تعذر تحميل كشف الحساب. تحقق من تطبيق ترحيلات المالية 0083–0085؛ وسجّل الخادم تفاصيل RPC لتحديد الخطأ.</p>
+        <p role="alert" className="mt-4 rounded-xl bg-orange-50 p-4 text-sm">تعذر تحميل كشف الحساب. تحقق من تطبيق ترحيلات المالية 0083–0086؛ رمز RPC: {statementResult.error?.code || accountsResult.error?.code || "غير متاح"}. سجّل الخادم التفاصيل الكاملة.</p>
       ) : (
         <>
           <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

@@ -1005,6 +1005,51 @@ export async function deleteAdminProduct(form: FormData): Promise<void> {
   const { error } = await db.from("products").delete().eq("id", id); if (error) redirect(`/admin/products/${id}?error=delete`);
   revalidatePath("/admin/products"); revalidatePath("/products"); redirect("/admin/products?deleted=1");
 }
+export async function deleteAdminStore(form: FormData): Promise<void> {
+  const { db } = await requireSuperAdmin("/admin/stores");
+  const id = String(form.get("vendor_id") || "").trim();
+  const returnTo = form.get("return_to") === "/admin/merchants" ? "/admin/merchants" : "/admin/stores";
+  if (!/^[0-9a-f-]{36}$/i.test(id)) redirect(`${returnTo}?error=delete_failed`);
+
+  const { data, error } = await db.rpc("admin_delete_vendor", { p_vendor_id: id });
+  if (error) {
+    console.error("[admin/delete-store] RPC failed", { code: error.code, message: error.message });
+    redirect(`${returnTo}?error=delete_failed`);
+  }
+  if (data !== "deleted") {
+    redirect(`${returnTo}?error=${data === "linked" ? "delete_linked" : "delete_missing"}`);
+  }
+
+  revalidatePath("/admin/stores");
+  revalidatePath("/admin/merchants");
+  revalidatePath("/admin/finances");
+  revalidatePath("/stores");
+  revalidatePath("/products");
+  revalidatePath("/categories");
+  revalidatePath("/search");
+  revalidatePath("/sitemap.xml");
+  redirect(`${returnTo}?deleted=1`);
+}
+
+export async function deleteMerchantAccount(form: FormData): Promise<void> {
+  const { db } = await requireSuperAdmin("/admin/employees");
+  const id = String(form.get("profile_id") || "").trim();
+  if (!/^[0-9a-f-]{36}$/i.test(id)) redirect("/admin/employees?error=delete_failed");
+
+  const { data, error } = await db.rpc("admin_delete_merchant_account", { p_profile_id: id });
+  if (error) {
+    console.error("[admin/delete-merchant] RPC failed", { code: error.code, message: error.message });
+    redirect("/admin/employees?error=delete_failed");
+  }
+  if (data !== "deleted") {
+    redirect(data === "linked" ? "/admin/employees?error=delete_linked" : "/admin/employees?error=delete_missing");
+  }
+
+  revalidatePath("/admin/employees");
+  revalidatePath("/admin/merchants");
+  revalidatePath("/admin/stores");
+  redirect("/admin/employees?deleted=1");
+}
 export async function toggleVendor(form: FormData) {
   const { db, user } = await requireAdminPermission("stores.manage", "/admin");
   const id = String(form.get("vendor_id") || "");
@@ -1337,6 +1382,32 @@ export async function setAdminOrderStatus(form: FormData) {
   revalidatePath("/account/orders");
   revalidatePath(`/orders/${id}`);
   redirect(orderStatusRedirect(form, "admin", id, "updated"));
+}
+
+export async function deleteAdminOrder(form: FormData): Promise<void> {
+  const { db } = await requireSuperAdmin("/admin/orders");
+  const id = String(form.get("order_id") || "").trim();
+  if (!/^[0-9a-f-]{36}$/i.test(id)) redirect("/admin/orders?delete_error=failed");
+
+  const { data, error } = await db.rpc("admin_delete_order", { p_order_id: id });
+  if (error) {
+    console.error("[admin/delete-order] RPC failed", { code: error.code, message: error.message });
+    redirect("/admin/orders?delete_error=failed");
+  }
+  const status = typeof data === "object" && data !== null && "status" in data
+    ? data.status
+    : null;
+  if (status !== "deleted") {
+    redirect(`/admin/orders?delete_error=${status === "financial" || status === "linked" ? "linked" : status === "missing" ? "missing" : "failed"}`);
+  }
+
+  revalidatePath("/admin/orders");
+  revalidatePath("/admin/finances");
+  revalidatePath("/admin/settlements");
+  revalidatePath("/admin");
+  revalidatePath("/merchant/orders");
+  revalidatePath("/account/orders");
+  redirect("/admin/orders?deleted=1");
 }
 
 export async function reviewPayment(form: FormData) {
