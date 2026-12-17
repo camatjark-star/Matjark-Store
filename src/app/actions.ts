@@ -390,6 +390,10 @@ export async function saveAdminInventoryMode(form: FormData) {
   revalidatePath(`/admin/stores/${vendorId}`);
   revalidatePath("/admin/inventory");
   revalidatePath("/admin/products");
+  revalidatePath("/admin/stores");
+  revalidatePath("/admin/merchants");
+  revalidatePath("/admin");
+  revalidatePath("/merchant/products");
   revalidatePath("/products");
   revalidatePath("/store");
   redirect(`/admin/stores/${vendorId}?inventory=updated#settings`);
@@ -999,11 +1003,69 @@ export async function importAdminProducts() {
   redirect("/admin/products/import-export?error=preview_required");
 }
 export async function deleteAdminProduct(form: FormData): Promise<void> {
-  const { db } = await requireAdminPermission("catalog.manage", "/admin"); const id = String(form.get("product_id") || "").trim(); if (!id) redirect("/admin/products?error=delete");
-  const { count, error: orderError } = await db.from("order_items").select("id", { count: "exact", head: true }).eq("product_id", id); if (orderError) redirect(`/admin/products/${id}?error=delete`);
-  if ((count ?? 0) > 0) { const { error } = await db.from("products").update({ is_available: false }).eq("id", id); if (error) redirect(`/admin/products/${id}?error=delete`); revalidatePath("/admin/products"); revalidatePath("/products"); redirect("/admin/products?archived=1"); }
-  const { error } = await db.from("products").delete().eq("id", id); if (error) redirect(`/admin/products/${id}?error=delete`);
-  revalidatePath("/admin/products"); revalidatePath("/products"); redirect("/admin/products?deleted=1");
+  const { db } = await requireAdminPermission("catalog.manage", "/admin");
+  const id = String(form.get("product_id") || "").trim();
+  if (!/^[0-9a-f-]{36}$/i.test(id)) redirect("/admin/products?error=delete");
+  const { data, error } = await db.rpc("admin_bulk_delete_products", {
+    p_product_ids: [id],
+    p_delete_all: false,
+  });
+  if (error) {
+    console.error("[admin/delete-product] RPC failed", { code: error.code, message: error.message });
+    redirect("/admin/products?error=delete");
+  }
+  const result = data as { deleted_count?: number; archived_count?: number; already_deleted_count?: number; missing_count?: number } | null;
+  if (!result || Number(result.missing_count || 0) > 0) redirect("/admin/products?error=delete");
+  revalidatePath("/admin/products");
+  revalidatePath("/admin/stores");
+  revalidatePath("/admin/merchants");
+  revalidatePath("/admin");
+  revalidatePath("/merchant/products");
+  revalidatePath("/products");
+  revalidatePath("/store");
+  revalidatePath("/search");
+  revalidatePath("/categories");
+  revalidatePath("/sitemap.xml");
+  if (Number(result.already_deleted_count || 0) > 0) redirect("/admin/products?already_deleted=1");
+  if (Number(result.archived_count || 0) > 0) redirect("/admin/products?archived=1");
+  redirect("/admin/products?deleted=1");
+}
+
+export async function bulkDeleteAdminProducts(form: FormData): Promise<void> {
+  const { db } = await requireAdminPermission("catalog.manage", "/admin");
+  const deleteAll = String(form.get("delete_all") || "") === "true";
+  const ids = form.getAll("product_id").map((value) => String(value).trim());
+  if ((!deleteAll && (!ids.length || ids.length > 500 || ids.some((id) => !/^[0-9a-f-]{36}$/i.test(id)))) ||
+      (deleteAll && ids.length > 0)) {
+    redirect("/admin/products?error=delete");
+  }
+
+  const { data, error } = await db.rpc("admin_bulk_delete_products", {
+    p_product_ids: deleteAll ? null : ids,
+    p_delete_all: deleteAll,
+  });
+  if (error) {
+    console.error("[admin/bulk-delete-products] RPC failed", { code: error.code, message: error.message });
+    redirect("/admin/products?error=delete");
+  }
+  const result = data as { deleted_count?: number; archived_count?: number; already_deleted_count?: number; missing_count?: number } | null;
+  if (!result) redirect("/admin/products?error=delete");
+
+  revalidatePath("/admin/products");
+  revalidatePath("/admin/stores");
+  revalidatePath("/admin/merchants");
+  revalidatePath("/admin");
+  revalidatePath("/merchant/products");
+  revalidatePath("/products");
+  revalidatePath("/store");
+  revalidatePath("/search");
+  revalidatePath("/categories");
+  revalidatePath("/sitemap.xml");
+  const deleted = Math.max(0, Math.trunc(Number(result.deleted_count) || 0));
+  const archived = Math.max(0, Math.trunc(Number(result.archived_count) || 0));
+  const alreadyDeleted = Math.max(0, Math.trunc(Number(result.already_deleted_count) || 0));
+  const missing = Math.max(0, Math.trunc(Number(result.missing_count) || 0));
+  redirect(`/admin/products?bulk_deleted=${deleted}&bulk_archived=${archived}&bulk_already_deleted=${alreadyDeleted}&bulk_missing=${missing}`);
 }
 export async function deleteAdminStore(form: FormData): Promise<void> {
   const { db } = await requireSuperAdmin("/admin/stores");
@@ -1400,14 +1462,92 @@ export async function deleteAdminOrder(form: FormData): Promise<void> {
   if (status !== "deleted") {
     redirect(`/admin/orders?delete_error=${status === "financial" || status === "linked" ? "linked" : status === "missing" ? "missing" : "failed"}`);
   }
+  const changed = typeof data === "object" && data !== null && "changed" in data
+    ? data.changed === true
+    : true;
 
   revalidatePath("/admin/orders");
+  revalidatePath("/admin/payments");
   revalidatePath("/admin/finances");
+  revalidatePath("/admin/reports");
+  revalidatePath("/admin/stores");
   revalidatePath("/admin/settlements");
   revalidatePath("/admin");
   revalidatePath("/merchant/orders");
   revalidatePath("/account/orders");
-  redirect("/admin/orders?deleted=1");
+  redirect(changed ? "/admin/orders?deleted=1" : "/admin/orders?already_deleted=1");
+}
+
+export async function bulkDeleteAdminOrders(form: FormData): Promise<void> {
+  const { db } = await requireSuperAdmin("/admin/orders");
+  const deleteAll = String(form.get("delete_all") || "") === "true";
+  const ids = form.getAll("order_id").map((value) => String(value).trim());
+  if ((!deleteAll && (!ids.length || ids.length > 500 || ids.some((id) => !/^[0-9a-f-]{36}$/i.test(id)))) ||
+      (deleteAll && ids.length > 0)) {
+    redirect("/admin/orders?delete_error=failed");
+  }
+
+  const { data, error } = await db.rpc("admin_bulk_delete_orders", {
+    p_order_ids: deleteAll ? null : ids,
+    p_delete_all: deleteAll,
+  });
+  if (error) {
+    console.error("[admin/bulk-delete-orders] RPC failed", { code: error.code, message: error.message });
+    redirect("/admin/orders?delete_error=failed");
+  }
+  const result = data as { deleted_count?: number; protected_count?: number; already_deleted_count?: number; missing_count?: number } | null;
+  if (!result) redirect("/admin/orders?delete_error=failed");
+
+  revalidatePath("/admin/orders");
+  revalidatePath("/admin/finances");
+  revalidatePath("/admin/payments");
+  revalidatePath("/admin/reports");
+  revalidatePath("/admin/stores");
+  revalidatePath("/admin/settlements");
+  revalidatePath("/admin");
+  revalidatePath("/merchant/orders");
+  revalidatePath("/account/orders");
+  const deleted = Math.max(0, Math.trunc(Number(result.deleted_count) || 0));
+  const protectedCount = Math.max(0, Math.trunc(Number(result.protected_count) || 0));
+  const alreadyDeleted = Math.max(0, Math.trunc(Number(result.already_deleted_count) || 0));
+  const missing = Math.max(0, Math.trunc(Number(result.missing_count) || 0));
+  redirect(`/admin/orders?bulk_deleted=${deleted}&bulk_protected=${protectedCount}&bulk_already_deleted=${alreadyDeleted}&bulk_missing=${missing}`);
+}
+
+export async function bulkDeleteAdminPayments(form: FormData): Promise<void> {
+  const { db } = await requireSuperAdmin("/admin/payments");
+  const deleteAll = String(form.get("delete_all") || "") === "true";
+  const ids = form.getAll("payment_id").map((value) => String(value).trim());
+  if ((!deleteAll && (!ids.length || ids.length > 500 || ids.some((id) => !/^[0-9a-f-]{36}$/i.test(id)))) ||
+      (deleteAll && ids.length > 0)) {
+    redirect("/admin/payments?error=delete");
+  }
+
+  const { data, error } = await db.rpc("admin_bulk_delete_payments", {
+    p_payment_ids: deleteAll ? null : ids,
+    p_delete_all: deleteAll,
+  });
+  if (error) {
+    console.error("[admin/bulk-delete-payments] RPC failed", { code: error.code, message: error.message });
+    redirect("/admin/payments?error=delete");
+  }
+  const result = data as { deleted_payment_count?: number; protected_count?: number; already_deleted_count?: number; missing_count?: number } | null;
+  if (!result) redirect("/admin/payments?error=delete");
+
+  revalidatePath("/admin/payments");
+  revalidatePath("/admin/orders");
+  revalidatePath("/admin/finances");
+  revalidatePath("/admin/reports");
+  revalidatePath("/admin/stores");
+  revalidatePath("/admin/settlements");
+  revalidatePath("/admin");
+  revalidatePath("/merchant/orders");
+  revalidatePath("/account/orders");
+  const deleted = Math.max(0, Math.trunc(Number(result.deleted_payment_count) || 0));
+  const protectedCount = Math.max(0, Math.trunc(Number(result.protected_count) || 0));
+  const alreadyDeleted = Math.max(0, Math.trunc(Number(result.already_deleted_count) || 0));
+  const missing = Math.max(0, Math.trunc(Number(result.missing_count) || 0));
+  redirect(`/admin/payments?bulk_deleted=${deleted}&bulk_protected=${protectedCount}&bulk_already_deleted=${alreadyDeleted}&bulk_missing=${missing}`);
 }
 
 export async function reviewPayment(form: FormData) {

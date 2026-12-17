@@ -1,5 +1,5 @@
 begin;
-select plan(72);
+select plan(82);
 select has_column('public','merchant_ledger_entries','order_value','ledger report snapshot column exists');
 
 insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,raw_user_meta_data,created_at,updated_at) values
@@ -39,6 +39,8 @@ values
  ('41000000-0000-0000-0000-000000000035','41000000-0000-0000-0000-000000000025','cash','pending',100,'EGP',null),
  ('41000000-0000-0000-0000-000000000036','41000000-0000-0000-0000-000000000026','cash','pending',100,'EGP',null),
  ('41000000-0000-0000-0000-000000000037','41000000-0000-0000-0000-000000000027','cash','pending',10,'USD',null);
+insert into public.invoices(id,order_id,total_amount)
+values('41000000-0000-0000-0000-000000000039','41000000-0000-0000-0000-000000000026',100);
 insert into public.orders(id,order_number,customer_id,vendor_id,status,payment_method,payment_status,subtotal,total_amount,delivered_at)
 values('41000000-0000-0000-0000-000000000028','MJ-DIST-FAILED-COD','41000000-0000-0000-0000-000000000001','41000000-0000-0000-0000-000000000011','delivered','cash','failed',25,25,now());
 insert into public.payments(id,order_id,method,status,amount,currency,receipt_path)
@@ -132,12 +134,27 @@ select throws_ok($$select public.admin_delete_vendor('41000000-0000-0000-0000-00
 
 select set_config('request.jwt.claim.sub','41000000-0000-0000-0000-000000000005',true);
 select is((public.admin_delete_order('41000000-0000-0000-0000-000000000026')->>'status'),'deleted','owner can delete an unlinked pending order');
-select is((select count(*)::int from public.orders where id='41000000-0000-0000-0000-000000000026'),0,'deleting an eligible order removes only the selected store order');
-select is((select count(*)::int from public.payments where id='41000000-0000-0000-0000-000000000036'),0,'eligible pending payment is removed with its selected order');
-select is((select count(*)::int from public.invoices where order_id='41000000-0000-0000-0000-000000000026'),0,'unissued generated invoice is removed with the eligible order');
-select is((public.admin_delete_order('41000000-0000-0000-0000-000000000021')->>'status'),'financial','confirmed or refunded payment prevents permanent order deletion');
-select is((select count(*)::int from public.orders where id='41000000-0000-0000-0000-000000000021'),1,'financial order remains intact after delete is refused');
-select ok((select count(*)>0 from public.merchant_ledger_entries where order_id='41000000-0000-0000-0000-000000000021'),'refused deletion preserves append-only ledger history');
+select is((select count(*)::int from public.orders where id='41000000-0000-0000-0000-000000000026'),0,'removed order is hidden from the administrator order view');
+select is((select count(*)::int from public.payments where id='41000000-0000-0000-0000-000000000036'),0,'payments for a removed order are hidden from administrator views');
+select is((select count(*)::int from public.invoices where order_id='41000000-0000-0000-0000-000000000026'),0,'invoices for a removed order are hidden from administrator views');
+select is((public.admin_delete_order('41000000-0000-0000-0000-000000000026')->>'changed'),'false','repeating order removal is idempotent');
+select is((public.admin_delete_order('41000000-0000-0000-0000-000000000021')->>'status'),'deleted','owner can remove an order with confirmed or refunded payments');
+select is((select count(*)::int from public.orders where id='41000000-0000-0000-0000-000000000021'),0,'financially linked order is hidden after removal');
+select is((select count(*)::int from public.merchant_ledger_entries where order_id='41000000-0000-0000-0000-000000000021' and entry_type='reversal'),2,'removal preserves existing refund reversals without duplicating them');
+select is((public.admin_delete_order('41000000-0000-0000-0000-000000000022')->>'status'),'deleted','paid order with an un-reversed entitlement can be removed');
+select is((public.admin_delete_order('41000000-0000-0000-0000-000000000022')->>'changed'),'false','repeating paid-order removal does not create another reversal');
+select is((select count(*)::int from public.merchant_ledger_entries where order_id='41000000-0000-0000-0000-000000000022' and entry_type='reversal'),1,'exactly one reversal is posted for the paid order accrual');
+select is((select net_amount from public.merchant_ledger_entries where order_id='41000000-0000-0000-0000-000000000022' and entry_type='reversal'),-720::numeric,'removal reverses the merchant net entitlement after commission');
+select set_config('request.jwt.claim.sub','41000000-0000-0000-0000-000000000002',true);
+select is((select count(*)::int from public.orders where id='41000000-0000-0000-0000-000000000022'),0,'owning merchant cannot view a removed order');
+select set_config('request.jwt.claim.sub','41000000-0000-0000-0000-000000000001',true);
+select is((select count(*)::int from public.orders where id='41000000-0000-0000-0000-000000000022'),0,'customer cannot view a removed order');
+reset role;
+select is((select count(*)::int from public.orders where id='41000000-0000-0000-0000-000000000026' and admin_deleted_at is not null),1,'removed order remains stored for internal audit');
+select is((select count(*)::int from public.payments where id='41000000-0000-0000-0000-000000000036'),1,'payment record is retained internally');
+select is((select count(*)::int from public.invoices where id='41000000-0000-0000-0000-000000000039'),1,'invoice record is retained internally');
+set local role authenticated;
+select set_config('request.jwt.claim.sub','41000000-0000-0000-0000-000000000005',true);
 select is(public.admin_delete_vendor('41000000-0000-0000-0000-000000000013'),'deleted','owner can delete a store with no historical references');
 select is((select count(*)::int from public.vendors where id='41000000-0000-0000-0000-000000000013'),0,'eligible store is permanently removed');
 select is(public.admin_delete_vendor('41000000-0000-0000-0000-000000000011'),'linked','store with orders or ledger rows cannot be deleted');
