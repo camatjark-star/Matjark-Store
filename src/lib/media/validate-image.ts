@@ -12,13 +12,16 @@ export async function validateUploadedImage(bytes: Uint8Array) {
   return { mime: detected.mime, extension: detected.ext };
 }
 
-export async function optimizeUploadedImage(bytes: Buffer) {
+export async function optimizeUploadedImage(bytes: Buffer, { preserveOriginal = false }: { preserveOriginal?: boolean } = {}) {
   if (!bytes.byteLength || bytes.byteLength > MAX_UPLOAD_IMAGE_BYTES) throw new Error("file_size");
   const sourceType = await fileTypeFromBuffer(bytes);
   if (!sourceType || !OPTIMIZABLE_IMAGE_MIMES.has(sourceType.mime)) throw new Error("unsupported_image");
   const metadata = await sharp(bytes, { limitInputPixels: 64_000_000 }).metadata();
   if (!metadata.width || !metadata.height || metadata.width > 8000 || metadata.height > 8000 || metadata.width * metadata.height > 64_000_000) {
     throw new Error("image_dimensions");
+  }
+  if (preserveOriginal) {
+    return { bytes, mime: sourceType.mime, extension: sourceType.ext, originalBytes: bytes.byteLength, storedBytes: bytes.byteLength };
   }
   const webp = await sharp(bytes, { limitInputPixels: 64_000_000 })
     .rotate()

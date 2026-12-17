@@ -10,11 +10,24 @@ type ManagedBanner = Banner & { sort_order: number; is_active: boolean; starts_a
 const dateValue = (value: string | null) => value ? new Date(value).toISOString().slice(0, 16) : "";
 
 export function BannerManagementList({ banners }: { banners: ManagedBanner[] }) {
-  const [ordered, setOrdered] = useState(banners);
+  const [order, setOrder] = useState(() => banners.map(banner => banner.id));
+  const [pendingUploads, setPendingUploads] = useState<Set<string>>(() => new Set());
+  const orderRank = new Map(order.map((id, index) => [id, index]));
+  const ordered = [...banners].sort((a, b) => (orderRank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (orderRank.get(b.id) ?? Number.MAX_SAFE_INTEGER) || a.sort_order - b.sort_order || a.id.localeCompare(b.id));
+  function setUploadBusy(key: string, busy: boolean) {
+    setPendingUploads(current => {
+      const next = new Set(current);
+      if (busy) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }
   function move(index: number, offset: number) {
     const destination = index + offset;
     if (destination < 0 || destination >= ordered.length) return;
-    setOrdered(current => { const next = [...current]; [next[index], next[destination]] = [next[destination], next[index]]; return next; });
+    const next = [...ordered];
+    [next[index], next[destination]] = [next[destination], next[index]];
+    setOrder(next.map(item => item.id));
   }
   return <>
     {ordered.length > 1 ? <form action={reorderBanners} className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-[var(--line)] p-3">
@@ -29,11 +42,11 @@ export function BannerManagementList({ banners }: { banners: ManagedBanner[] }) 
       <form action={updateBanner} className="grid gap-3 border-t border-[var(--line)] pt-4 sm:grid-cols-2">
         <input type="hidden" name="banner_id" value={banner.id}/><label className="grid gap-1 text-xs text-[var(--muted)]">عنوان داخلي<input name="title" defaultValue={localized(banner.title)} required maxLength={160} className="rounded-xl border border-[var(--line)] px-3 py-2 text-sm text-[var(--ink)]"/></label>
         <label className="grid gap-1 text-xs text-[var(--muted)]">مدة العرض (ثوانٍ)<input name="display_duration_seconds" type="number" min={3} max={30} defaultValue={banner.display_duration_seconds ?? 6} required className="rounded-xl border border-[var(--line)] px-3 py-2 text-sm text-[var(--ink)]"/></label>
-        <div><ImageUploadField name="image_desktop" label="صورة سطح المكتب" purpose="banner" defaultValue={banner.image_desktop} required/></div><div><ImageUploadField name="image_mobile" label="صورة الهاتف" purpose="banner" defaultValue={banner.image_mobile ?? ""}/></div>
+        <div><ImageUploadField name="image_desktop" label="صورة سطح المكتب" purpose="banner" defaultValue={banner.image_desktop} required onBusyChange={busy => setUploadBusy(`${banner.id}:desktop`, busy)}/></div><div><ImageUploadField name="image_mobile" label="صورة الهاتف" purpose="banner" defaultValue={banner.image_mobile ?? ""} onBusyChange={busy => setUploadBusy(`${banner.id}:mobile`, busy)}/></div>
         <label className="grid gap-1 text-xs text-[var(--muted)]">الرابط الداخلي<input name="target_url" defaultValue={banner.target_url ?? ""} placeholder="/products" className="rounded-xl border border-[var(--line)] px-3 py-2 text-sm text-[var(--ink)]"/></label>
         <label className="grid gap-1 text-xs text-[var(--muted)]">بداية العرض<input name="starts_at" type="datetime-local" defaultValue={dateValue(banner.starts_at)} className="rounded-xl border border-[var(--line)] px-3 py-2 text-sm text-[var(--ink)]"/></label>
         <label className="grid gap-1 text-xs text-[var(--muted)]">نهاية العرض<input name="ends_at" type="datetime-local" defaultValue={dateValue(banner.ends_at)} className="rounded-xl border border-[var(--line)] px-3 py-2 text-sm text-[var(--ink)]"/></label>
-        <button className="rounded-xl border border-[var(--line)] px-4 py-3 font-bold sm:self-end">حفظ التعديلات</button>
+        <button disabled={pendingUploads.has(`${banner.id}:desktop`) || pendingUploads.has(`${banner.id}:mobile`)} className="rounded-xl border border-[var(--line)] px-4 py-3 font-bold disabled:cursor-wait disabled:opacity-60 sm:self-end">{pendingUploads.has(`${banner.id}:desktop`) || pendingUploads.has(`${banner.id}:mobile`) ? "جارٍ رفع الصور…" : "حفظ التعديلات"}</button>
       </form></div>
     </article>)}</div>
   </>;

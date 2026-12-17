@@ -18,7 +18,7 @@ export async function refreshCurrentPage(pathname: string) {
 
 export async function updateCartItem(form: FormData) { const itemId = String(form.get("item_id") || ""); const qty = Math.trunc(Number(form.get("quantity"))); if (!itemId || !Number.isInteger(qty) || qty < 0 || qty > 99) redirect("/cart?error=quantity"); const db = await createClient(); const { data: { user } } = await db.auth.getUser(); if (!user) redirect("/login"); const { data: item, error: itemError } = await db.from("cart_items").select("id,cart:carts!inner(user_id)").eq("id", itemId).eq("cart.user_id", user.id).maybeSingle(); if (itemError || !item) redirect("/cart?error=quantity"); if (qty === 0) { const { error } = await db.from("cart_items").delete().eq("id", itemId); if (error) redirect("/cart?error=quantity"); } else { const { error } = await db.from("cart_items").update({ quantity: qty }).eq("id", itemId); if (error) redirect(`/cart?error=${error.code === "P0001" ? "stock" : "quantity"}`); } revalidatePath("/cart"); revalidatePath("/store"); }
 
-export async function createParentOrder(form: FormData) { const addressId = String(form.get("address_id") || ""); const notes = String(form.get("notes") || "").slice(0, 1000); const paymentMethod = String(form.get("payment_method") || "cash"); const db = await createClient(); const { data: { user } } = await db.auth.getUser(); if (!user) redirect("/login?next=/checkout"); if (!addressId) redirect("/checkout?error=address"); if (!["cash", "vodafone_cash", "instapay"].includes(paymentMethod)) redirect("/checkout?error=payment"); const { data: address } = await db.from("addresses").select("id").eq("id", addressId).eq("user_id", user.id).maybeSingle(); if (!address) redirect("/checkout?error=address"); const { data, error } = await db.rpc("create_parent_order_with_options", { p_address_id: addressId, p_notes: notes || null, p_payment_method: paymentMethod }); if (error || !data?.length) redirect("/checkout?error=order"); revalidatePath("/cart"); revalidatePath("/account/orders"); revalidatePath("/admin/orders"); redirect(`/checkout/success?order=${encodeURIComponent(data[0].order_number)}`); }
+export async function createParentOrder(form: FormData) { const addressId = String(form.get("address_id") || ""); const notes = String(form.get("notes") || "").slice(0, 1000); const paymentMethod = String(form.get("payment_method") || "cash"); const phoneInput = String(form.get("customer_phone") || "").trim(); const phone = phoneInput.replace(/[()\s-]/g, ""); const db = await createClient(); const { data: { user } } = await db.auth.getUser(); if (!user) redirect("/login?next=/checkout"); if (!addressId) redirect("/checkout?error=address"); if (!/^\+?\d{7,15}$/.test(phone)) redirect("/checkout?error=phone"); if (!["cash", "vodafone_cash", "instapay"].includes(paymentMethod)) redirect("/checkout?error=payment"); const { data: address } = await db.from("addresses").select("id").eq("id", addressId).eq("user_id", user.id).maybeSingle(); if (!address) redirect("/checkout?error=address"); const { data: profile, error: phoneError } = await db.from("profiles").update({ phone }).eq("id", user.id).select("id").maybeSingle(); if (phoneError || !profile) redirect("/checkout?error=phone"); const { data, error } = await db.rpc("create_parent_order_with_options", { p_address_id: addressId, p_notes: notes || null, p_payment_method: paymentMethod }); if (error || !data?.length) redirect("/checkout?error=order"); revalidatePath("/cart"); revalidatePath("/account/orders"); revalidatePath("/account/profile"); revalidatePath("/admin/orders"); revalidatePath("/merchant/orders"); redirect(`/checkout/success?order=${encodeURIComponent(data[0].order_number)}`); }
 
 export async function applyCouponToCart(form: FormData) {
   const { db, user } = await requireUser("/cart");
@@ -62,7 +62,32 @@ export async function createAddress(form: FormData) { const db = await createCli
 
 export async function updateProfile(form: FormData) { const db = await createClient(); const { data: { user } } = await db.auth.getUser(); if (!user) redirect("/login"); const fullName = String(form.get("full_name") || "").trim().slice(0, 100); const phone = String(form.get("phone") || "").trim().slice(0, 30); const { error } = await db.from("profiles").update({ full_name: fullName || null, phone: phone || null }).eq("id", user.id); if (error) redirect("/account/profile?error=save"); revalidatePath("/account/profile"); revalidatePath("/account"); redirect("/account/profile?saved=1"); }
 
-export async function updateMerchantOrderStatus(form: FormData) { const { db, vendor } = await requireMerchant(); const id = String(form.get("order_id") || ""); const status = String(form.get("status") || ""); if (!id || !["accepted","preparing","ready","out_for_delivery","delivered","cancelled"].includes(status)) redirect("/merchant/orders?error=status"); const { data: owned } = await db.from("orders").select("id").eq("id", id).eq("vendor_id", vendor.id).maybeSingle(); if (!owned) redirect("/merchant/orders?error=status"); const { error } = await db.rpc("transition_order_status", { p_order_id: id, p_status: status }); if (error) redirect("/merchant/orders?error=status"); revalidatePath("/merchant/orders"); revalidatePath("/merchant"); revalidatePath("/account/orders"); revalidatePath("/admin/orders"); redirect("/merchant/orders?updated=1"); }
+function orderStatusRedirect(form: FormData, role: "admin" | "merchant", orderId: string, result: "updated" | "error") {
+  const base = `/${role}/orders`;
+  const requested = String(form.get("return_to") || base);
+  const isList = requested === base || requested.startsWith(`${base}?`);
+  const isDetail = requested === `${base}/${orderId}`;
+  const target = new URL(isList || isDetail ? requested : base, "https://matjark.local");
+  target.searchParams.set(result, "1");
+  return `${target.pathname}${target.search}`;
+}
+
+export async function updateMerchantOrderStatus(form: FormData) {
+  const { db } = await requireMerchant();
+  const id = String(form.get("order_id") || "");
+  const status = String(form.get("status") || "");
+  if (!/^[0-9a-f-]{36}$/i.test(id) || !["accepted", "preparing", "ready", "out_for_delivery", "delivered", "cancelled"].includes(status)) {
+    redirect(orderStatusRedirect(form, "merchant", id, "error"));
+  }
+  const { error } = await db.rpc("transition_order_status", { p_order_id: id, p_status: status });
+  if (error) redirect(orderStatusRedirect(form, "merchant", id, "error"));
+  revalidatePath("/merchant/orders");
+  revalidatePath("/merchant");
+  revalidatePath("/account/orders");
+  revalidatePath(`/orders/${id}`);
+  revalidatePath("/admin/orders");
+  redirect(orderStatusRedirect(form, "merchant", id, "updated"));
+}
 
 export async function reviewMerchantApplication(form: FormData) {
   const { db } = await requireSuperAdmin("/admin/merchant-requests");
@@ -1113,7 +1138,21 @@ export async function archiveAdminStore(form: FormData) {
   revalidatePath("/admin/stores"); revalidatePath("/admin/merchants"); revalidatePath(`/admin/stores/${id}`); revalidatePath("/stores"); revalidatePath("/products"); revalidatePath("/categories"); revalidatePath("/search"); revalidatePath("/sitemap.xml");
   redirect(`/admin/stores/${id}?archived=1`);
 }
-export async function setAdminOrderStatus(form:FormData){const{db}=await requireAdminPermission("orders.manage", "/admin");const id=String(form.get("order_id")||"");const status=String(form.get("status")||"");if(!id||!["accepted","preparing","ready","out_for_delivery","delivered","cancelled"].includes(status))redirect("/admin/orders?error=status");const{error}=await db.rpc("transition_order_status",{p_order_id:id,p_status:status});if(error)redirect("/admin/orders?error=status");revalidatePath("/admin/orders");revalidatePath("/merchant/orders");revalidatePath("/account/orders");redirect("/admin/orders?updated=1");}
+export async function setAdminOrderStatus(form: FormData) {
+  const { db } = await requireAdminPermission("orders.manage", "/admin");
+  const id = String(form.get("order_id") || "");
+  const status = String(form.get("status") || "");
+  if (!/^[0-9a-f-]{36}$/i.test(id) || !["accepted", "preparing", "ready", "out_for_delivery", "delivered", "cancelled"].includes(status)) {
+    redirect(orderStatusRedirect(form, "admin", id, "error"));
+  }
+  const { error } = await db.rpc("transition_order_status", { p_order_id: id, p_status: status });
+  if (error) redirect(orderStatusRedirect(form, "admin", id, "error"));
+  revalidatePath("/admin/orders");
+  revalidatePath("/merchant/orders");
+  revalidatePath("/account/orders");
+  revalidatePath(`/orders/${id}`);
+  redirect(orderStatusRedirect(form, "admin", id, "updated"));
+}
 
 export async function reviewPayment(form: FormData) {
   const { db } = await requireAdminPermission("payments.manage", "/admin");

@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useState } from "react";
 
-type ImageUploadPurpose = "store-logo" | "store-cover" | "banner" | "notification";
+type ImageUploadPurpose = "store-logo" | "store-cover" | "banner" | "notification" | "payment-qr";
 
 export function ImageUploadField({
   name,
@@ -11,6 +11,8 @@ export function ImageUploadField({
   purpose,
   defaultValue = "",
   required = false,
+  disabled = false,
+  fieldId,
   hint,
   onBusyChange,
   clearName,
@@ -20,6 +22,8 @@ export function ImageUploadField({
   purpose: ImageUploadPurpose;
   defaultValue?: string;
   required?: boolean;
+  disabled?: boolean;
+  fieldId?: string;
   hint?: string;
   onBusyChange?: (busy: boolean) => void;
   clearName?: string;
@@ -29,6 +33,7 @@ export function ImageUploadField({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [sizeReport, setSizeReport] = useState("");
+  const inputId = fieldId || `${name}-file`;
 
   async function upload(file: File) {
     setBusy(true);
@@ -56,8 +61,8 @@ export function ImageUploadField({
   }
 
   return <div className="grid gap-2 text-sm font-bold">
-    <label htmlFor={`${name}-file`}>{label}</label>
-    <input id={`${name}-file`} type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} required={required && !url}
+    <label htmlFor={inputId}>{label}</label>
+    <input id={inputId} type="file" accept="image/png,image/jpeg,image/webp" disabled={busy || disabled} required={required && !url}
       onChange={(event) => { const file = event.currentTarget.files?.[0]; if (file) void upload(file); }}
       className="rounded-xl border border-[var(--line)] px-3 py-2 font-normal" />
     <input type="hidden" name={name} value={url} />
@@ -68,7 +73,7 @@ export function ImageUploadField({
     {sizeReport ? <span role="status" className="text-xs font-normal text-[var(--muted)]">{sizeReport}</span> : null}
     {url ? <div className="flex items-center gap-3">
       <Image src={url} alt={`معاينة ${label}`} width={96} height={72} unoptimized className="h-[72px] w-24 rounded-lg border border-[var(--line)] object-cover" />
-      <button type="button" onClick={() => { setUrl(""); setRemoved(true); }} className="rounded-lg border border-[var(--line)] px-3 py-2 text-xs">إزالة الصورة</button>
+      <button type="button" disabled={disabled} onClick={() => { setUrl(""); setRemoved(true); }} className="rounded-lg border border-[var(--line)] px-3 py-2 text-xs disabled:opacity-50">إزالة الصورة</button>
     </div> : null}
   </div>;
 }

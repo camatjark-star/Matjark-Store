@@ -5,7 +5,7 @@ import { MAX_UPLOAD_IMAGE_BYTES, optimizeUploadedImage, validateUploadedImage } 
 
 export const runtime = "nodejs";
 
-type Purpose = "store-logo" | "store-cover" | "banner" | "notification" | "merchant-product" | "admin-product" | "admin-store";
+type Purpose = "store-logo" | "store-cover" | "banner" | "notification" | "payment-qr" | "merchant-product" | "admin-product" | "admin-store";
 
 export async function POST(request: Request) {
   const contentLength = Number(request.headers.get("content-length") || 0);
@@ -26,7 +26,7 @@ export async function POST(request: Request) {
 
   const file = form.get("file");
   const purpose = String(form.get("purpose") || "") as Purpose;
-  if (!(file instanceof File) || !["store-logo", "store-cover", "banner", "notification", "merchant-product", "admin-product", "admin-store"].includes(purpose)) {
+  if (!(file instanceof File) || !["store-logo", "store-cover", "banner", "notification", "payment-qr", "merchant-product", "admin-product", "admin-store"].includes(purpose)) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
   if (!file.size || file.size > MAX_UPLOAD_IMAGE_BYTES) return NextResponse.json({ error: "file_size" }, { status: 413 });
@@ -41,7 +41,8 @@ export async function POST(request: Request) {
     if (purpose === "merchant-product") bucketName = "product-media";
   } else {
     if (!["admin", "super_admin"].includes(profile.role)) return NextResponse.json({ error: "forbidden" }, { status: 403 });
-    const permission = purpose === "banner" ? "marketing.manage" : purpose === "notification" ? "notifications.manage" : purpose === "admin-store" ? "stores.manage" : "catalog.manage";
+    if (purpose === "payment-qr" && profile.role !== "super_admin") return NextResponse.json({ error: "forbidden" }, { status: 403 });
+    const permission = purpose === "payment-qr" ? "system.manage" : purpose === "banner" ? "marketing.manage" : purpose === "notification" ? "notifications.manage" : purpose === "admin-store" ? "stores.manage" : "catalog.manage";
     if (profile.role !== "super_admin") {
       const { data, error } = await db.rpc("has_staff_permission", { p_permission: permission });
       if (error || data !== true) return NextResponse.json({ error: "forbidden" }, { status: 403 });
@@ -53,7 +54,8 @@ export async function POST(request: Request) {
       if (error || canUpload !== true) return NextResponse.json({ error: "forbidden" }, { status: 403 });
       pathPrefix = `admin/stores/${storeId}`;
     } else {
-      pathPrefix = `admin/${purpose === "banner" ? "banners" : purpose === "notification" ? "notifications" : "products"}`;
+      const directory = purpose === "payment-qr" ? "payments" : purpose === "banner" ? "banners" : purpose === "notification" ? "notifications" : "products";
+      pathPrefix = `admin/${directory}`;
     }
     if (purpose === "admin-product") bucketName = "product-media";
   }
@@ -63,7 +65,7 @@ export async function POST(request: Request) {
   if (!detected) return NextResponse.json({ error: "unsupported_image" }, { status: 415 });
 
   let optimized: Awaited<ReturnType<typeof optimizeUploadedImage>>;
-  try { optimized = await optimizeUploadedImage(bytes); }
+  try { optimized = await optimizeUploadedImage(bytes, { preserveOriginal: purpose === "payment-qr" }); }
   catch (error) { return NextResponse.json({ error: error instanceof Error && error.message === "image_dimensions" ? "image_dimensions" : "invalid_image" }, { status: 400 }); }
 
   const path = `${pathPrefix}/${randomUUID()}.${optimized.extension}`;

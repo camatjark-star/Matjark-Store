@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { setAdminOrderStatus } from "@/app/actions";
 import { InvoicePreviewButton } from "@/components/account/invoice-preview-button";
+import { OrderStatusSubmitButton } from "@/components/orders/order-status-submit-button";
 import { requireAdminPermission } from "@/lib/auth";
 import { formatPrice } from "@/lib/marketplace";
 import { paymentMethodLabel, statusLabel } from "@/lib/localization";
@@ -9,9 +10,9 @@ import { paymentMethodLabel, statusLabel } from "@/lib/localization";
 export const dynamic = "force-dynamic";
 const nextStates: Record<string, string[]> = { pending: ["accepted", "cancelled"], accepted: ["preparing", "cancelled"], preparing: ["ready", "cancelled"], ready: ["out_for_delivery", "cancelled"], out_for_delivery: ["delivered"] };
 
-export default async function AdminOrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function AdminOrderDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ updated?: string; error?: string }> }) {
   const { db, profile } = await requireAdminPermission("orders.manage");
-  const { id } = await params;
+  const [{ id }, query] = await Promise.all([params, searchParams]);
   const { data: order, error } = await db.from("orders").select("id,order_number,status,payment_method,payment_status,subtotal,discount_amount,tax_amount,delivery_fee,service_fee,tip_amount,total_amount,coupon_code,created_at,notes,customer:profiles(full_name,email,phone),vendor:vendors(business_name,phone,store_address,logo_url),items:order_items(id,product_name,quantity,unit_price,tax_amount,discount_amount,total_amount),payments(id,receipt_path)").eq("id", id).maybeSingle();
   if (error || !order) notFound();
   const { data: customerContacts, error: contactError } = await db.rpc("get_admin_order_customer_contacts", { p_order_ids: [order.id] });
@@ -30,6 +31,8 @@ export default async function AdminOrderDetailPage({ params }: { params: Promise
   const choices = nextStates[order.status] ?? [];
 
   return <>
+    {query.updated ? <p role="status" className="mb-3 rounded-xl bg-[#eef5df] p-3 text-sm">تم تحديث حالة الطلب وإشعار العميل.</p> : null}
+    {query.error ? <p role="alert" className="mb-3 rounded-xl bg-orange-50 p-3 text-sm">تعذر تحديث الحالة. تحقق من تسلسل الحالة المسموح ثم حاول مجددًا.</p> : null}
     <Link href="/admin/orders" className="text-sm font-bold text-[var(--brand-orange)]">العودة إلى الطلبات</Link>
     <div className="mt-4 flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-2xl font-black">طلب {order.order_number}</h1><p className="mt-1 text-sm text-[var(--muted)]">{new Date(order.created_at).toLocaleString("ar-EG")} · {statusLabel(order.status)}</p></div><strong className="text-xl">{formatPrice(Number(order.total_amount))}</strong></div>
     <div className="mt-5 grid gap-4 lg:grid-cols-2">
@@ -37,7 +40,7 @@ export default async function AdminOrderDetailPage({ params }: { params: Promise
       <section className="rounded-2xl border border-[var(--line)] p-4"><h2 className="font-extrabold">الدفع والإجمالي</h2><dl className="mt-3 grid gap-2 text-sm"><Pair label="طريقة الدفع" value={paymentMethodLabel(order.payment_method)}/><Pair label="حالة الدفع" value={statusLabel(order.payment_status)}/><Pair label="المنتجات" value={formatPrice(Number(order.subtotal))}/><Pair label="الخصم" value={formatPrice(Number(order.discount_amount))}/><Pair label="التوصيل والضريبة" value={formatPrice(Number(order.delivery_fee) + Number(order.tax_amount))}/><Pair label="رسوم الخدمة والإكرامية" value={formatPrice(Number(order.service_fee) + Number(order.tip_amount))}/><Pair label="الإجمالي" value={formatPrice(Number(order.total_amount))}/></dl>{receipt?.signedUrl ? <a href={receipt.signedUrl} target="_blank" rel="noreferrer" className="mt-4 inline-flex rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-sm font-bold text-[var(--brand-orange)]">فتح إيصال الدفع</a> : null}</section>
     </div>
     <section className="mt-5 rounded-2xl border border-[var(--line)] p-4"><h2 className="font-extrabold">المنتجات</h2>{items.length ? <ul className="mt-3 grid gap-2">{items.map((item) => <li key={item.id} className="flex flex-wrap justify-between gap-2 rounded-xl bg-[var(--surface)] p-3 text-sm"><span>{typeof item.product_name === "string" ? item.product_name : item.product_name.ar || item.product_name.en || "منتج"} × {item.quantity}</span><b>{formatPrice(Number(item.total_amount))}</b></li>)}</ul> : <p className="mt-3 text-sm text-[var(--muted)]">لا توجد تفاصيل منتجات محفوظة.</p>}
-      {choices.length ? <form action={setAdminOrderStatus} className="mt-4 flex flex-wrap gap-2"><input type="hidden" name="order_id" value={order.id}/><select name="status" defaultValue={choices[0]} className="min-h-11 rounded-xl border px-3 py-2 text-sm">{choices.map((value) => <option key={value} value={value}>{statusLabel(value)}</option>)}</select><button className="min-h-11 rounded-xl bg-[var(--brand-orange)] px-4 py-2 text-sm font-bold text-white">تحديث حالة الطلب</button></form> : null}
+      {choices.length ? <form action={setAdminOrderStatus} className="mt-4 flex flex-wrap gap-2"><input type="hidden" name="order_id" value={order.id}/><input type="hidden" name="return_to" value={`/admin/orders/${order.id}`}/><select name="status" defaultValue={choices[0]} className="min-h-11 rounded-xl border px-3 py-2 text-sm">{choices.map((value) => <option key={value} value={value}>{statusLabel(value)}</option>)}</select><OrderStatusSubmitButton label="تحديث حالة الطلب" className="min-h-11 rounded-xl bg-[var(--brand-orange)] px-4 py-2 text-sm font-bold text-white"/></form> : null}
       <div className="mt-4"><InvoicePreviewButton orderId={order.id} orderNumber={order.order_number} amount={Number(order.total_amount)} subtotal={Number(order.subtotal)} taxAmount={Number(order.tax_amount)} deliveryFee={Number(order.delivery_fee)} discountAmount={Number(order.discount_amount)} couponCode={order.coupon_code} createdAt={order.created_at} items={items} paymentMethod={order.payment_method} paymentStatus={order.payment_status} orderStatus={order.status} serviceFee={Number(order.service_fee)} tipAmount={Number(order.tip_amount)} notes={order.notes} customerName={customerName} customerEmail={customerEmail} customerPhone={customerPhone} storeName={vendor?.business_name} storePhone={vendor?.phone} storeAddress={vendor?.store_address} storeLogo={vendor?.logo_url}/></div>
     </section>
     {history?.length ? <section className="mt-5 rounded-2xl border border-[var(--line)] p-4"><h2 className="font-extrabold">سجل الحالة</h2><ol className="mt-3 grid gap-2">{history.map((event, index) => <li key={`${event.created_at}-${index}`} className="flex flex-wrap justify-between gap-2 text-sm"><span>{event.old_status ? `${statusLabel(event.old_status)} ← ` : ""}{statusLabel(event.new_status)}</span><time className="text-xs text-[var(--muted)]">{new Date(event.created_at).toLocaleString("ar-EG")}</time></li>)}</ol></section> : null}

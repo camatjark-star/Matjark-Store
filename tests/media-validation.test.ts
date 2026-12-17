@@ -36,6 +36,16 @@ test("resizes uploaded images to bounded WebP without increasing stored size", a
   assert.ok(result.storedBytes <= result.originalBytes);
 });
 
+test("preserves payment QR image bytes to avoid lossy compression artifacts", async () => {
+  const source = await sharp({ create: { width: 256, height: 256, channels: 3, background: "white" } })
+    .png()
+    .toBuffer();
+  const result = await optimizeUploadedImage(source, { preserveOriginal: true });
+  assert.equal(result.mime, "image/png");
+  assert.equal(result.extension, "png");
+  assert.deepEqual(result.bytes, source);
+});
+
 test("rejects images with dimensions beyond the upload policy", async () => {
   const source = await sharp({ create: { width: 8001, height: 1, channels: 3, background: "white" } }).png().toBuffer();
   await assert.rejects(() => optimizeUploadedImage(source), /image_dimensions/);

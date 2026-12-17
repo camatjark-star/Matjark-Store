@@ -32,7 +32,7 @@ export default function Loading() {
               alt="متجرك"
               fill
               sizes="(max-width: 640px) 192px, 224px"
-              preload
+              loading="eager"
               className="loading-logo-image object-contain"
             />
           </span>

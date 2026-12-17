@@ -6,7 +6,7 @@ export function createClient() {
   if (!url || !key) throw new Error("Supabase is not configured");
   return createBrowserClient(url, key, {
     realtime: {
-      disconnectOnEmptyChannelsAfterMs: 15_000,
+      disconnectOnEmptyChannelsAfterMs: 60_000,
     },
   });
 }

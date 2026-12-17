@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { saveAppSetting } from "@/app/actions";
+import { ImageUploadField } from "@/components/media/image-upload-field";
 
 type Setting = { key: string; value: unknown; updated_at: string };
 const tabs = [
@@ -24,9 +25,9 @@ const labels: Record<string, string> = {
   "store.product_auto_publish": "نشر المنتجات تلقائياً", "store.featured_products": "تفعيل المنتجات المميزة",
   "orders.minimum_order_amount": "الحد الأدنى للطلب", "orders.allow_cancellation": "السماح بإلغاء الطلب", "orders.require_confirmation": "تأكيد الطلب من المتجر",
   "orders.multi_store_checkout": "السماح بطلب من عدة متاجر", "orders.return_policy": "سياسة الاسترجاع", "orders.invoice_prefix": "بادئة رقم الفاتورة",
-  "payments.cash.enabled": "تفعيل الدفع عند الاستلام", "payments.cash.display_name": "الاسم الظاهر", "payments.cash.description": "الوصف", "payments.cash.account": "رقم الحساب أو المحفظة", "payments.cash.account_name": "اسم صاحب الحساب", "payments.cash.instructions": "تعليمات الدفع", "payments.cash.qr_url": "رابط QR", "payments.cash.sort_order": "ترتيب الظهور",
-  "payments.vodafone_cash.enabled": "تفعيل فودافون كاش", "payments.vodafone_cash.display_name": "الاسم الظاهر", "payments.vodafone_cash.description": "الوصف", "payments.vodafone_cash.account": "رقم المحفظة", "payments.vodafone_cash.account_name": "اسم صاحب المحفظة", "payments.vodafone_cash.instructions": "تعليمات الدفع", "payments.vodafone_cash.qr_url": "رابط QR", "payments.vodafone_cash.sort_order": "ترتيب الظهور",
-  "payments.instapay.enabled": "تفعيل إنستاباي", "payments.instapay.display_name": "الاسم الظاهر", "payments.instapay.description": "الوصف", "payments.instapay.account": "حساب التحويل", "payments.instapay.account_name": "اسم صاحب الحساب", "payments.instapay.instructions": "تعليمات الدفع", "payments.instapay.qr_url": "رابط QR", "payments.instapay.sort_order": "ترتيب الظهور",
+  "payments.cash.enabled": "تفعيل الدفع عند الاستلام", "payments.cash.display_name": "الاسم الظاهر", "payments.cash.description": "الوصف", "payments.cash.account": "رقم الحساب أو المحفظة", "payments.cash.account_name": "اسم صاحب الحساب", "payments.cash.instructions": "تعليمات الدفع", "payments.cash.qr_url": "صورة رمز QR", "payments.cash.sort_order": "ترتيب الظهور",
+  "payments.vodafone_cash.enabled": "تفعيل فودافون كاش", "payments.vodafone_cash.display_name": "الاسم الظاهر", "payments.vodafone_cash.description": "الوصف", "payments.vodafone_cash.account": "رقم المحفظة", "payments.vodafone_cash.account_name": "اسم صاحب المحفظة", "payments.vodafone_cash.instructions": "تعليمات الدفع", "payments.vodafone_cash.qr_url": "صورة رمز QR", "payments.vodafone_cash.sort_order": "ترتيب الظهور",
+  "payments.instapay.enabled": "تفعيل إنستاباي", "payments.instapay.display_name": "الاسم الظاهر", "payments.instapay.description": "الوصف", "payments.instapay.account": "حساب التحويل", "payments.instapay.account_name": "اسم صاحب الحساب", "payments.instapay.instructions": "تعليمات الدفع", "payments.instapay.qr_url": "صورة رمز QR", "payments.instapay.sort_order": "ترتيب الظهور",
   "shipping.enabled": "تفعيل التوصيل", "shipping.default_fee": "تكلفة التوصيل الافتراضية", "shipping.free_shipping_enabled": "تفعيل التوصيل المجاني", "shipping.free_shipping_minimum": "حد التوصيل المجاني", "shipping.eta_days_min": "أقل مدة توصيل بالأيام", "shipping.eta_days_max": "أقصى مدة توصيل بالأيام", "shipping.max_orders_per_day": "الحد اليومي للطلبات (0 بلا حد)", "shipping.paid_by": "جهة تحمل تكلفة التوصيل",
   "commissions.platform_rate": "عمولة المنصة (%)", "commissions.calculation_basis": "أساس احتساب العمولة", "commissions.settlement_cycle": "دورة التسوية",
   "notifications.enabled": "تفعيل الإشعارات", "notifications.customer_orders": "إشعارات طلبات العملاء", "notifications.merchant_orders": "إشعارات طلبات التجار", "notifications.payment_updates": "إشعارات الدفع",
@@ -72,15 +73,18 @@ export function SettingsEditor({ settings, canEdit, tab = "general", saved = fal
 function SettingField({ setting, canEdit, tab }: { setting: Setting; canEdit: boolean; tab: string }) {
   const kind = inputType(setting.key, setting.value);
   const current = valueForInput(setting.value);
+  const isQrImage = setting.key.endsWith(".qr_url");
+  const [uploading, setUploading] = useState(false);
   const multiline = ["general.description", "orders.return_policy", "notifications.enabled", "seo.description", "seo.keywords", "contact.address", "contact.working_hours"].includes(setting.key);
   const selectOptions = setting.key === "general.language" ? [["ar", "العربية"]] : setting.key === "shipping.paid_by" ? [["customer", "العميل"], ["platform", "المنصة"], ["merchant", "المتجر"]] : setting.key === "commissions.calculation_basis" ? [["delivered_subtotal", "قيمة الطلب بعد التسليم"], ["paid_amount", "المبلغ المحصل"]] : setting.key === "commissions.settlement_cycle" ? [["weekly", "أسبوعي"], ["biweekly", "كل أسبوعين"], ["monthly", "شهري"]] : null;
   return <form action={saveAppSetting} className="grid min-w-0 gap-2 rounded-xl bg-[var(--surface)] p-3">
     <input type="hidden" name="key" value={setting.key} /><input type="hidden" name="kind" value={kind} /><input type="hidden" name="tab" value={tab} />
-    <label className="text-sm font-bold" htmlFor={`setting-${setting.key}`}>{labels[setting.key]}</label>
-    {kind === "boolean" ? <select id={`setting-${setting.key}`} name="value" defaultValue={current} disabled={!canEdit} className="rounded-lg border border-[var(--line)] bg-white px-3 py-2 text-sm"><option value="true">مفعّل</option><option value="false">متوقف</option></select>
+    {!isQrImage ? <label className="text-sm font-bold" htmlFor={`setting-${setting.key}`}>{labels[setting.key]}</label> : null}
+    {isQrImage ? <ImageUploadField name="value" fieldId={`setting-${setting.key}`} label={labels[setting.key]} purpose="payment-qr" defaultValue={current} disabled={!canEdit} onBusyChange={setUploading} />
+      : kind === "boolean" ? <select id={`setting-${setting.key}`} name="value" defaultValue={current} disabled={!canEdit} className="rounded-lg border border-[var(--line)] bg-white px-3 py-2 text-sm"><option value="true">مفعّل</option><option value="false">متوقف</option></select>
       : selectOptions ? <select id={`setting-${setting.key}`} name="value" defaultValue={current} disabled={!canEdit} className="rounded-lg border border-[var(--line)] bg-white px-3 py-2 text-sm">{selectOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
       : multiline ? <textarea id={`setting-${setting.key}`} name="value" rows={3} defaultValue={current} maxLength={500} disabled={!canEdit} className="min-w-0 rounded-lg border border-[var(--line)] bg-white px-3 py-2 text-sm disabled:bg-gray-100" />
       : <input id={`setting-${setting.key}`} name="value" type={kind === "number" ? "number" : "text"} step={kind === "number" ? "any" : undefined} dir={setting.key.endsWith(".account") || setting.key.endsWith(".phone") || setting.key.endsWith(".email") || setting.key.endsWith(".url") ? "ltr" : undefined} defaultValue={current} maxLength={500} disabled={!canEdit} className="min-w-0 rounded-lg border border-[var(--line)] bg-white px-3 py-2 text-sm disabled:bg-gray-100" />}
-    {canEdit ? <button className="w-fit rounded-lg bg-[var(--brand-orange)] px-3 py-2 text-xs font-bold text-white">حفظ</button> : null}
+    {canEdit ? <button disabled={uploading} className="w-fit rounded-lg bg-[var(--brand-orange)] px-3 py-2 text-xs font-bold text-white disabled:cursor-wait disabled:opacity-60">{uploading ? "جارٍ رفع الصورة…" : "حفظ"}</button> : null}
   </form>;
 }
