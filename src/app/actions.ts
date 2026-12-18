@@ -7,6 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { isInventoryMode } from "@/lib/inventory";
 import { normalizeBannerTarget } from "@/lib/banner-target";
 import { EDITABLE_ORDER_STATUSES } from "@/lib/order-workflow";
+import { isValidStorePhone, normalizeStorePhone } from "@/lib/phone";
 
 function isProjectStorageUrl(value: string) { try { const configured = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL; return Boolean(configured && new URL(value).origin === new URL(configured).origin); } catch { return false; } }
 function isCompatibleImageUrl(value: string) { try { const parsed = new URL(value); return parsed.protocol === "https:" && !parsed.username && !parsed.password || isProjectStorageUrl(value); } catch { return false; } }
@@ -1189,7 +1190,6 @@ export async function updateCustomerAdminProfile(form: FormData) {
   redirect(`/admin/customers/${id}?saved=1`);
 }
 const storeUuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const storePhonePattern = /^[+0-9()\-\s]{6,30}$/;
 
 function parseStoreJson(form: FormData, key: string, fallback: unknown) {
   const raw = String(form.get(key) ?? "").trim();
@@ -1203,13 +1203,14 @@ function storeValuesFromForm(form: FormData, creating = false) {
   const read = (key: string, maxLength: number) => {
     if (!form.has(key)) return undefined;
     const value = String(form.get(key) ?? "").trim();
-    if (value.length > maxLength) throw new Error("invalid");
+    if (value.length > maxLength) throw new Error(creating ? "length" : "invalid");
     return value;
   };
   const business_name = read("business_name", 120);
   const owner_name = read("owner_name", 120);
   const email = read("email", 160)?.toLowerCase();
-  const phone = read("phone", 30);
+  const rawPhone = read("phone", 60);
+  const phone = rawPhone === undefined ? undefined : normalizeStorePhone(rawPhone);
   const store_address = read("store_address", 240);
   const descriptionText = read("description", 2000);
   const logo_url = read("logo_url", 2048);
@@ -1248,23 +1249,31 @@ function storeValuesFromForm(form: FormData, creating = false) {
   if (creating || form.has("social_links")) values.social_links = parseStoreJson(form, "social_links", {});
   if (form.has("rejection_reason")) values.rejection_reason = String(form.get("rejection_reason") || "").trim();
 
-  const additional_phones = Array.isArray(values.additional_phones) ? values.additional_phones as string[] : [];
+  const additional_phones = Array.isArray(values.additional_phones)
+    ? (values.additional_phones as string[]).map(normalizeStorePhone)
+    : [];
   const validEmail = !email || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-  const validPhones = [phone, ...additional_phones].filter((value): value is string => Boolean(value)).every((value) => storePhonePattern.test(value));
-  if ((creating && (!business_name || !owner_name || !email || !phone || !store_address))
-    || (!business_name && creating) || (business_name !== undefined && business_name.length > 120)
-    || (!owner_name && creating) || (owner_name !== undefined && owner_name.length > 120)
-    || !validEmail || !validPhones || !category_ids.length
+  const validPhones = [phone, ...additional_phones].filter((value): value is string => Boolean(value)).every(isValidStorePhone);
+  if (creating && (!business_name || !owner_name || !email || !phone || !store_address)) {
+    throw new Error("required");
+  }
+  if (!category_ids.length) throw new Error(creating ? "category" : "invalid");
+  if (!validEmail) throw new Error(creating ? "email" : "invalid");
+  if (!validPhones) throw new Error(creating ? "phone" : "invalid");
+  if ((business_name !== undefined && business_name.length > 120)
+    || (owner_name !== undefined && owner_name.length > 120)
     || (store_address !== undefined && store_address.length > 240)
     || additional_phones.some((value) => value.length > 30)
-    || (creating && (!values.commercial_register || !values.tax_number || !values.national_id_front_url || !values.national_id_back_url))
     || String(values.commercial_register || "").length > 80 || String(values.tax_number || "").length > 80
-    || String(values.rejection_reason || "").length > 500
+    || String(values.rejection_reason || "").length > 500) {
+    throw new Error(creating ? "length" : "invalid");
+  }
+  if ((creating && (!values.commercial_register || !values.tax_number || !values.national_id_front_url || !values.national_id_back_url))
     || (logo_url && !isProjectStorageUrl(logo_url)) || (banner_url && !isProjectStorageUrl(banner_url))
     || values.social_links !== undefined && (!values.social_links || typeof values.social_links !== "object" || Array.isArray(values.social_links))
     || values.documents !== undefined && (!Array.isArray(values.documents) || JSON.stringify(values.documents).length > 20000)
     || values.settings !== undefined && (!values.settings || typeof values.settings !== "object" || Array.isArray(values.settings))) {
-    throw new Error("invalid");
+    throw new Error(creating && (!values.national_id_front_url || !values.national_id_back_url) ? "documents" : "invalid");
   }
   if (creating) {
     const nationalIdFront = String(values.national_id_front_url);
@@ -1272,13 +1281,13 @@ function storeValuesFromForm(form: FormData, creating = false) {
     if (!storeUuidPattern.test(String(form.get("owner_id") || ""))
       || !nationalIdFront.startsWith(`${String(form.get("owner_id"))}/stores/`)
       || !nationalIdBack.startsWith(`${String(form.get("owner_id"))}/stores/`)
-      || nationalIdFront.includes("..") || nationalIdBack.includes("..")) throw new Error("invalid");
+      || nationalIdFront.includes("..") || nationalIdBack.includes("..")) throw new Error("documents");
   }
   for (const key of ["national_id_front_url", "national_id_back_url"] as const) {
     const value = values[key];
     if (typeof value === "string" && value && !isProjectStorageUrl(value)
       && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/stores\/[^/]+$/i.test(value)) {
-      throw new Error("invalid");
+      throw new Error(creating ? "documents" : "invalid");
     }
   }
   return { values, category_ids };
@@ -1398,8 +1407,126 @@ export async function createAdminStore(form: FormData): Promise<{ ok: boolean; i
     revalidatePath("/admin/stores"); revalidatePath("/admin/merchants");
     return { ok: true, id: data };
   } catch (error) {
-    return { ok: false, error: error instanceof SyntaxError ? "invalid" : "invalid" };
+    if (error instanceof Error && ["required", "category", "email", "phone", "documents", "length"].includes(error.message)) {
+      return { ok: false, error: error.message };
+    }
+    if (error instanceof SyntaxError || error instanceof Error && error.message === "invalid") {
+      return { ok: false, error: "invalid" };
+    }
+    console.error("[admin/create-store] Validation or RPC handling failed", {
+      message: error instanceof Error ? error.message : "unknown error",
+    });
+    return { ok: false, error: "save" };
   }
+}
+
+export async function createAdminStoreOwner(form: FormData): Promise<{
+  ok: boolean;
+  owner?: { id: string; full_name: string; email: string; phone: string | null };
+  created?: boolean;
+  error?: string;
+}> {
+  const { db, user } = await requireAdminPermission("stores.manage", "/admin");
+  const fullName = String(form.get("owner_name") || "").trim();
+  const email = String(form.get("email") || "").trim().toLowerCase();
+  if (!fullName || fullName.length > 120 || email.length > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ok: false, error: "invalid" };
+  }
+
+  const admin = createAdminClient();
+  if (!admin) return { ok: false, error: "setup" };
+
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://matjark.store";
+  let redirectTo: string;
+  try {
+    const callback = new URL("/auth/callback", appUrl);
+    if (!["http:", "https:"].includes(callback.protocol)) return { ok: false, error: "setup" };
+    callback.searchParams.set("next", "/become-merchant");
+    redirectTo = callback.toString();
+  } catch {
+    return { ok: false, error: "setup" };
+  }
+
+  const { data: invited, error: inviteError } = await admin.auth.admin.inviteUserByEmail(email, {
+    data: { full_name: fullName },
+    redirectTo,
+  });
+  let owner: { id: string; full_name: string | null; email: string; phone: string | null } | null = null;
+  let created = false;
+
+  if (inviteError?.code === "email_exists") {
+    const { data: existingProfile, error: profileLookupError } = await admin
+      .from("profiles")
+      .select("id,full_name,email,phone,role,is_active")
+      .eq("email", email)
+      .maybeSingle();
+    if (profileLookupError) {
+      console.error("[admin/create-store-owner] Existing profile lookup failed", { code: profileLookupError.code });
+      return { ok: false, error: "profile" };
+    }
+    if (!existingProfile || existingProfile.role !== "vendor" || !existingProfile.is_active) {
+      return { ok: false, error: "exists" };
+    }
+    const { data: existingStore, error: storeLookupError } = await admin
+      .from("vendors")
+      .select("id")
+      .eq("owner_id", existingProfile.id)
+      .maybeSingle();
+    if (storeLookupError) {
+      console.error("[admin/create-store-owner] Existing store lookup failed", { code: storeLookupError.code });
+      return { ok: false, error: "profile" };
+    }
+    if (existingStore) return { ok: false, error: "exists" };
+    owner = {
+      id: existingProfile.id,
+      full_name: existingProfile.full_name,
+      email: existingProfile.email,
+      phone: existingProfile.phone,
+    };
+  } else {
+    if (inviteError || !invited.user) {
+      console.error("[admin/create-store-owner] Invitation failed", { code: inviteError?.code });
+      return { ok: false, error: "invite" };
+    }
+
+    const { data: profile, error: profileError } = await admin
+      .from("profiles")
+      .update({ full_name: fullName, role: "vendor", is_active: true })
+      .eq("id", invited.user.id)
+      .select("id,full_name,email,phone")
+      .maybeSingle();
+    if (profileError || !profile) {
+      const { error: cleanupError } = await admin.auth.admin.deleteUser(invited.user.id);
+      if (cleanupError) {
+        console.error("[admin/create-store-owner] Failed to remove incomplete invited user", { code: cleanupError.code });
+      }
+      console.error("[admin/create-store-owner] Profile activation failed", { code: profileError?.code });
+      return { ok: false, error: "profile" };
+    }
+    owner = profile;
+    created = true;
+    const { error: auditError } = await db.from("audit_logs").insert({
+      actor_id: user.id,
+      action: "merchant_account_invited",
+      entity_type: "profile",
+      entity_id: profile.id,
+      metadata: { email, role: "vendor" },
+    });
+    if (auditError) console.error("[admin/create-store-owner] Audit log failed", { code: auditError.code });
+    revalidatePath("/admin/employees");
+  }
+
+  if (!owner) return { ok: false, error: "profile" };
+  return {
+    ok: true,
+    created,
+    owner: {
+      id: owner.id,
+      full_name: owner.full_name || fullName,
+      email: owner.email || email,
+      phone: owner.phone,
+    },
+  };
 }
 
 export async function setAdminStoreApproval(form: FormData) {

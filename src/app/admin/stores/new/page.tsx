@@ -13,7 +13,7 @@ export default async function NewAdminStorePage() {
   ]);
   return <>
     <h1 className="text-2xl font-black">إضافة متجر</h1>
-    <p className="mt-2 text-sm text-[var(--muted)]">اختر حساب تاجر نشطاً موجوداً. ينشأ المتجر قيد المراجعة ولا يصبح ظاهراً للعملاء قبل اعتماده.</p>
+    <p className="mt-2 text-sm text-[var(--muted)]">اختر حساب تاجر موجوداً أو أنشئ حساباً جديداً بالبريد الإلكتروني. ينشأ المتجر قيد المراجعة ولا يظهر للعملاء قبل اعتماده.</p>
     {categoryError || ownerError ? <p role="alert" className="mt-4 rounded-xl bg-orange-50 p-4 text-sm">تعذر تحميل التصنيفات أو حسابات المالكين. أعد المحاولة أو تحقق من صلاحيات إدارة المتاجر.</p> : null}
     <div className="mt-5">
       <NewStoreForm categories={(categories ?? []) as Category[]} owners={(owners ?? []) as StoreOwner[]}/>
