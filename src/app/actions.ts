@@ -8,6 +8,7 @@ import { isInventoryMode } from "@/lib/inventory";
 import { normalizeBannerTarget } from "@/lib/banner-target";
 import { EDITABLE_ORDER_STATUSES } from "@/lib/order-workflow";
 import { isValidStorePhone, normalizeStorePhone } from "@/lib/phone";
+import { parseBannerDateTime, parseUpdatedBannerDateTime } from "@/lib/banner-datetime";
 
 function isProjectStorageUrl(value: string) { try { const configured = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL; return Boolean(configured && new URL(value).origin === new URL(configured).origin); } catch { return false; } }
 function isCompatibleImageUrl(value: string) { try { const parsed = new URL(value); return parsed.protocol === "https:" && !parsed.username && !parsed.password || isProjectStorageUrl(value); } catch { return false; } }
@@ -234,9 +235,10 @@ export async function createBanner(form: FormData) {
   const target = normalizeBannerTarget(String(form.get("target_url") || "").trim(), process.env.NEXT_PUBLIC_APP_URL || "https://matjark.store");
   const startsRaw = String(form.get("starts_at") || "").trim();
   const endsRaw = String(form.get("ends_at") || "").trim();
+  const timezoneOffsetMinutes = Number(form.get("timezone_offset_minutes") || 0);
   const duration = Number(form.get("display_duration_seconds") || 6);
-  const startsAt = startsRaw ? new Date(startsRaw) : null;
-  const endsAt = endsRaw ? new Date(endsRaw) : null;
+  const startsAt = parseBannerDateTime(startsRaw, timezoneOffsetMinutes);
+  const endsAt = parseBannerDateTime(endsRaw, timezoneOffsetMinutes);
   const sort = Number(form.get("sort_order") || 0);
   if (target === undefined) redirect("/admin/banners?error=target");
   const validationError = getBannerValidationError({ title, desktop, mobile, sort, duration, startsAt, endsAt });
@@ -260,8 +262,11 @@ export async function updateBanner(form: FormData) {
   const target = normalizeBannerTarget(String(form.get("target_url") || "").trim(), process.env.NEXT_PUBLIC_APP_URL || "https://matjark.store");
   const startsRaw = String(form.get("starts_at") || "").trim();
   const endsRaw = String(form.get("ends_at") || "").trim();
-  const startsAt = startsRaw ? new Date(startsRaw) : null;
-  const endsAt = endsRaw ? new Date(endsRaw) : null;
+  const timezoneOffsetMinutes = Number(form.get("timezone_offset_minutes") || 0);
+  const originalStartsAt = String(form.get("original_starts_at") || "");
+  const originalEndsAt = String(form.get("original_ends_at") || "");
+  const startsAt = parseUpdatedBannerDateTime(startsRaw, originalStartsAt, timezoneOffsetMinutes);
+  const endsAt = parseUpdatedBannerDateTime(endsRaw, originalEndsAt, timezoneOffsetMinutes);
   const duration = Number(form.get("display_duration_seconds"));
   const sort = Number(form.get("sort_order"));
   if (target === undefined) redirect(`/admin/banners?error=target${editQuery}`);
@@ -1327,13 +1332,22 @@ export async function updateAdminStore(form: FormData): Promise<{ ok: boolean; e
       p_category_ids: category_ids,
       p_owner_id: owner_id,
     });
-    if (error) return { ok: false, error: error.code === "23505" ? "duplicate" : "save" };
+    if (error) {
+      if (error.code === "23505") return { ok: false, error: "duplicate" };
+      if (error.code === "23514" && error.message.includes("Select one destination category")) {
+        return { ok: false, error: "category_target" };
+      }
+      return { ok: false, error: "save" };
+    }
     const slug = String(values.slug || "");
     revalidatePath("/admin/stores"); revalidatePath(`/admin/stores/${id}`);
     revalidatePath("/stores");
     if (currentStore.slug) revalidatePath(`/stores/${currentStore.slug}`);
     if (slug) revalidatePath(`/stores/${slug}`);
-    revalidatePath("/categories");
+    revalidatePath("/categories"); revalidatePath("/categories/[slug]", "page");
+    revalidatePath("/admin/categories"); revalidatePath("/admin/products");
+    revalidatePath("/products"); revalidatePath("/products/[slug]", "page");
+    revalidatePath("/search");
     revalidatePath("/sitemap.xml");
     return { ok: true };
   } catch (error) {

@@ -1,5 +1,5 @@
 begin;
-select plan(22);
+select plan(24);
 
 select has_column('public', 'vendors', 'additional_phones', 'vendors can store additional contact numbers');
 select has_column('public', 'vendors', 'city', 'vendors can store the locality');
@@ -45,9 +45,25 @@ select ok(
 );
 
 select ok(
-  position('update public.products' in lower(pg_get_functiondef('public.update_admin_store_details(uuid,jsonb,uuid[],uuid)'::regprocedure))) = 0
+  position('update public.products p' in lower(pg_get_functiondef('public.update_admin_store_details(uuid,jsonb,uuid[],uuid)'::regprocedure))) > 0
+    and position('set category_id = v_replacement_category_id' in lower(pg_get_functiondef('public.update_admin_store_details(uuid,jsonb,uuid[],uuid)'::regprocedure))) > 0
+    and position('p.vendor_id = p_vendor_id' in lower(pg_get_functiondef('public.update_admin_store_details(uuid,jsonb,uuid[],uuid)'::regprocedure))) > 0
+    and position('p.admin_deleted_at is null' in lower(pg_get_functiondef('public.update_admin_store_details(uuid,jsonb,uuid[],uuid)'::regprocedure))) > 0
     and position('update public.orders' in lower(pg_get_functiondef('public.update_admin_store_details(uuid,jsonb,uuid[],uuid)'::regprocedure))) = 0,
-  'store edits never rewrite product or order ownership'
+  'store category transfers reassign active product categories without changing product or order ownership'
+);
+
+select ok(
+  position('insert into public.vendor_categories' in lower(pg_get_functiondef('public.update_admin_store_details(uuid,jsonb,uuid[],uuid)'::regprocedure)))
+    < position('update public.products p' in lower(pg_get_functiondef('public.update_admin_store_details(uuid,jsonb,uuid[],uuid)'::regprocedure)))
+    and position('update public.products p' in lower(pg_get_functiondef('public.update_admin_store_details(uuid,jsonb,uuid[],uuid)'::regprocedure)))
+    < position('delete from public.vendor_categories' in lower(pg_get_functiondef('public.update_admin_store_details(uuid,jsonb,uuid[],uuid)'::regprocedure))),
+  'destination category links exist before product reassignment and old links are removed afterward'
+);
+
+select ok(
+  position('p.admin_deleted_at is null' in lower(pg_get_functiondef('public.prevent_removing_used_vendor_category()'::regprocedure))) > 0,
+  'archived products do not block removal of a store category link'
 );
 
 select ok(

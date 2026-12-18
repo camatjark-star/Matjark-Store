@@ -4,12 +4,14 @@ import { useState } from "react";
 import { createBanner } from "@/app/actions";
 import { ImageUploadField } from "@/components/media/image-upload-field";
 import { BannerSubmitButton } from "@/components/admin/banner-submit-button";
+import { BannerTimezoneOffsetField, captureBannerTimezoneOffset } from "@/components/admin/banner-timezone-offset-field";
 
 export function BannerForm() {
   const [pendingUploads, setPendingUploads] = useState(0);
   const onBusyChange = (busy: boolean) => setPendingUploads(current => Math.max(0, current + (busy ? 1 : -1)));
 
-  return <form action={createBanner} className="mt-5 grid gap-3 rounded-2xl border border-[var(--line)] p-4 sm:grid-cols-2">
+  return <form action={createBanner} onSubmit={event => captureBannerTimezoneOffset(event.currentTarget)} className="mt-5 grid gap-3 rounded-2xl border border-[var(--line)] p-4 sm:grid-cols-2">
+    <BannerTimezoneOffsetField/>
     <h2 className="font-extrabold sm:col-span-2">إضافة بنر</h2>
     <input name="title" required maxLength={160} placeholder="عنوان البنر" className="rounded-xl border border-[var(--line)] px-3 py-3" />
     <input name="sort_order" type="number" defaultValue="0" placeholder="الترتيب" className="rounded-xl border border-[var(--line)] px-3 py-3" />

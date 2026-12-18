@@ -68,15 +68,18 @@ export function StoreEditor({ store, categories, selected, owner, canTransfer = 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
+    const form = new FormData(event.currentTarget);
     if (canTransfer) {
-      const requestedOwner = String(new FormData(event.currentTarget).get("owner_id") || "");
+      const requestedOwner = String(form.get("owner_id") || "");
       if (requestedOwner && requestedOwner !== store.owner_id
         && !window.confirm("هل تؤكد نقل ملكية هذا المتجر؟ ستبقى المنتجات والطلبات والسجلات المالية مرتبطة بالمتجر.")) return;
     }
+    const requestedCategories = form.getAll("category_ids").map(String);
+    if (selected.some((categoryId) => !requestedCategories.includes(categoryId))
+      && !window.confirm("سيتم نقل المنتجات المرتبطة بالقسم المستبعد إلى القسم الجديد، مع الحفاظ على بيانات المنتجات والطلبات. هل تريد المتابعة؟")) return;
 
     setBusy(true);
     setMessage("");
-    const form = new FormData(event.currentTarget);
     const uploadedUrls: string[] = [];
     try {
       for (const key of ["logo_file", "banner_file"]) {
@@ -97,6 +100,8 @@ export function StoreEditor({ store, categories, selected, owner, canTransfer = 
             ? "تحقق من اسم المتجر وصيغ التواصل واختر تصنيفاً واحداً على الأقل."
             : saved.error === "slug"
               ? "أدخل معرّفاً صالحاً يتكوّن من أحرف إنجليزية وأرقام وشرطات."
+              : saved.error === "category_target"
+                ? "اختر تصنيفاً جديداً واحداً لنقل المنتجات المرتبطة بالقسم المستبعد إليه؛ لم تُحفظ التعديلات."
             : "تعذر الحفظ. لم تتغير البيانات؛ تحقق من الصلاحيات والاتصال ثم أعد المحاولة.");
         return;
       }
@@ -166,6 +171,7 @@ export function StoreEditor({ store, categories, selected, owner, canTransfer = 
       </label>
       <fieldset className="grid gap-2 sm:col-span-2">
         <legend className="text-sm font-bold">تصنيف المتجر</legend>
+        <p className="text-xs font-normal text-[var(--muted)]">عند نقل المتجر من قسم، تنتقل المنتجات المرتبطة بالقسم المستبعد إلى القسم الجديد؛ وتبقى بيانات المنتجات والطلبات كما هي.</p>
         {categories.map((category) => {
           const active = (category as Category & { is_active?: boolean }).is_active !== false;
           const checked = selected.includes(category.id);
