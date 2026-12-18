@@ -33,7 +33,7 @@ async function HomepageBanners() {
   try {
     const db=await createClient();
     const now = new Date().toISOString();
-    const {data,error}=await db.from("banners").select("id,title,image_desktop,image_mobile,target_url,display_duration_seconds").eq("is_active",true).or(`starts_at.is.null,starts_at.lte.${now}`).or(`ends_at.is.null,ends_at.gt.${now}`).order("sort_order").limit(6);
+    const {data,error}=await db.from("banners").select("id,title,image_desktop,image_mobile,target_url,display_duration_seconds").eq("is_active",true).or(`starts_at.is.null,starts_at.lte.${now}`).or(`ends_at.is.null,ends_at.gt.${now}`).order("sort_order").order("id").limit(100);
     if (error) throw error;
     banners = (data ?? []) as Banner[];
   } catch (error) {
