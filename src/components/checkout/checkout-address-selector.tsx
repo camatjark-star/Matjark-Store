@@ -34,5 +34,9 @@ export function CheckoutAddressSelector({
       <input name="customer_phone" type="tel" inputMode="tel" autoComplete="tel" dir="ltr" required minLength={7} maxLength={24} value={phone} onChange={(event) => setPhone(event.currentTarget.value)} placeholder="مثال: 01012345678 أو +201012345678" className="rounded-xl border border-[var(--line)] p-3 text-left font-normal" />
       <span className="text-xs font-normal text-[var(--muted)]">يُملأ تلقائيًا من العنوان أو معلومات التواصل في حسابك، ويمكنك تحديثه.</span>
     </label> : null}
+    {addresses.length ? <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-3 text-sm font-bold">
+      <input type="checkbox" name="address_confirmed" required className="mt-0.5 h-4 w-4 accent-[#f7941d]" />
+      <span>أؤكد أن عنوان التوصيل ورقم الهاتف أعلاه صحيحان وجاهزان للتسليم.</span>
+    </label> : null}
   </>;
 }

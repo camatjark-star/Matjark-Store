@@ -102,7 +102,8 @@ export default async function StorePage({ params, searchParams }: {
         <div className={`min-w-0 flex-1 ${banner ? "rounded-xl bg-white/90 p-3" : ""}`}>
           <h1 className="text-2xl font-black">{displayText(store.business_name)}</h1>
           <p className="mt-1 text-sm text-[var(--muted)]">{displayText(store.specialization) || displayText(category?.name)}</p>
-          <p className="mt-1 text-xs text-[var(--muted)]">{displayText(store.store_address)}</p>
+          {store.store_address ? <p className="mt-1 text-xs text-[var(--muted)]">{displayText(store.store_address)}</p> : null}
+          {store.phone ? <p className="mt-1 text-sm"><span className="font-bold text-[var(--muted)]">رقم التواصل: </span><a dir="ltr" href={`tel:${displayText(store.phone).replace(/\s+/g,"")}`} className="inline-block font-bold text-[var(--brand-orange)]">{displayText(store.phone)}</a></p> : null}
           {storeDescription ? <p className="mt-2 max-w-2xl text-sm leading-6">{storeDescription}</p> : null}
         </div>
       </div>

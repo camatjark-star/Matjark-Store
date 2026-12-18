@@ -74,6 +74,12 @@ export function CheckoutOrderForm({
   const [stagedReceiptPath, setStagedReceiptPath] = useState("");
   const [stagingReceipt, setStagingReceipt] = useState(false);
   const [localMessage, setLocalMessage] = useState("");
+  const submissionGuard = useRef(false);
+  const [submissionLocked, setSubmissionLocked] = useState(false);
+  const unlockSubmission = () => {
+    submissionGuard.current = false;
+    setSubmissionLocked(false);
+  };
 
   function discardStagedReceipt() {
     const path = stagePathRef.current;
@@ -111,25 +117,29 @@ export function CheckoutOrderForm({
   }
 
   async function submitReceipt(orderNumber: string, targets: ReceiptTarget[], stagePath: string): Promise<FormState> {
+    const receiptFailed = (message: string): FormState => {
+      unlockSubmission();
+      return { kind: "receipt_failed", message, orderNumber, targets, stagePath };
+    };
     let file = receiptFile.current;
     if (!file) {
       try {
         const { data, error } = await createClient().storage.from("payment-receipts").download(stagePath);
-        if (error || !data) return { kind: "receipt_failed", message: "تعذر استعادة صورة الإيصال المؤقتة. اختر الصورة مجدداً للمحاولة.", orderNumber, targets, stagePath };
+        if (error || !data) return receiptFailed("تعذر استعادة صورة الإيصال المؤقتة. اختر الصورة مجدداً للمحاولة.");
         file = new File([data], "receipt", { type: data.type });
       } catch (error) {
         console.error("Could not restore staged payment receipt", error);
-        return { kind: "receipt_failed", message: "تعذر استعادة صورة الإيصال المؤقتة. اختر الصورة مجدداً للمحاولة.", orderNumber, targets, stagePath };
+        return receiptFailed("تعذر استعادة صورة الإيصال المؤقتة. اختر الصورة مجدداً للمحاولة.");
       }
     }
 
-    for (const [index, target] of targets.entries()) {
+    for (const target of targets) {
       try {
         const result = await uploadPaymentReceiptFile(file, target.orderId, target.paymentId);
-        if (!result.ok) return { kind: "receipt_failed", message: result.message, orderNumber, targets: targets.slice(index), stagePath };
+        if (!result.ok) return receiptFailed(result.message);
       } catch (error) {
         console.error("Payment receipt submission failed", error);
-        return { kind: "receipt_failed", message: "تعذر إرسال الإيصال بسبب خطأ مؤقت. أعد المحاولة دون إنشاء طلب جديد.", orderNumber, targets: targets.slice(index), stagePath };
+        return receiptFailed("تعذر إرسال الإيصال بسبب خطأ مؤقت. أعد المحاولة دون إنشاء طلب جديد.");
       }
     }
 
@@ -154,7 +164,7 @@ export function CheckoutOrderForm({
       if (transferMethods.has(method)) {
         const file = receiptFile.current;
         if (!stagePath) {
-          if (!file) return { kind: "error", message: "ارفع صورة إيصال التحويل قبل تأكيد الطلب." };
+          if (!file) { unlockSubmission(); return { kind: "error", message: "ارفع صورة إيصال التحويل قبل تأكيد الطلب." }; }
           stagePath = `staging/${userId}/${crypto.randomUUID()}.receipt`;
           setStagingReceipt(true);
           setLocalMessage("");
@@ -166,13 +176,13 @@ export function CheckoutOrderForm({
             });
             if (error) {
               console.error("Could not stage checkout payment receipt", { message: error.message });
-              return { kind: "error", message: "تعذر رفع صورة الإيصال مؤقتاً. تحقق من اتصالك ثم أعد المحاولة." };
+              unlockSubmission(); return { kind: "error", message: "تعذر رفع صورة الإيصال مؤقتاً. تحقق من اتصالك ثم أعد المحاولة." };
             }
             stagePathRef.current = stagePath;
             setStagedReceiptPath(stagePath);
           } catch (error) {
             console.error("Could not stage checkout payment receipt", error);
-            return { kind: "error", message: "تعذر رفع صورة الإيصال مؤقتاً. تحقق من اتصالك ثم أعد المحاولة." };
+            unlockSubmission(); return { kind: "error", message: "تعذر رفع صورة الإيصال مؤقتاً. تحقق من اتصالك ثم أعد المحاولة." };
           } finally {
             setStagingReceipt(false);
           }
@@ -188,7 +198,7 @@ export function CheckoutOrderForm({
         return { kind: "order_unknown", message: "تعذر تأكيد نتيجة الطلب. راجع طلباتك قبل محاولة إنشاء طلب جديد." };
       }
 
-      if (result.status === "error") return { kind: "error", message: getOrderErrorMessage(result.error) };
+      if (result.status === "error") { unlockSubmission(); return { kind: "error", message: getOrderErrorMessage(result.error) }; }
       if (result.paymentMethod === "cash") {
         router.push(`/checkout/success?order=${encodeURIComponent(result.orderNumber)}`);
         return initialState;
@@ -216,7 +226,7 @@ export function CheckoutOrderForm({
   const isRetryingReceipt = state.kind === "receipt_failed";
   const orderAlreadyCreated = state.kind === "receipt_failed" || state.kind === "receipt_unavailable" || state.kind === "receipt_cleanup_failed" || state.kind === "order_unknown";
 
-  return <form action={formAction} className="mt-6 grid gap-5 rounded-2xl border border-[var(--line)] p-5">
+  return <form action={formAction} onSubmit={(event) => { if (submissionGuard.current) { event.preventDefault(); return; } submissionGuard.current = true; setSubmissionLocked(true); }} className="mt-6 grid gap-5 rounded-2xl border border-[var(--line)] p-5">
     <input type="hidden" name="staged_receipt_path" value={stagedReceiptPath} />
     <section>
       <h2 className="font-extrabold">عنوان التوصيل</h2>
@@ -255,8 +265,8 @@ export function CheckoutOrderForm({
       {state.kind === "order_unknown" ? <Link href="/orders" className="mt-2 inline-block font-bold underline">مراجعة طلباتي</Link> : null}
     </div> : null}
 
-    {addresses.length && methods.length && state.kind !== "receipt_unavailable" && state.kind !== "receipt_cleanup_failed" && state.kind !== "order_unknown" ? <button type="submit" disabled={pending} className="w-full rounded-xl bg-[var(--brand-orange)] px-5 py-3 font-extrabold text-white disabled:opacity-60">
-      {pending ? (stagingReceipt ? "جارٍ رفع صورة الإيصال…" : isTransfer ? "جارٍ تأكيد الطلب وإرسال الإيصال…" : "جارٍ تأكيد الطلب…") : isRetryingReceipt ? "إعادة محاولة إرسال الإيصال" : isTransfer ? "رفع الإيصال وإتمام الطلب" : "تأكيد الطلب"}
+    {addresses.length && methods.length && state.kind !== "receipt_unavailable" && state.kind !== "receipt_cleanup_failed" && state.kind !== "order_unknown" ? <button type="submit" disabled={pending || submissionLocked} className="min-h-12 w-full rounded-xl bg-[var(--brand-orange)] px-5 py-3 font-extrabold text-white disabled:cursor-wait disabled:opacity-60">
+      {pending || submissionLocked ? (stagingReceipt ? "جارٍ رفع صورة الإيصال…" : isTransfer ? "جارٍ تأكيد الطلب وإرسال الإيصال…" : "جارٍ تأكيد الطلب…") : isRetryingReceipt ? "إعادة محاولة إرسال الإيصال" : isTransfer ? "رفع الإيصال وإتمام الطلب" : "تأكيد الطلب"}
     </button> : null}
   </form>;
 }

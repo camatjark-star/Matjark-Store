@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Archive, Bell, CheckCheck } from "lucide-react";
-import { archiveNotification, markAllNotificationsRead, markNotificationRead } from "@/app/actions";
 import { localized } from "@/lib/marketplace";
 import { createClient } from "@/lib/supabase/browser";
 import { subscribeToRealtimeTable } from "@/lib/supabase/realtime";
@@ -29,6 +28,7 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
   const [retrying, setRetrying] = useState(false);
   const refreshInFlight = useRef<Promise<boolean> | null>(null);
   const failureLogged = useRef(false);
+  const markingRead = useRef(new Set<string>());
 
   useEffect(() => {
     if (!open) return;
@@ -170,30 +170,71 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
 
   if (!userId) return null;
 
-  async function openNotification(item: InboxNotification) {
-    if (!item.is_read) {
-      const form = new FormData();
-      form.set("notification_id", item.id);
-      await markNotificationRead(form);
-      await refresh();
-    }
+  function openNotification(item: InboxNotification) {
     const href = typeof item.data?.href === "string" && item.data.href.startsWith("/") && !item.data.href.startsWith("//")
       ? item.data.href
       : item.data?.application_id ? "/admin/merchant-requests" : "/account/orders";
+    router.prefetch(href);
     setOpen(false);
+    if (!item.is_read) {
+      if (!markingRead.current.has(item.id)) {
+        markingRead.current.add(item.id);
+        setItems((current) => current.map((notification) => notification.id === item.id ? { ...notification, is_read: true } : notification));
+        setUnread((current) => Math.max(0, current - 1));
+        try {
+          const db = createClient();
+          void db.from("notifications").update({ is_read: true }).eq("id", item.id).eq("user_id", userId)
+            .then(({ error }) => {
+              markingRead.current.delete(item.id);
+              if (error) {
+                console.warn("Could not mark notification read.", error);
+                void refresh();
+              }
+            });
+        } catch (error) {
+          markingRead.current.delete(item.id);
+          console.warn("Could not mark notification read.", error);
+          void refresh();
+        }
+      }
+    }
     router.push(href);
   }
 
-  async function archive(item: InboxNotification) {
-    const form = new FormData();
-    form.set("notification_id", item.id);
-    await archiveNotification(form);
-    await refresh();
+  function archive(item: InboxNotification) {
+    setItems((current) => current.filter((notification) => notification.id !== item.id));
+    if (!item.is_read) setUnread((current) => Math.max(0, current - 1));
+    try {
+      const db = createClient();
+      void db.from("notifications").update({ is_archived: true }).eq("id", item.id).eq("user_id", userId)
+        .then(({ error }) => {
+          if (error) {
+            console.warn("Could not archive notification.", error);
+            void refresh();
+          }
+        });
+    } catch (error) {
+      console.warn("Could not archive notification.", error);
+      void refresh();
+    }
   }
 
-  async function markAllRead() {
-    await markAllNotificationsRead();
-    await refresh();
+  function markAllRead() {
+    setItems((current) => current.map((notification) => ({ ...notification, is_read: true })));
+    setUnread(0);
+    try {
+      const db = createClient();
+      void db.from("notifications").update({ is_read: true }).eq("user_id", userId).eq("is_archived", false).eq("is_read", false)
+        .then(({ error }) => {
+          if (error) {
+            console.warn("Could not mark notifications read.", error);
+            void refresh();
+          }
+        });
+    } catch (error) {
+      console.warn("Could not mark notifications read.", error);
+      void refresh();
+    }
   }
 
   function togglePanel() {
@@ -202,7 +243,7 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
       if (next) {
         setInitialLoading(items.length === 0);
         setRetrying(false);
-        void refresh();
+        if (items.length === 0) void refresh();
       }
       return next;
     });
