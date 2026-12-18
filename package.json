@@ -26,6 +26,8 @@
     "@supabase/supabase-js": "^2.120.0",
     "@tesseract.js-data/ara": "^1.0.0",
     "@tesseract.js-data/eng": "^1.0.0",
+    "@vercel/speed-insights": "^2.1.1",
+    "@vercel/speed-insights": "^2.1.1",
     "arabic-reshaper": "^1.1.0",
     "bidi-js": "^1.1.0",
     "exceljs": "^4.4.0",
