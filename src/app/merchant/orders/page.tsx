@@ -18,7 +18,7 @@ export default async function MerchantOrdersPage({ searchParams }: { searchParam
   const status = statuses.some((value) => value === params.status) ? params.status! : "all";
   const page = Math.max(1, Math.min(10000, Math.trunc(Number(params.page) || 1)));
   const size = 25;
-  let query = db.from("orders").select("id,order_number,status,total_amount,subtotal,tax_amount,delivery_fee,service_fee,tip_amount,discount_amount,coupon_code,created_at,notes,payment_method,payment_status,items:order_items(id,product_name,quantity,unit_price,tax_amount,discount_amount,total_amount)", { count: "exact" }).eq("vendor_id", vendor.id).order("created_at", { ascending: false });
+  let query = db.from("orders").select("id,order_number,status,total_amount,subtotal,tax_amount,delivery_fee,service_fee,tip_amount,discount_amount,coupon_code,created_at,notes,payment_method,payment_status,items:order_items(id,product_name,variant_name,quantity,unit_price,tax_amount,discount_amount,total_amount)", { count: "exact" }).eq("vendor_id", vendor.id).order("created_at", { ascending: false });
   if (q) query = query.ilike("order_number", `%${q}%`);
   if (status !== "all") query = query.eq("status", status);
   const { data, error, count } = await query.range((page - 1) * size, page * size - 1);

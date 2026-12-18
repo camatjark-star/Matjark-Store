@@ -3,6 +3,14 @@ import { formatCurrency } from "@/i18n";
 import type { InventoryMode } from "@/lib/inventory";
 
 export type Localized = string | Record<string, string> | null;
+export type ProductVariant = {
+  id: string;
+  name: Localized;
+  price_delta: number;
+  is_available: boolean;
+  is_default: boolean;
+  sort_order: number;
+};
 export type Product = {
   id: string;
   slug: string | null;
@@ -16,6 +24,7 @@ export type Product = {
   is_featured?: boolean;
   vendor_id: string;
   created_at: string;
+  variants?: ProductVariant[];
   vendor?: { business_name: string; status?: string; is_open?: boolean; inventory_mode?: InventoryMode } | { business_name: string; status?: string; is_open?: boolean; inventory_mode?: InventoryMode }[] | null;
 };
 export type Category = { id: string; name: Localized; slug: string; image_url: string | null };

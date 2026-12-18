@@ -42,11 +42,13 @@ function localTessdataPath() {
 export type ParsedProductRow = {
   name: string; price: string; stock_quantity: string; barcode: string; sku: string;
   description: string; category: string; cost: string; brand: string; unit: string; row_number: number; warnings: string[];
-  price_options?: string[]; source_sheet?: string;
+  price_options?: ParsedPriceOption[]; source_sheet?: string;
   stock_quantity_missing?: boolean;
   discount_price?: string; tax_rate?: string; preparation_minutes?: string; specifications_json?: string;
   images_json?: string; is_available?: string; is_featured?: string;
 };
+
+export type ParsedPriceOption = { name: string; price: string; is_default: boolean };
 
 export function normalizeImportDigits(value: string) {
   return value.replace(/[٠-٩]/g, (digit) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
@@ -63,12 +65,95 @@ export function normalizeImportNumber(value:string){
 
 export function parseImportPrices(value: string): string[] {
   if (!value.trim()) return [];
-  const parts = value
-    .split(/[\/،,;]/)
-    .map((part) => normalizeImportNumber(part))
-    .filter((part) => part !== '');
-  const unique = [...new Set(parts)];
-  return unique.filter((part) => /^\d+(?:\.\d{1,2})?$/.test(part) && Number(part) > 0);
+  return splitPriceTokens(value)
+    .map((part) => priceFromToken(part))
+    .filter((part): part is string => part !== null);
+}
+
+function splitPriceTokens(value: string) {
+  const normalized = normalizeImportDigits(value).trim();
+  if (/[\/،;|]/.test(normalized)) return normalized.split(/[\/،;|]/).map((part) => part.trim()).filter(Boolean);
+  if (normalized.includes(',')) {
+    if (/^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/.test(normalized) || /^\d+,\d{1,2}$/.test(normalized)) return [normalized];
+    return normalized.split(',').map((part) => part.trim()).filter(Boolean);
+  }
+  return [normalized];
+}
+
+function priceFromToken(value: string) {
+  const matches = [...normalizeImportDigits(value).matchAll(/\d[\d,]*(?:\.\d{1,2})?/g)];
+  const raw = matches.at(-1)?.[0];
+  if (!raw) return null;
+  const price = normalizeImportNumber(raw);
+  return /^\d+(?:\.\d{1,2})?$/.test(price) && Number(price) > 0 ? price : null;
+}
+
+function priceOptionName(value: string) {
+  const matches = [...normalizeImportDigits(value).matchAll(/\d[\d,]*(?:\.\d{1,2})?/g)];
+  const priceMatch = matches[matches.length - 1];
+  if (!priceMatch || priceMatch.index === undefined) return '';
+  return `${value.slice(0, priceMatch.index)} ${value.slice(priceMatch.index + priceMatch[0].length)}`
+    .replace(/(?:جنيه(?:ات)?|ج\.?م\.?|egp|le|pound|pounds|price|سعر)/giu, ' ')
+    .replace(/[=:：$€£]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function parseImportPriceOptions(value: string): ParsedPriceOption[] {
+  const tokens = splitPriceTokens(value);
+  if (tokens.length < 2) return [];
+  return tokens.flatMap((token, index) => {
+    const price = priceFromToken(token);
+    if (!price) return [];
+    return [{ name: priceOptionName(token) || `خيار مؤقت ${index + 1} (راجع الاسم)`, price, is_default: index === 0 }];
+  });
+}
+
+function duplicatePriceWarning(options: ParsedPriceOption[]) {
+  return new Set(options.map((option) => option.price)).size < options.length ? ['توجد خيارات بأسعار مكررة؛ راجعها قبل الاستيراد'] : [];
+}
+
+export function groupRepeatedPriceRows(rows: ParsedProductRow[]): ParsedProductRow[] {
+  const normalizeKey = (value: string) => value.normalize('NFKC').trim().replace(/\s+/g, ' ')
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '').toLocaleLowerCase();
+  const groups = new Map<string, ParsedProductRow[]>();
+  for (const row of rows) {
+    const key = `${normalizeKey(row.category)}\u0000${normalizeKey(row.name)}\u0000${row.barcode.trim()}\u0000${row.sku.trim()}`;
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+
+  const result: ParsedProductRow[] = [];
+  for (const group of groups.values()) {
+    const options = group.flatMap((row) => row.price_options?.length
+      ? row.price_options
+      : row.price ? [{ name: '', price: row.price, is_default: false }] : []);
+      if (group.length < 2 || new Set(options.map((option) => option.price)).size < 2) {
+        result.push(...group.map((row) => row.price_options?.length === 1 ? { ...row, price_options: [] } : row));
+      continue;
+    }
+
+    const namedOptions = options.map((option, index) => ({
+      ...option,
+      name: option.name.trim() || `خيار مؤقت ${index + 1} (راجع الاسم)`,
+      is_default: false,
+    }));
+    const preferredDefault = options.findIndex((option) => option.is_default);
+    namedOptions[preferredDefault >= 0 ? preferredDefault : 0].is_default = true;
+    const first = group[0];
+    const sourceSheets = [...new Set(group.map((row) => row.source_sheet).filter((sheet): sheet is string => Boolean(sheet)))];
+    result.push({
+      ...first,
+      price: namedOptions.find((option) => option.is_default)?.price ?? first.price,
+      price_options: namedOptions,
+      source_sheet: sourceSheets.length ? sourceSheets.join(', ') : first.source_sheet,
+      warnings: [...new Set([
+        ...group.flatMap((row) => row.warnings),
+        ...(group.some((row) => row.stock_quantity !== first.stock_quantity) ? ['راجع كمية المخزون بعد دمج صفوف خيارات السعر'] : []),
+        ...duplicatePriceWarning(namedOptions),
+      ])],
+    });
+  }
+  return result.map((row, index) => ({ ...row, row_number: index + 1 }));
 }
 
 const fieldAliases: Record<keyof Omit<ParsedProductRow, 'row_number' | 'warnings' | 'price_options' | 'source_sheet' | 'stock_quantity_missing'>, string[]> = {
@@ -95,6 +180,74 @@ fieldAliases.sku.push('\u0627\u0644\u0631\u0645\u0632');
 function fieldFor(value: string) {
   const key = canonical(value);
   return (Object.entries(fieldAliases).find(([, aliases]) => aliases.some((alias) => canonical(alias) === key))?.[0] ?? null) as keyof typeof fieldAliases | null;
+}
+
+type ImportTableHeader = {
+  fields: Map<keyof typeof fieldAliases, number>;
+  priceColumns: { index: number; label: string; labelColumn: number }[];
+};
+
+function isOptionNameHeader(value: string) {
+  return /^(?:size|option|variant|type|flavor|حجم|الحجم|المقاس|مقاس|الخيار|الاختيار|النوع|النكهة)$/iu.test(value.trim());
+}
+
+function optionPriceHeader(value: string) {
+  const header = value.trim();
+  if (fieldFor(header) === 'discount_price' || fieldFor(header) === 'cost') return null;
+  const priceHeader = /(?:السعر|سعر|price)/iu.test(header);
+  const knownOption = /^(?:xs|s|m|l|xl|xxl|small|medium|large|regular|family|personal|mini|half|full|صغير(?:ة)?|وسط|متوسط|كبير(?:ة)?|عادي|نصف|كامل|فردي|عائلي)(?:\s+\d+\s*(?:ml|l|kg|g|مل|لتر|كجم|جرام))?$/iu.test(header);
+  if (!priceHeader && !knownOption) return null;
+  const label = priceHeader
+    ? header.replace(/(?:sale|selling)?\s*price|السعر|سعر/giu, '').replace(/[:：()_-]+/g, ' ').trim()
+    : header;
+  return /^\d+$/.test(label) ? '' : label;
+}
+
+function getImportTableHeader(cells: string[]): ImportTableHeader | null {
+  const fields = new Map<keyof typeof fieldAliases, number>();
+  cells.forEach((cell, index) => {
+    const field = fieldFor(cell);
+    if (field && !fields.has(field)) fields.set(field, index);
+  });
+  if (!fields.has('name')) return null;
+  const priceColumns: ImportTableHeader['priceColumns'] = [];
+  cells.forEach((cell, index) => {
+    const label = optionPriceHeader(cell);
+    if (label === null) return;
+    let labelColumn = -1;
+    for (let previous = index - 1; previous >= 0; previous--) {
+      if (isOptionNameHeader(cells[previous])) {
+        labelColumn = previous;
+        break;
+      }
+    }
+    priceColumns.push({ index, label, labelColumn });
+  });
+  return priceColumns.length ? { fields, priceColumns } : null;
+}
+
+function tableRowPriceOptions(cells: string[], header: ImportTableHeader) {
+  const options: ParsedPriceOption[] = [];
+  for (const column of header.priceColumns) {
+    const raw = cells[column.index]?.trim() ?? '';
+    if (!raw) continue;
+    if (header.priceColumns.length === 1 && column.labelColumn < 0) {
+      options.push(...parseImportPriceOptions(raw));
+      continue;
+    }
+    const price = priceFromToken(raw);
+    if (!price) continue;
+    const rowLabel = column.labelColumn >= 0 ? cells[column.labelColumn]?.trim() : '';
+    options.push({ name: rowLabel || column.label, price, is_default: false });
+  }
+  if (options.length > 1) {
+    options.forEach((option, index) => {
+      if (!option.name) option.name = `خيار مؤقت ${index + 1} (راجع الاسم)`;
+      option.is_default = index === 0;
+    });
+    return options;
+  }
+  return options.some((option) => option.name) ? options : [];
 }
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -168,66 +321,72 @@ export function parseProductTable(text: string): ParsedProductRow[] {
   for (const block of labeledBlocks) {
     const labeled = parseLabeledProductRow(block);
     if (!labeled) continue;
-    const price = normalizeImportNumber(labeled.price);
+    const priceOptions = parseImportPriceOptions(labeled.price);
+    const price = priceOptions[0]?.price ?? priceFromToken(labeled.price) ?? '';
     const stock = normalizeImportDigits(labeled.stock_quantity).replace(/[^0-9.-]/g, '');
     const warnings: string[] = [];
     if (!price || !Number.isFinite(Number(price))) warnings.push('invalid price');
     if (stock === '' || !/^\d+$/.test(stock)) warnings.push('invalid quantity');
-    labeledRows.push({ ...labeled, name: cleanProductName(labeled.name), price, stock_quantity: stock, cost: normalizeImportNumber(labeled.cost), discount_price: normalizeImportNumber(labeled.discount_price), tax_rate: normalizeImportNumber(labeled.tax_rate), preparation_minutes: normalizeImportDigits(labeled.preparation_minutes).replace(/[^0-9]/g, ''), is_available: labeled.is_available.toLowerCase(), is_featured: labeled.is_featured.toLowerCase(), row_number: labeledRows.length + 1, warnings });
+    labeledRows.push({ ...labeled, name: cleanProductName(labeled.name), price, price_options: priceOptions, stock_quantity: stock, cost: normalizeImportNumber(labeled.cost), discount_price: normalizeImportNumber(labeled.discount_price), tax_rate: normalizeImportNumber(labeled.tax_rate), preparation_minutes: normalizeImportDigits(labeled.preparation_minutes).replace(/[^0-9]/g, ''), is_available: labeled.is_available.toLowerCase(), is_featured: labeled.is_featured.toLowerCase(), row_number: labeledRows.length + 1, warnings: [...warnings, ...duplicatePriceWarning(priceOptions)] });
   }
-  if (labeledRows.length) return labeledRows;
-  let headers: { field: keyof typeof fieldAliases; index: number }[] = [];
+  if (labeledRows.length) return groupRepeatedPriceRows(labeledRows);
+  let header: ImportTableHeader | null = null;
   const output: ParsedProductRow[] = [];
   let rowNumber = 0;
   for (const line of lines) {
     const normalizedLine = line.includes('\t') ? line : line.trim();
     const cells = normalizedLine.includes('\t') ? normalizedLine.split('\t').map((cell) => cell.trim()) : normalizedLine.split(/\s*\|\s*|\s{2,}/).map((cell) => cell.trim());
-    const recognized = cells.map((cell, index) => ({ field: fieldFor(cell), index })).filter((entry): entry is { field: keyof typeof fieldAliases; index: number } => entry.field !== null);
-    if (recognized.some((entry) => entry.field === 'name') && recognized.some((entry) => entry.field === 'price')) {
-      headers = recognized; continue;
+    const candidateHeader = getImportTableHeader(cells);
+    if (candidateHeader) {
+      header = candidateHeader;
+      continue;
     }
-    if (headers.length < 2) {
+    if (!header) {
       const labeled = parseLabeledProductRow(cells);
       if (!labeled) continue;
-      const price = normalizeImportNumber(labeled.price);
+      const priceOptions = parseImportPriceOptions(labeled.price);
+      const price = priceOptions[0]?.price ?? priceFromToken(labeled.price) ?? '';
       const stock = normalizeImportDigits(labeled.stock_quantity).replace(/[^0-9.-]/g, '');
       const warnings: string[] = [];
       if (!price || !Number.isFinite(Number(price))) warnings.push('invalid price');
       if (stock === '' || !/^\d+$/.test(stock)) warnings.push('invalid quantity');
       output.push({
-        ...labeled, price, stock_quantity: stock, cost: normalizeImportNumber(labeled.cost),
+        ...labeled, price, price_options: priceOptions, stock_quantity: stock, cost: normalizeImportNumber(labeled.cost),
         discount_price: normalizeImportNumber(labeled.discount_price), tax_rate: normalizeImportNumber(labeled.tax_rate),
         preparation_minutes: normalizeImportDigits(labeled.preparation_minutes).replace(/[^0-9]/g, ''),
         is_available: labeled.is_available.toLowerCase(), is_featured: labeled.is_featured.toLowerCase(),
-        row_number: ++rowNumber, warnings,
+        row_number: ++rowNumber, warnings: [...warnings, ...duplicatePriceWarning(priceOptions)],
       });
       continue;
     }
-    const cellsForRow = cells;
-    const requiredHeaderIndex = Math.max(...headers.filter(({ field }) => field === 'name' || field === 'price' || field === 'stock_quantity').map(({ index }) => index));
-    if (cellsForRow.length <= requiredHeaderIndex) continue;
-    const row = Object.fromEntries(headers.map(({ field, index }) => [field, cellsForRow[index] ?? ''])) as Record<keyof typeof fieldAliases, string>;
+    const requiredHeaderIndex = Math.max(...[...header.fields.values(), ...header.priceColumns.map(({ index }) => index)]);
+    if (cells.length <= requiredHeaderIndex) continue;
+    const fieldValue = (field: keyof typeof fieldAliases) => {
+      const index = header?.fields.get(field);
+      return index === undefined ? '' : cells[index] ?? '';
+    };
     rowNumber++;
-    const name = cleanProductName(row.name ?? '');
-    const price = normalizeImportNumber(row.price ?? '');
-    const stock = normalizeImportDigits(row.stock_quantity ?? '').replace(/[^0-9.-]/g, '');
+    const name = cleanProductName(fieldValue('name'));
+    const priceOptions = tableRowPriceOptions(cells, header);
+    const price = priceOptions[0]?.price ?? header.priceColumns.map(({ index }) => priceFromToken(cells[index] ?? '')).find((value) => value !== null) ?? '';
+    const stock = normalizeImportDigits(fieldValue('stock_quantity')).replace(/[^0-9.-]/g, '');
     const warnings:string[]=[];
     if(!name)warnings.push('اسم المنتج مفقود');
     if(name.length>160)warnings.push('اسم المنتج يتجاوز الحد المسموح');
     if(!price||!Number.isFinite(Number(price)))warnings.push('السعر مفقود أو غير واضح');
-    if(stock===''||!/^\d+$/.test(stock))warnings.push('الكمية مفقودة أو غير صحيحة');
+    if (priceOptions.length > 1) warnings.push(...duplicatePriceWarning(priceOptions));
     output.push({
-      name, price, stock_quantity: stock, barcode: row.barcode?.trim() ?? '', sku: row.sku?.trim() ?? '',
-      description: row.description?.trim() ?? '', category: row.category?.trim() ?? '', cost: normalizeImportNumber(row.cost ?? ''),
-      brand: row.brand?.trim() ?? '', unit: row.unit?.trim() ?? '',
-      discount_price: normalizeImportNumber(row.discount_price ?? ''), tax_rate: normalizeImportNumber(row.tax_rate ?? ''),
-      preparation_minutes: normalizeImportDigits(row.preparation_minutes ?? '').replace(/[^0-9]/g, ''),
-      specifications_json: row.specifications_json?.trim() ?? '', images_json: row.images_json?.trim() ?? '',
-      is_available: row.is_available?.trim().toLowerCase() ?? '', is_featured: row.is_featured?.trim().toLowerCase() ?? '',
+      name, price, price_options: priceOptions, stock_quantity: stock, barcode: fieldValue('barcode').trim(), sku: fieldValue('sku').trim(),
+      description: fieldValue('description').trim(), category: fieldValue('category').trim(), cost: normalizeImportNumber(fieldValue('cost')),
+      brand: fieldValue('brand').trim(), unit: fieldValue('unit').trim(),
+      discount_price: normalizeImportNumber(fieldValue('discount_price')), tax_rate: normalizeImportNumber(fieldValue('tax_rate')),
+      preparation_minutes: normalizeImportDigits(fieldValue('preparation_minutes')).replace(/[^0-9]/g, ''),
+      specifications_json: fieldValue('specifications_json').trim(), images_json: fieldValue('images_json').trim(),
+      is_available: fieldValue('is_available').trim().toLowerCase(), is_featured: fieldValue('is_featured').trim().toLowerCase(),
       row_number: rowNumber, warnings,
     });
   }
-  return output;
+  return groupRepeatedPriceRows(output);
 }
 
 function excelCellText(value: unknown): string {
@@ -260,47 +419,42 @@ export async function extractProductRowsFromExcel(bytes: Uint8Array) {
 
     textLength += matrix.reduce((sum, row) => sum + (row?.join(' ').length ?? 0), 0);
     let headerRow = -1;
-    let nameColumn = -1;
-    let priceColumn = -1;
-    let stockColumn = -1;
-    let columnFields: (keyof typeof fieldAliases | null)[] = [];
+    let tableHeader: ImportTableHeader | null = null;
     for (let y = 0; y < matrix.length; y++) {
       const row = matrix[y];
       if (!row) continue;
-      const nameIndex = row.findIndex((cell) => ['الصنف','اسم الصنف','المنتج','اسم المنتج','product','product name','item','item name','name'].some((alias) => canonical(alias) === canonical(cell)));
-      const priceIndex = row.findIndex((cell) => /السعر|سعر(?:\s*البيع)?|sale\s*price|selling\s*price|price/iu.test(cell));
-      const stockIndex = row.findIndex((cell) => /^(?:الكمية|المخزون|quantity|qty|stock)$/iu.test(canonical(cell)));
-      if (nameIndex >= 0 && priceIndex >= 0) {
+      const candidate = getImportTableHeader(row);
+      if (candidate) {
         headerRow = y;
-        nameColumn = nameIndex;
-        priceColumn = priceIndex;
-        stockColumn = stockIndex;
-        columnFields = row.map((cell) => fieldFor(cell));
+        tableHeader = candidate;
         break;
       }
     }
-    if (headerRow < 0) continue;
+    if (headerRow < 0 || !tableHeader) continue;
 
     for (let y = headerRow + 1; y < matrix.length; y++) {
       const row = matrix[y];
       if (!row) continue;
-      const name = cleanProductName(row[nameColumn] ?? '');
+      const nameIndex = tableHeader.fields.get('name');
+      const name = cleanProductName(nameIndex === undefined ? '' : row[nameIndex] ?? '');
       if (!name) continue;
       if (/^(?:م|الإجمالي|المجموع|total)$/iu.test(name)) continue;
-      const rawPrice = row[priceColumn] ?? '';
-      const priceOptions = parseImportPrices(rawPrice);
-      const rawStock = stockColumn >= 0 ? normalizeImportDigits(row[stockColumn] ?? '').replace(/[^0-9]/g, '') : '';
+      const priceOptions = tableRowPriceOptions(row, tableHeader);
+      const price = priceOptions[0]?.price ?? tableHeader.priceColumns.map(({ index }) => priceFromToken(row[index] ?? '')).find((value) => value !== null) ?? '';
+      const stockIndex = tableHeader.fields.get('stock_quantity');
+      const rawStock = stockIndex === undefined ? '' : normalizeImportDigits(row[stockIndex] ?? '').replace(/[^0-9]/g, '');
       const stockQuantityMissing = !rawStock;
       const fieldValue = (field: keyof typeof fieldAliases) => {
-        const index = columnFields.findIndex((columnField) => columnField === field);
-        return index >= 0 ? row[index] ?? '' : '';
+        const index = tableHeader?.fields.get(field);
+        return index === undefined ? '' : row[index] ?? '';
       };
       const warnings: string[] = [];
-      if (!priceOptions.length) warnings.push('السعر مفقود أو غير واضح');
+      if (!price) warnings.push('السعر مفقود أو غير واضح');
+      if (priceOptions.length > 1) warnings.push(...duplicatePriceWarning(priceOptions));
 
       allRows.push({
         name,
-        price: priceOptions[0] ?? '',
+        price,
         price_options: priceOptions,
         stock_quantity: rawStock || '0',
         stock_quantity_missing: stockQuantityMissing,
@@ -334,7 +488,7 @@ export async function extractProductRowsFromExcel(bytes: Uint8Array) {
       if (fallback.length) return { rows: fallback, pageCount: workbook.worksheets.length, textLength: text.length };
     }
   }
-  return { rows: allRows, pageCount: workbook.worksheets.length, textLength };
+  return { rows: groupRepeatedPriceRows(allRows), pageCount: workbook.worksheets.length, textLength };
 }
 
 export function extractProductRowsFromLegacyExcel(bytes: Uint8Array) {
@@ -352,40 +506,36 @@ export function extractProductRowsFromLegacyExcel(bytes: Uint8Array) {
     }).map((row) => row.map((cell) => String(cell ?? '').trim()));
     textLength += matrix.reduce((sum, row) => sum + row.join(' ').length, 0);
     let headerRow = -1;
-    let nameColumn = -1;
-    let priceColumn = -1;
-    let stockColumn = -1;
-    let columnFields: (keyof typeof fieldAliases | null)[] = [];
+    let tableHeader: ImportTableHeader | null = null;
     for (let y = 0; y < matrix.length; y++) {
       const row = matrix[y];
-      const nameIndex = row.findIndex((cell) => ['الصنف','اسم الصنف','المنتج','اسم المنتج','product','product name','item','item name','name'].some((alias) => canonical(alias) === canonical(cell)));
-      const priceIndex = row.findIndex((cell) => /السعر|سعر(?:\s*البيع)?|sale\s*price|selling\s*price|price/iu.test(cell));
-      const stockIndex = row.findIndex((cell) => /^(?:الكمية|المخزون|quantity|qty|stock)$/iu.test(canonical(cell)));
-      if (nameIndex >= 0 && priceIndex >= 0) {
+      const candidate = getImportTableHeader(row);
+      if (candidate) {
         headerRow = y;
-        nameColumn = nameIndex;
-        priceColumn = priceIndex;
-        stockColumn = stockIndex;
-        columnFields = row.map((cell) => fieldFor(cell));
+        tableHeader = candidate;
         break;
       }
     }
-    if (headerRow < 0) continue;
+    if (headerRow < 0 || !tableHeader) continue;
     for (let y = headerRow + 1; y < matrix.length; y++) {
       const row = matrix[y];
       if (!row) continue;
-      const name = cleanProductName(row[nameColumn] ?? '');
+      const nameIndex = tableHeader.fields.get('name');
+      const name = cleanProductName(nameIndex === undefined ? '' : row[nameIndex] ?? '');
       if (!name || /^(?:م|الإجمالي|المجموع|total)$/iu.test(name)) continue;
-      const priceOptions = parseImportPrices(row[priceColumn] ?? '');
-      const rawStock = stockColumn >= 0 ? normalizeImportDigits(row[stockColumn] ?? '').replace(/[^0-9]/g, '') : '';
+      const priceOptions = tableRowPriceOptions(row, tableHeader);
+      const price = priceOptions[0]?.price ?? tableHeader.priceColumns.map(({ index }) => priceFromToken(row[index] ?? '')).find((value) => value !== null) ?? '';
+      const stockIndex = tableHeader.fields.get('stock_quantity');
+      const rawStock = stockIndex === undefined ? '' : normalizeImportDigits(row[stockIndex] ?? '').replace(/[^0-9]/g, '');
       const stockQuantityMissing = !rawStock;
       const fieldValue = (field: keyof typeof fieldAliases) => {
-        const index = columnFields.findIndex((columnField) => columnField === field);
-        return index >= 0 ? row[index] ?? '' : '';
+        const index = tableHeader?.fields.get(field);
+        return index === undefined ? '' : row[index] ?? '';
       };
+      const warnings = !price ? ['السعر مفقود أو غير واضح'] : priceOptions.length > 1 ? duplicatePriceWarning(priceOptions) : [];
       allRows.push({
         name,
-        price: priceOptions[0] ?? '',
+        price,
         price_options: priceOptions,
         stock_quantity: rawStock || '0',
         stock_quantity_missing: stockQuantityMissing,
@@ -405,12 +555,12 @@ export function extractProductRowsFromLegacyExcel(bytes: Uint8Array) {
         is_available: fieldValue('is_available').trim().toLowerCase() || 'true',
         is_featured: fieldValue('is_featured').trim().toLowerCase() || 'false',
         row_number: allRows.length + 1,
-        warnings: priceOptions.length ? [] : ['السعر مفقود أو غير واضح'],
+        warnings,
       });
     }
   }
   if (allRows.length > 10_000) throw new Error('Workbook exceeds import limits');
-  return { rows: allRows, pageCount: workbook.SheetNames.length, textLength };
+  return { rows: groupRepeatedPriceRows(allRows), pageCount: workbook.SheetNames.length, textLength };
 }
 
 export function normalizeProductPdfText(value: string) {

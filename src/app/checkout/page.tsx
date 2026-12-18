@@ -5,6 +5,7 @@ import { createAddress } from "@/app/actions";
 import { CheckoutOrderForm } from "@/components/checkout/checkout-order-form";
 import { createClient } from "@/lib/supabase/server";
 import { formatPrice } from "@/lib/marketplace";
+import { getEffectiveOptionPrice } from "@/lib/product-price-options";
 
 export const metadata: Metadata = { title: "إتمام الطلب", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
@@ -13,10 +14,30 @@ type Method = { id: "cash" | "vodafone_cash" | "instapay"; label: string; descri
 type Zone = { name: string; vendor_id: string | null; fee: number; min_order_amount: number; free_shipping_minimum: number | null; eta_days_min: number | null; eta_days_max: number | null };
 type Config = { minimum_order_amount: number; shipping_enabled: boolean; default_delivery_fee: number; free_shipping_enabled: boolean; free_shipping_minimum: number; methods: Method[]; zones: Zone[] };
 type Coupon = { discount_type: string; discount_value: number; min_order_amount: number; max_discount_amount: number | null; category_id: string | null; product_id: string | null };
-type CheckoutProduct = { id: string; category_id: string | null; price: number; discount_price: number | null; tax_rate: number };
-type CheckoutItem = { quantity: number; product: CheckoutProduct | CheckoutProduct[] | null; cart: { vendor_id: string; coupon: Coupon | Coupon[] | null } | { vendor_id: string; coupon: Coupon | Coupon[] | null }[] };
+type CheckoutVariant = { id: string; name: unknown; price_delta: number; is_available: boolean };
+type CheckoutProduct = { id: string; category_id: string | null; price: number; discount_price: number | null; tax_rate: number; variants?: CheckoutVariant[] };
+type CheckoutItem = { variant_id: string | null; quantity: number; variant: CheckoutVariant | CheckoutVariant[] | null; product: CheckoutProduct | CheckoutProduct[] | null; cart: { vendor_id: string; coupon: Coupon | Coupon[] | null } | { vendor_id: string; coupon: Coupon | Coupon[] | null }[] };
 
 function one<T>(value: T | T[] | null) { return Array.isArray(value) ? value[0] : value; }
+function currentUnitPrice(item: CheckoutItem, product: CheckoutProduct) {
+  const selected = one(item.variant);
+  const activeOptions = product.variants?.filter((variant) => variant.is_available) ?? [];
+  const variant = selected ?? (activeOptions.length === 1 ? activeOptions[0] : undefined);
+  return variant
+    ? getEffectiveOptionPrice(Number(product.price), product.discount_price === null ? null : Number(product.discount_price), Number(variant.price_delta))
+    : Number(product.discount_price && product.discount_price < product.price ? product.discount_price : product.price);
+}
+function itemRequiresOption(item: CheckoutItem) {
+  const product = one(item.product);
+  const selected = one(item.variant);
+  const allOptions = product?.variants ?? [];
+  const activeOptions = allOptions.filter((variant) => variant.is_available);
+  return allOptions.length > 0 && (
+    activeOptions.length === 0
+    || (activeOptions.length > 1 && !item.variant_id)
+    || (item.variant_id !== null && !selected?.is_available)
+  );
+}
 function couponDiscount(subtotal: number, coupon: Coupon | null) {
   if (!coupon || subtotal < Number(coupon.min_order_amount)) return 0;
   let discount = coupon.discount_type === "percentage" ? subtotal * Number(coupon.discount_value) / 100 : Math.min(subtotal, Number(coupon.discount_value));
@@ -31,19 +52,20 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   if (!user) redirect("/login?next=/checkout");
   const [{ data: addresses }, { data: rows }, { data: profile }, configResult] = await Promise.all([
     db.from("addresses").select("id,label,line1,city,phone,is_default").eq("user_id", user.id).order("is_default", { ascending: false }),
-    db.from("cart_items").select("quantity,product:products(id,category_id,price,discount_price,tax_rate),cart:carts!inner(vendor_id,coupon:coupons(discount_type,discount_value,min_order_amount,max_discount_amount,category_id,product_id))").eq("cart.user_id", user.id),
+    db.from("cart_items").select("variant_id,quantity,variant:product_variants!cart_items_variant_id_fkey(id,name,price_delta,is_available),product:products(id,category_id,price,discount_price,tax_rate,variants:product_variants!product_variants_product_id_fkey(id,name,price_delta,is_available)),cart:carts!inner(vendor_id,coupon:coupons(discount_type,discount_value,min_order_amount,max_discount_amount,category_id,product_id))").eq("cart.user_id", user.id),
     db.from("profiles").select("phone").eq("id", user.id).maybeSingle(),
     db.rpc("get_public_checkout_details"),
   ]);
   if (!rows?.length) redirect("/cart");
   const config = configResult.data as unknown as Config | null;
   const items = rows as unknown as CheckoutItem[];
+  if (items.some(itemRequiresOption)) redirect("/cart?error=price-option");
   const groups = new Map<string, { subtotal: number; eligibleSubtotal: number; tax: number; coupon: Coupon | null }>();
   for (const row of items) {
     const product = one(row.product);
     const cart = one(row.cart);
     if (!product || !cart) continue;
-    const unit = Number(product.discount_price && product.discount_price < product.price ? product.discount_price : product.price);
+    const unit = currentUnitPrice(row, product);
     const coupon = one(cart.coupon);
     const group = groups.get(cart.vendor_id) ?? { subtotal: 0, eligibleSubtotal: 0, tax: 0, coupon };
     group.subtotal += row.quantity * unit;

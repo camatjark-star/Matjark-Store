@@ -9,6 +9,7 @@ import { normalizeBannerTarget } from "@/lib/banner-target";
 import { EDITABLE_ORDER_STATUSES } from "@/lib/order-workflow";
 import { isValidStorePhone, normalizeStorePhone } from "@/lib/phone";
 import { parseBannerDateTime, parseUpdatedBannerDateTime } from "@/lib/banner-datetime";
+import { getDefaultProductPrice, parseProductPriceOptions, priceOptionsFitDiscount } from "@/lib/product-price-options";
 
 function isProjectStorageUrl(value: string) { try { const configured = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL; return Boolean(configured && new URL(value).origin === new URL(configured).origin); } catch { return false; } }
 function isCompatibleImageUrl(value: string) { try { const parsed = new URL(value); return parsed.protocol === "https:" && !parsed.username && !parsed.password || isProjectStorageUrl(value); } catch { return false; } }
@@ -452,32 +453,55 @@ export async function saveMerchantProduct(form: FormData): Promise<{ ok: boolean
   const internalCategoryId = String(form.get("vendor_product_category_id") || "").trim();
   const sku = String(form.get("sku") || "").trim().slice(0, 80);
   const barcode = String(form.get("barcode") || "").trim().slice(0, 80);
-  const price = Number(form.get("price"));
   const discount = String(form.get("discount_price") || "").trim();
+  const discountPrice = discount ? Number(discount) : null;
   const stockText = String(form.get("stock_quantity") ?? "");
   const tracksStock = vendor.inventory_mode === "tracked";
   const stock = Number(stockText);
   let images: unknown; let specifications: unknown = {};
-  try { images = JSON.parse(String(form.get("images_json") || "[]")); specifications = JSON.parse(String(form.get("specifications_json") || "{}")); } catch { return { ok: false, reason: "invalid" }; }
-  if (!name || !categoryId || (barcode && !/^[A-Za-z0-9._-]{3,80}$/.test(barcode)) || !Number.isFinite(price) || price <= 0 || (tracksStock && (!/^\d+$/.test(stockText) || !Number.isInteger(stock) || stock < 0)) || (discount && (!Number.isFinite(Number(discount)) || Number(discount) < 0 || Number(discount) >= price))) return { ok: false, reason: "invalid" };
+  let rawPriceOptions: unknown;
+  try {
+    images = JSON.parse(String(form.get("images_json") || "[]"));
+    specifications = JSON.parse(String(form.get("specifications_json") || "{}"));
+    rawPriceOptions = JSON.parse(String(form.get("price_options_json") || "[]"));
+  } catch { return { ok: false, reason: "invalid" }; }
+  const priceOptions = parseProductPriceOptions(rawPriceOptions);
+  if (!priceOptions) return { ok: false, reason: "price-options" };
+  const price = Number(getDefaultProductPrice(priceOptions) ?? form.get("price"));
+  if (!name || !categoryId || (barcode && !/^[A-Za-z0-9._-]{3,80}$/.test(barcode)) || !Number.isFinite(price) || price <= 0 || (tracksStock && (!/^\d+$/.test(stockText) || !Number.isInteger(stock) || stock < 0)) || (discount && (!Number.isFinite(Number(discount)) || Number(discount) < 0 || Number(discount) >= price)) || !priceOptionsFitDiscount(priceOptions, price, discountPrice)) return { ok: false, reason: "invalid" };
   if (!Array.isArray(images) || images.length > 5 || images.some((url) => typeof url !== "string" || !isProjectStorageUrl(url))) return { ok: false, reason: "images" };
   if (!specifications || typeof specifications !== "object" || Array.isArray(specifications)) return { ok: false, reason: "invalid" };
+  delete (specifications as Record<string, unknown>).price_options;
   const { data: assigned } = await db.from("vendor_categories").select("category_id").eq("vendor_id", vendor.id).eq("category_id", categoryId).maybeSingle();
   if (!assigned) return { ok: false, reason: "category" };
   if (internalCategoryId) {
     const { data: internalCategory } = await db.from("vendor_product_categories").select("id").eq("id", internalCategoryId).eq("vendor_id", vendor.id).eq("is_active", true).maybeSingle();
     if (!internalCategory) return { ok: false, reason: "internal-category" };
   }
-  const payload = { vendor_id: vendor.id, category_id: categoryId, vendor_product_category_id: internalCategoryId || null, name: { ar: name, en: name }, description: { ar: description, en: description }, sku: sku || null, barcode: barcode || null, price, discount_price: discount ? Number(discount) : null, ...(tracksStock ? { stock_quantity: stock } : {}), images, specifications, is_available: String(form.get("is_available") || "") === "true" };
-  let error: { message: string } | null = null;
-  if (id) {
-    const result = await db.from("products").update(payload).eq("id", id).eq("vendor_id", vendor.id).select("id").maybeSingle();
-    error = result.error; if (!error && !result.data) return { ok: false, reason: "missing" };
-  } else {
-    const result = await db.from("products").insert({ ...payload, slug: `${name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 55)}-${crypto.randomUUID().slice(0, 8)}` }).select("id").single();
-    error = result.error;
+  const { data: savedProductId, error } = await db.rpc("save_product_with_price_options", {
+    p_product_id: id || null,
+    p_vendor_id: vendor.id,
+    p_category_id: categoryId,
+    p_vendor_product_category_id: internalCategoryId || null,
+    p_name: { ar: name, en: name },
+    p_description: { ar: description, en: description },
+    p_sku: sku || null,
+    p_barcode: barcode || null,
+    p_price: price,
+    p_discount_price: discountPrice,
+    p_stock_quantity: tracksStock ? stock : null,
+    p_update_stock: tracksStock,
+    p_images: images,
+    p_specifications: specifications,
+    p_is_available: String(form.get("is_available") || "") === "true",
+    p_is_featured: null,
+    p_slug: id ? null : `${name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 55)}-${crypto.randomUUID().slice(0, 8)}`,
+    p_price_options: priceOptions,
+  });
+  if (error || !savedProductId) {
+    console.error("Merchant product save RPC failed", { code: error?.code, message: error?.message });
+    return { ok: false, reason: id ? "missing" : "save" };
   }
-  if (error) return { ok: false, reason: "save" };
   revalidatePath("/merchant/products"); revalidatePath("/products"); revalidatePath(`/stores/${vendor.id}`);
   return { ok: true };
 }
@@ -555,11 +579,20 @@ export async function saveAdminProduct(form: FormData): Promise<{ ok: boolean; r
   const id = String(form.get("product_id") || "").trim(); const vendorId = String(form.get("vendor_id") || "").trim();
   const categoryId = String(form.get("category_id") || "").trim(); const name = String(form.get("name") || "").trim().slice(0, 160);
   const description = String(form.get("description") || "").trim().slice(0, 4000); const sku = String(form.get("sku") || "").trim().slice(0, 80); const barcode = String(form.get("barcode") || "").trim().slice(0, 80);
-  const price = Number(form.get("price")); const discount = String(form.get("discount_price") || "").trim(); const stockText = String(form.get("stock_quantity") ?? ""); const stock = Number(stockText);
-  let images: unknown; let specifications: unknown;
-  try { images = JSON.parse(String(form.get("images_json") || "[]")); specifications = JSON.parse(String(form.get("specifications_json") || "{}")); } catch { return { ok: false, reason: "invalid" }; }
-  if (!vendorId || !categoryId || !name || (barcode && !/^[A-Za-z0-9._-]{3,80}$/.test(barcode)) || !Number.isFinite(price) || price <= 0 || (discount && (!Number.isFinite(Number(discount)) || Number(discount) < 0 || Number(discount) >= price))) return { ok: false, reason: "invalid" };
+  const discount = String(form.get("discount_price") || "").trim(); const discountPrice = discount ? Number(discount) : null; const stockText = String(form.get("stock_quantity") ?? ""); const stock = Number(stockText);
+  let images: unknown; let specifications: unknown; let rawPriceOptions: unknown;
+  try {
+    images = JSON.parse(String(form.get("images_json") || "[]"));
+    specifications = JSON.parse(String(form.get("specifications_json") || "{}"));
+    rawPriceOptions = JSON.parse(String(form.get("price_options_json") || "[]"));
+  } catch { return { ok: false, reason: "invalid" }; }
+  const priceOptions = parseProductPriceOptions(rawPriceOptions);
+  if (!priceOptions) return { ok: false, reason: "price-options" };
+  const price = Number(getDefaultProductPrice(priceOptions) ?? form.get("price"));
+  const internalCategoryId = String(form.get("vendor_product_category_id") || "").trim();
+  if (!vendorId || !categoryId || !name || (barcode && !/^[A-Za-z0-9._-]{3,80}$/.test(barcode)) || !Number.isFinite(price) || price <= 0 || (discount && (!Number.isFinite(Number(discount)) || Number(discount) < 0 || Number(discount) >= price)) || !priceOptionsFitDiscount(priceOptions, price, discountPrice)) return { ok: false, reason: "invalid" };
   if (!Array.isArray(images) || images.length > 5 || images.some((url) => typeof url !== "string" || !isProjectStorageUrl(url)) || !specifications || typeof specifications !== "object" || Array.isArray(specifications)) return { ok: false, reason: "invalid" };
+  delete (specifications as Record<string, unknown>).price_options;
   const [{ data: assignment }, { data: vendor }] = await Promise.all([
     db.from("vendor_categories").select("category_id").eq("vendor_id", vendorId).eq("category_id", categoryId).maybeSingle(),
     db.from("vendors").select("id,status,inventory_mode").eq("id", vendorId).maybeSingle(),
@@ -567,11 +600,30 @@ export async function saveAdminProduct(form: FormData): Promise<{ ok: boolean; r
   if (!assignment || vendor?.status !== "approved") return { ok: false, reason: "relationship" };
   const tracksStock = vendor.inventory_mode === "tracked";
   if (tracksStock && (!/^\d+$/.test(stockText) || !Number.isInteger(stock) || stock < 0)) return { ok: false, reason: "invalid" };
-  const payload = { vendor_id: vendorId, category_id: categoryId, name: { ar: name, en: name }, description: { ar: description, en: description }, sku: sku || null, barcode: barcode || null, price, discount_price: discount ? Number(discount) : null, ...(tracksStock ? { stock_quantity: stock } : {}), images, specifications, is_available: String(form.get("is_available") || "") === "true", is_featured: String(form.get("is_featured") || "") === "true" };
-  let error: { message: string } | null = null;
-  if (id) { const result = await db.from("products").update(payload).eq("id", id).select("id").maybeSingle(); error = result.error; if (!error && !result.data) return { ok: false, reason: "missing" }; }
-  else { const result = await db.from("products").insert({ ...payload, slug: `${name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 55)}-${crypto.randomUUID().slice(0, 8)}` }).select("id").single(); error = result.error; }
-  if (error) return { ok: false, reason: "save" };
+  const { data: savedProductId, error } = await db.rpc("save_product_with_price_options", {
+    p_product_id: id || null,
+    p_vendor_id: vendorId,
+    p_category_id: categoryId,
+    p_vendor_product_category_id: internalCategoryId || null,
+    p_name: { ar: name, en: name },
+    p_description: { ar: description, en: description },
+    p_sku: sku || null,
+    p_barcode: barcode || null,
+    p_price: price,
+    p_discount_price: discountPrice,
+    p_stock_quantity: tracksStock ? stock : null,
+    p_update_stock: tracksStock,
+    p_images: images,
+    p_specifications: specifications,
+    p_is_available: String(form.get("is_available") || "") === "true",
+    p_is_featured: String(form.get("is_featured") || "") === "true",
+    p_slug: id ? null : `${name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 55)}-${crypto.randomUUID().slice(0, 8)}`,
+    p_price_options: priceOptions,
+  });
+  if (error || !savedProductId) {
+    console.error("Admin product save RPC failed", { code: error?.code, message: error?.message });
+    return { ok: false, reason: id ? "missing" : "save" };
+  }
   revalidatePath("/admin/products"); revalidatePath("/products"); revalidatePath(`/stores/${vendorId}`); return { ok: true };
 }
 

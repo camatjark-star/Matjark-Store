@@ -3,12 +3,13 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Check, ChevronLeft, ChevronRight, Download, FileSpreadsheet, FileText, LoaderCircle, UploadCloud } from "lucide-react";
+import type { ProductPriceOption } from "@/lib/product-price-options";
 
 type Category = { id: string; name: unknown };
 type ImportRow = {
   name: string; price: string; stock_quantity: string; barcode: string; sku: string; description: string;
   category: string; cost: string; brand: string; unit: string; row_number: number; warnings: string[];
-  price_options: string[]; source_sheet: string;
+  price_options: ProductPriceOption[]; source_sheet: string;
   duplicate: boolean; existing: boolean; selected: boolean; category_id: string; imported: boolean;
   discount_price: string; tax_rate: string; preparation_minutes: string; specifications_json: string;
   images_json: string; is_available: string; is_featured: string;
@@ -40,8 +41,13 @@ function label(value: unknown) {
 function validRow(row: ImportRow) {
   const decimal = /^\d{1,10}(\.\d{1,2})?$/;
   const price = Number(row.price);
+  const activeOptions = row.price_options.filter((option) => option.is_available);
+  const validOptions = row.price_options.length <= 50
+    && row.price_options.every((option) => option.name.trim().length > 0 && option.name.trim().length <= 120
+      && decimal.test(option.price) && Number.isFinite(Number(option.price)) && Number(option.price) > 0)
+    && (!activeOptions.length || activeOptions.filter((option) => option.is_default).length === 1);
   return Boolean(row.name.trim()) && row.name.trim().length <= 160 && decimal.test(row.price) && Number.isFinite(price) && price > 0
-    && Boolean(row.category_name.trim());
+    && Boolean(row.category_name.trim()) && validOptions;
 }
 
 function importErrorMessage(value: unknown) {
@@ -116,7 +122,13 @@ export function ProductImportWizard({ stores, categories, history = [], apiBase 
       setRows((data.rows as Omit<ImportRow, "selected" | "category_id" | "imported">[]).map((row) => {
         const matches = categoriesByName.get(row.category.trim().toLocaleLowerCase()) ?? [];
         const category = categories.find((item) => item.id === row.category) ?? (matches.length === 1 ? matches[0] : undefined);
-        const priceOptions = Array.isArray(row.price_options) ? row.price_options : [];
+        const priceOptions: ProductPriceOption[] = Array.isArray(row.price_options) ? row.price_options.map((option, index) => ({
+          name: option.name,
+          price: option.price,
+          is_available: true,
+          is_default: option.is_default,
+          sort_order: index,
+        })) : [];
         return {
           ...row,
           price_options: priceOptions,
@@ -124,7 +136,7 @@ export function ProductImportWizard({ stores, categories, history = [], apiBase 
           discount_price: row.discount_price || "",
           tax_rate: row.tax_rate || "",
           preparation_minutes: row.preparation_minutes || "",
-          specifications_json: priceOptions.length > 1 ? JSON.stringify({ price_options: priceOptions }) : (row.specifications_json || ""),
+          specifications_json: row.specifications_json || "",
           images_json: row.images_json || "",
           is_available: row.is_available || "true",
           is_featured: row.is_featured || "false",
@@ -148,7 +160,14 @@ export function ProductImportWizard({ stores, categories, history = [], apiBase 
 
   function update(index: number, key: keyof ImportRow, value: string | boolean) {
     setRows((current) => {
-      const next = current.map((row, rowIndex) => rowIndex === index ? { ...row, [key]: value } : row);
+      const next = current.map((row, rowIndex) => {
+        if (rowIndex !== index) return row;
+        if (key === "price") {
+          const options = row.price_options.map((option) => option.is_default ? { ...option, price: String(value) } : option);
+          return { ...row, price: String(value), price_options: options };
+        }
+        return { ...row, [key]: value };
+      });
       if (key !== "barcode" && key !== "sku") return next;
       const firstRowForCode = new Map<string, number>();
       const duplicates = new Set<number>();
@@ -161,6 +180,53 @@ export function ProductImportWizard({ stores, categories, history = [], apiBase 
       });
       return next.map((row, rowIndex) => ({ ...row, duplicate: duplicates.has(rowIndex), existing: rowIndex === index ? false : row.existing }));
     });
+  }
+
+  function updatePriceOption(rowIndex: number, optionIndex: number, key: "name" | "price", value: string) {
+    setRows((current) => current.map((row, index) => {
+      if (index !== rowIndex) return row;
+      const price_options = row.price_options.map((option, currentOptionIndex) => currentOptionIndex === optionIndex ? { ...option, [key]: value } : option);
+      const defaultOption = price_options.find((option) => option.is_available && option.is_default);
+      return { ...row, price_options, price: defaultOption?.price ?? row.price };
+    }));
+  }
+
+  function addPriceOption(rowIndex: number) {
+    setRows((current) => current.map((row, index) => {
+      if (index !== rowIndex || row.price_options.length >= 50) return row;
+      const isDefault = !row.price_options.some((option) => option.is_available && option.is_default);
+      const price_options = [...row.price_options, {
+        name: `خيار مؤقت ${row.price_options.length + 1} (راجع الاسم)`,
+        price: "",
+        is_available: true,
+        is_default: isDefault,
+        sort_order: row.price_options.length,
+      }];
+      return { ...row, price_options, price: isDefault ? "" : row.price };
+    }));
+  }
+
+  function removePriceOption(rowIndex: number, optionIndex: number) {
+    setRows((current) => current.map((row, index) => {
+      if (index !== rowIndex) return row;
+      const removedDefault = row.price_options[optionIndex]?.is_default;
+      const price_options = row.price_options.filter((_, currentOptionIndex) => currentOptionIndex !== optionIndex)
+        .map((option, currentOptionIndex) => ({ ...option, sort_order: currentOptionIndex }));
+      if (removedDefault && price_options.length) price_options[0] = { ...price_options[0], is_default: true };
+      const defaultOption = price_options.find((option) => option.is_available && option.is_default);
+      return { ...row, price_options, price: defaultOption?.price ?? row.price };
+    }));
+  }
+
+  function setDefaultPriceOption(rowIndex: number, optionIndex: number) {
+    setRows((current) => current.map((row, index) => {
+      if (index !== rowIndex) return row;
+      const price_options = row.price_options.map((option, currentOptionIndex) => ({
+        ...option,
+        is_default: currentOptionIndex === optionIndex && option.is_available,
+      }));
+      return { ...row, price_options, price: price_options[optionIndex]?.price ?? row.price };
+    }));
   }
 
   async function commit() {
@@ -189,7 +255,17 @@ export function ProductImportWizard({ stores, categories, history = [], apiBase 
       try {
         const response = await fetch(`${apiBase}/commit`, {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ vendorId: selectedStore, fileName, batchNumber, batchCount, mode, rows: batch.map(({ row }) => row) }),
+          body: JSON.stringify({
+            vendorId: selectedStore,
+            fileName,
+            batchNumber,
+            batchCount,
+            mode,
+            rows: batch.map(({ row }) => ({
+              ...row,
+              price_options: row.price_options.length > 1 ? row.price_options : [],
+            })),
+          }),
         });
         const result = await response.json();
         if (!response.ok) {
@@ -271,10 +347,23 @@ export function ProductImportWizard({ stores, categories, history = [], apiBase 
         </div>
       </div> : null}
       <div className="mt-5 flex flex-wrap items-center gap-4 rounded-2xl bg-[var(--surface)] p-3 text-xs"><span className="font-extrabold">المنتجات الموجودة:</span><label className="flex items-center gap-1.5"><input type="radio" checked={mode === "skip"} onChange={() => setMode("skip")} />تخطيها</label><label className="flex items-center gap-1.5"><input type="radio" checked={mode === "update"} onChange={() => setMode("update")} />تحديثها بعد موافقتي</label><button type="button" onClick={() => setRows((current) => current.map((row) => row.imported ? row : { ...row, selected: validRow(row) && !row.duplicate }))} className="font-bold underline">تحديد الصالح</button><button type="button" onClick={() => setRows((current) => current.map((row) => ({ ...row, selected: false })))} className="font-bold underline">إلغاء التحديد</button></div>
-       {rows.length ? <div className="mt-4 overflow-x-auto rounded-2xl border border-[var(--line)]"><table className="min-w-[700px] w-full text-right text-xs"><thead className="bg-[var(--surface)]"><tr><th className="p-3">حفظ</th>{visibleProductFields.map((field) => <th key={field} className="p-3">{fieldLabel(field)}</th>)}<th className="p-3">القسم المكتشف تلقائياً</th><th className="p-3">الحالة</th></tr></thead><tbody>{pageRows.map((row, pageIndex) => {
+       {rows.length ? <div className="mt-4 overflow-x-auto rounded-2xl border border-[var(--line)]"><table className="min-w-[1120px] w-full text-right text-xs"><thead className="bg-[var(--surface)]"><tr><th className="p-3">حفظ</th>{visibleProductFields.map((field) => <th key={field} className="p-3">{fieldLabel(field)}</th>)}<th className="min-w-[420px] p-3">خيارات الأسعار</th><th className="p-3">القسم المكتشف تلقائياً</th><th className="p-3">الحالة</th></tr></thead><tbody>{pageRows.map((row, pageIndex) => {
         const index = page * PAGE_SIZE + pageIndex;
         const status = row.imported ? { text: "تم الحفظ", className: "text-green-700" } : row.duplicate ? { text: "تكرار داخل الملف", className: "text-amber-700" } : row.existing ? { text: "موجود مسبقاً", className: "text-amber-700" } : validRow(row) ? { text: "جاهز", className: "text-green-700" } : { text: "راجع الحقول", className: "text-red-700" };
-         return <tr key={`${row.row_number}-${index}`} className="border-t border-[var(--line)]"><td className="p-3"><input type="checkbox" checked={row.selected} disabled={row.imported} onChange={(event) => update(index, "selected", event.target.checked)} /></td>{visibleProductFields.map((field) => <td className="p-2" key={field}><input aria-label={`${fieldLabel(field)} ${row.row_number}`} value={row[field]} disabled={row.imported} onChange={(event) => update(index, field, event.target.value)} className="w-28 rounded-lg border border-[var(--line)] p-2" /></td>)}<td className="p-3"><span className="font-bold">{row.category_name}</span></td><td className={`p-3 font-bold ${status.className}`}>{status.text}</td></tr>;
+         const duplicatePrice = new Set(row.price_options.map((option) => option.price)).size < row.price_options.length;
+         return <tr key={`${row.row_number}-${index}`} className="border-t border-[var(--line)]"><td className="p-3"><input type="checkbox" checked={row.selected} disabled={row.imported} onChange={(event) => update(index, "selected", event.target.checked)} /></td>{visibleProductFields.map((field) => <td className="p-2" key={field}><input aria-label={`${fieldLabel(field)} ${row.row_number}`} value={row[field]} disabled={row.imported} onChange={(event) => update(index, field, event.target.value)} className="w-28 rounded-lg border border-[var(--line)] p-2" /></td>)}
+           <td className="p-2"><div className="grid min-w-[400px] gap-2">
+             {row.price_options.map((option, optionIndex) => <div key={`${option.sort_order}-${optionIndex}`} className="grid grid-cols-[minmax(120px,1fr)_100px_auto_auto] items-center gap-1.5 rounded-lg bg-[var(--surface)] p-1.5">
+               <input aria-label={`اسم خيار السعر ${optionIndex + 1} للمنتج ${row.name}`} value={option.name} disabled={row.imported} onChange={(event) => updatePriceOption(index, optionIndex, "name", event.target.value)} className="min-w-0 rounded-md border border-[var(--line)] bg-white p-2" />
+               <input aria-label={`سعر الخيار ${option.name || optionIndex + 1}`} inputMode="decimal" value={option.price} disabled={row.imported} onChange={(event) => updatePriceOption(index, optionIndex, "price", event.target.value)} className="w-full rounded-md border border-[var(--line)] bg-white p-2" />
+               <label className="flex items-center gap-1 whitespace-nowrap"><input type="radio" name={`default-price-${index}`} checked={option.is_default} disabled={row.imported} onChange={() => setDefaultPriceOption(index, optionIndex)} />افتراضي</label>
+               <button type="button" aria-label={`حذف خيار ${option.name}`} disabled={row.imported} onClick={() => removePriceOption(index, optionIndex)} className="rounded-md border border-[var(--line)] px-2 py-1.5 font-bold text-red-700">حذف</button>
+             </div>)}
+             <button type="button" disabled={row.imported || row.price_options.length >= 50} onClick={() => addPriceOption(index)} className="justify-self-start rounded-lg border border-[var(--line)] px-3 py-2 font-bold">+ إضافة خيار سعر</button>
+             {duplicatePrice ? <p role="alert" className="text-amber-800">تنبيه: توجد أسعار مكررة؛ راجع أسماء الخيارات.</p> : null}
+             {row.warnings.filter((warning) => !warning.includes("أسعار مكررة")).map((warning) => <p key={warning} className="text-amber-800">{warning}</p>)}
+           </div></td>
+           <td className="p-3"><span className="font-bold">{row.category_name}</span></td><td className={`p-3 font-bold ${status.className}`}>{status.text}</td></tr>;
       })}</tbody></table></div> : <p className="mt-4 rounded-2xl border border-dashed border-[var(--line)] p-7 text-center text-sm text-[var(--muted)]">لم يتم العثور على صفوف للعرض. يمكنك اختيار ملف آخر.</p>}
       {rows.length ? <div className="mt-3 flex items-center justify-between text-sm"><button type="button" disabled={page === 0} onClick={() => setPage((value) => Math.max(0, value - 1))} className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-[var(--line)] px-3 disabled:opacity-50"><ChevronRight size={15} />السابق</button><span>{(page + 1).toLocaleString("ar-EG")} / {pageCount.toLocaleString("ar-EG")}</span><button type="button" disabled={page + 1 >= pageCount} onClick={() => setPage((value) => Math.min(pageCount - 1, value + 1))} className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-[var(--line)] px-3 disabled:opacity-50">التالي<ChevronLeft size={15} /></button></div> : null}
       <div className="mt-5 flex flex-wrap justify-between gap-2 border-t border-[var(--line)] pt-4"><button type="button" disabled={busy} onClick={() => setStep(2)} className="min-h-11 rounded-xl border border-[var(--line)] px-4 text-sm font-bold">رجوع للملف</button><button type="button" disabled={busy || !stats.selected} onClick={() => void commit()} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[var(--brand-orange)] px-5 text-sm font-bold text-white disabled:opacity-50">{busy ? <><LoaderCircle size={16} className="animate-spin" />جارٍ حفظ الدفعة</> : `اعتماد ${stats.selected.toLocaleString("ar-EG")} منتج`}</button></div>

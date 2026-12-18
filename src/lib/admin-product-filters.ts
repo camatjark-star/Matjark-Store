@@ -9,6 +9,7 @@ export type AdminProductRow = {
   is_featured: boolean;
   created_at: string;
   vendor: { business_name: string } | { business_name: string }[] | null;
+  variants?: { id: string; is_available: boolean }[];
 };
 
 export function normalizeAdminProductFilters(q: unknown, state: unknown, page: unknown) {

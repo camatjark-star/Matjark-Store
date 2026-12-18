@@ -58,7 +58,8 @@ test('accepts name-and-price-only Excel sheets using sheet names as categories',
  assert.equal(result.rows[0].stock_quantity_missing,true);
  assert.equal(result.rows[0].barcode,'');
  assert.equal(result.rows[0].sku,'');
- assert.deepEqual(result.rows[2].price_options,['80','110','150']);
+ assert.deepEqual(result.rows[2].price_options?.map((option)=>option.price),['80','110','150']);
+ assert.match(result.rows[2].price_options?.[0].name ?? '',/خيار مؤقت/);
 });
 
 test('reads every menu category sheet and preserves repeated and multiple prices',async()=>{
@@ -68,7 +69,7 @@ test('reads every menu category sheet and preserves repeated and multiple prices
  const categories=[...new Set(result.rows.map((row)=>row.category))];
  assert.equal(result.pageCount,16);
  assert.equal(categories.length,15);
- assert.equal(result.rows.length,117);
+ assert.equal(result.rows.length,112);
  assert.ok(categories.includes('أرز باللبن'));
  assert.ok(categories.includes('مدلعة'));
  assert.ok(categories.includes('كنافة'));
@@ -76,11 +77,49 @@ test('reads every menu category sheet and preserves repeated and multiple prices
  assert.equal(result.rows.find((row)=>row.category==='أرز باللبن' && row.name==='سادة')?.price,'30');
  const knafeh=result.rows.filter((row)=>row.category==='كنافة');
  assert.equal(knafeh.find((row)=>row.name==='نابلسية')?.price_options?.length,6);
- assert.deepEqual(knafeh.find((row)=>row.name==='نابلسية')?.price_options,['80','110','150','200','250','300']);
+ assert.deepEqual(knafeh.find((row)=>row.name==='نابلسية')?.price_options?.map((option)=>option.price),['80','110','150','200','250','300']);
  const cakes=result.rows.filter((row)=>row.category==='تورت حسب الطلب' && row.name==='تورتة');
- assert.equal(cakes.length,6);
- assert.deepEqual(cakes.map((row)=>row.price),['180','250','300','350','400','450']);
- assert.equal(result.rows.filter((row)=>row.category==='أصناف حلو اللبن').every((row)=>row.price_options?.length),true);
+ assert.equal(cakes.length,1);
+ assert.deepEqual(cakes[0].price_options?.map((option)=>option.price),['180','250','300','350','400','450']);
+ assert.ok(result.rows.some((row)=>row.category==='أصناف حلو اللبن' && (row.price_options?.length ?? 0)>1));
+});
+test('groups exact repeated product rows into named price options without merging similar names or codes',async()=>{
+ const book=new ExcelJS.Workbook();
+ const sheet=book.addWorksheet('مشروبات');
+ sheet.addRow(['اسم المنتج','الحجم','السعر','الباركود']);
+ sheet.addRow(['كابتشينو','صغير',40,'']);
+ sheet.addRow(['كابتشينو','وسط',50,'']);
+ sheet.addRow(['كابتشينو','كبير',60,'']);
+ sheet.addRow(['كابتشينو مثلج','كبير',60,'']);
+ sheet.addRow(['كابتشينو','عائلي',70,'DIFFERENT']);
+ const result=await extractProductRowsFromExcel(new Uint8Array(await book.xlsx.writeBuffer()));
+ const cappuccino=result.rows.find((row)=>row.name==='كابتشينو');
+ assert.equal(cappuccino?.price,'40');
+ assert.deepEqual(cappuccino?.price_options?.map((option)=>[option.name,option.price]),[['صغير','40'],['وسط','50'],['كبير','60']]);
+ assert.equal(result.rows.some((row)=>row.name==='كابتشينو مثلج'),true);
+ assert.equal(result.rows.filter((row)=>row.name==='كابتشينو').length,2);
+});
+test('preserves same-price repeated products and warns on duplicate option prices',async()=>{
+ const book=new ExcelJS.Workbook();
+ const sheet=book.addWorksheet('قهوة');
+ sheet.addRow(['اسم المنتج','السعر']);
+ sheet.addRow(['قهوة تركي',40]);
+ sheet.addRow(['قهوة تركي',40]);
+ sheet.addRow(['لاتيه','صغير 40 / وسط 40 / كبير 60']);
+ const result=await extractProductRowsFromExcel(new Uint8Array(await book.xlsx.writeBuffer()));
+ assert.equal(result.rows.filter((row)=>row.name==='قهوة تركي').length,2);
+ const latte=result.rows.find((row)=>row.name==='لاتيه');
+ assert.deepEqual(latte?.price_options?.map((option)=>[option.name,option.price]),[['صغير','40'],['وسط','40'],['كبير','60']]);
+ assert.ok(latte?.warnings.some((warning)=>warning.includes('أسعار مكررة')));
+});
+test('reads labelled size columns in PDFs and keeps the single-price shape unchanged',()=>{
+ const rows=parseProductTable('Product  Size  Price\nLatte  Small  35\nLatte  Medium  45\nLatte  Large  55\nTea  Regular  20');
+ const latte=rows.find((row)=>row.name==='Latte');
+ assert.equal(latte?.price,'35');
+ assert.deepEqual(latte?.price_options?.map((option)=>[option.name,option.price]),[['Small','35'],['Medium','45'],['Large','55']]);
+ const tea=rows.find((row)=>row.name==='Tea');
+ assert.equal(tea?.price,'20');
+ assert.equal(tea?.price_options?.length,0);
 });
 test('round-trips Arabic product rows through Excel and PDF templates',async()=>{
  const rows=[{name:{ar:'قهوة عربية',en:'Arabic coffee'},description:{ar:'تحميص طازج'},price:120,discount_price:110,stock_quantity:10,barcode:'123456789',sku:'SAMPLE-001',category:{ar:'مشروبات'},tax_rate:14,preparation_minutes:5,images:['https://example.test/image.jpg'],specifications:{brand:'مثال'},is_available:true,is_featured:false}];

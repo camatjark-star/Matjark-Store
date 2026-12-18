@@ -115,12 +115,13 @@ export function AdminProductsList({
     {requestError ? <p role="alert" className="mt-4 rounded-xl bg-orange-50 p-4 text-sm">تعذر تحميل المنتجات.</p> : rows.length ? <AdminProductSelection key={listRevision} pageProductIds={rows.map((product) => product.id)} isSuperAdmin={isSuperAdmin}>
       <div className="mt-4 grid gap-2">{rows.map((product) => {
         const store = Array.isArray(product.vendor) ? product.vendor[0]?.business_name : product.vendor?.business_name;
+        const activeOptions = product.variants?.filter((option) => option.is_available).length ?? 0;
         return <article key={product.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--line)] p-3">
           <div className="flex min-w-0 items-center gap-3">
             <AdminProductSelectionCheckbox productId={product.id}/>
             <div className="min-w-0">
               <Link href={`/admin/products/${product.id}`} className="truncate text-sm font-bold hover:text-[var(--brand-orange)]">{productLabel(product.name)}</Link>
-              <p className="mt-1 text-xs text-[var(--muted)]">{displayText(store) || "متجر"} · {formatPrice(Number(product.price))}</p>
+              <p className="mt-1 text-xs text-[var(--muted)]">{displayText(store) || "متجر"} · {formatPrice(Number(product.price))}{activeOptions > 1 ? ` · ${activeOptions} خيارات أسعار` : ""}</p>
             </div>
           </div>
           <div className="flex flex-wrap gap-2">

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdminPermission } from "@/lib/auth";
+import { getDefaultProductPrice, parseProductPriceOptions } from "@/lib/product-price-options";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -50,13 +51,13 @@ export async function POST(request: NextRequest) {
       unit: text("unit", 80),
       cost: text("cost", 20),
       specifications_json: text("specifications_json", 10000),
-      price_options: Array.isArray(row.price_options) ? row.price_options.filter((item): item is string => typeof item === "string").slice(0, 50) : [],
+      price_options: Array.isArray(row.price_options) ? parseProductPriceOptions(row.price_options)?.map(({ name, price, is_available, is_default, sort_order }) => ({ name, price, is_available, is_default, sort_order })) : null,
       stock_quantity_missing: row.stock_quantity_missing === true,
       is_available: text("is_available", 10).toLowerCase(),
       is_featured: text("is_featured", 10).toLowerCase(),
     };
   });
-  if (rows.some((row) => !row || !row.name || !/^\d{1,10}(\.\d{1,2})?$/.test(row.price) || Number(row.price) <= 0 || !row.category_name || (row.category_id !== "" && !validUuid(row.category_id)) || (row.vendor_category_id !== "" && !validUuid(row.vendor_category_id)))) {
+  if (rows.some((row) => !row || !row.name || !/^\d{1,10}(\.\d{1,2})?$/.test(row.price) || Number(row.price) <= 0 || !row.category_name || !row.price_options || Boolean(row.price_options.length && Number(getDefaultProductPrice(row.price_options)) !== Number(row.price)) || (row.category_id !== "" && !validUuid(row.category_id)) || (row.vendor_category_id !== "" && !validUuid(row.vendor_category_id)))) {
     return NextResponse.json({ error: "invalid_product_rows" }, { status: 422 });
   }
   const batchLabel = Number.isInteger(value.batchNumber) && Number.isInteger(value.batchCount) ? ` (${value.batchNumber}/${value.batchCount})` : "";
