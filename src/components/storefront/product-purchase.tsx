@@ -41,9 +41,14 @@ export function ProductPurchase({ product }: { product: Product }) {
     setMessage("");
     try {
       const db = createClient();
+      const href = `/products/${encodeURIComponent(product.slug || product.id)}`;
+      const { data: { session } } = await db.auth.getSession();
+      if (!session) {
+        router.push(`/login?next=${encodeURIComponent(href)}`);
+        return;
+      }
       const { data: { user }, error: userError } = await db.auth.getUser();
       if (userError) throw userError;
-      const href = `/products/${encodeURIComponent(product.slug || product.id)}`;
       if (!user) {
         router.push(`/login?next=${encodeURIComponent(href)}`);
         return;
@@ -63,8 +68,12 @@ export function ProductPurchase({ product }: { product: Product }) {
       window.dispatchEvent(new Event("matjark:cart-updated"));
       setMessage("أضيف الخيار المحدد إلى السلة.");
     } catch (error) {
-      console.error("Could not add product to cart", error);
-      setMessage("تعذر إضافة المنتج. تحقق من توفره وخيار السعر ثم حاول مجدداً.");
+      if (error instanceof Error && (error.name === "AuthSessionMissingError" || /Auth session missing/i.test(error.message))) {
+        router.push(`/login?next=${encodeURIComponent(`/products/${encodeURIComponent(product.slug || product.id)}`)}`);
+      } else {
+        console.error("Could not add product to cart", error);
+        setMessage("تعذر إضافة المنتج. تحقق من توفره وخيار السعر ثم حاول مجدداً.");
+      }
     } finally {
       setBusy(false);
     }
