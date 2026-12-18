@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { safeRemoteImage } from "@/lib/marketplace";
 import { displayText } from "@/lib/localization";
@@ -13,6 +14,13 @@ export const dynamic = "force-dynamic";
 const routePattern = /^[a-zA-Z0-9-]{1,100}$/;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type StoreCategory = { id: string; name: unknown };
+const loadStore = cache(async (id: string) => {
+  const db = await createClient();
+  const query = db.from("vendors")
+    .select("id,slug,business_name,store_address,phone,email,logo_url,banner_url,description,is_open,specialization,category:categories!vendors_category_id_fkey(name)")
+    .eq("status", PUBLISHED_VENDOR_STATUS);
+  return (uuidPattern.test(id) ? query.eq("id", id) : query.eq("slug", id)).maybeSingle();
+});
 
 function localizedStoreValue(value: unknown) {
   if (typeof value === "string") return displayText(value);
@@ -26,10 +34,7 @@ function localizedStoreValue(value: unknown) {
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
   if (!routePattern.test(id)) return { title: "المتجر" };
-  const db = await createClient();
-  const query = db.from("vendors").select("business_name,description,logo_url")
-    .eq("status", PUBLISHED_VENDOR_STATUS);
-  const { data, error } = await (uuidPattern.test(id) ? query.eq("id", id) : query.eq("slug", id)).maybeSingle();
+  const { data, error } = await loadStore(id);
   if (error) throw error;
   const title = localizedStoreValue(data?.business_name) || "المتجر";
   const description = localizedStoreValue(data?.description) || `تسوق منتجات ${title} عبر متجرك.`;
@@ -48,16 +53,13 @@ export default async function StorePage({ params, searchParams }: {
   const [{ id }, paramsValue] = await Promise.all([params, searchParams]);
   const q = (paramsValue.q ?? "").trim().replace(/[%,()]/g, " ").slice(0, 80);
   const requestedCategoryId = (paramsValue.category ?? "").trim();
-  const db = await createClient();
   if (!routePattern.test(id)) notFound();
 
-  const storeQuery = db.from("vendors")
-    .select("id,slug,business_name,store_address,phone,email,logo_url,banner_url,description,is_open,specialization,category:categories!vendors_category_id_fkey(name)")
-    .eq("status", PUBLISHED_VENDOR_STATUS);
-  const { data: store, error: storeError } = await (uuidPattern.test(id) ? storeQuery.eq("id", id) : storeQuery.eq("slug", id)).maybeSingle();
+  const { data: store, error: storeError } = await loadStore(id);
   if (storeError) throw storeError;
   if (!store) notFound();
 
+  const db = await createClient();
   const categoriesRequest = db.from("vendor_product_categories")
     .select("id,name").eq("vendor_id", store.id).eq("is_active", true).order("sort_order").order("created_at");
   let productQuery = db.from("products").select(PRODUCT_CARD_SELECT)

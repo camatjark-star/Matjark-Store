@@ -21,21 +21,20 @@ export default async function CategoryPage({ params }: { params: Promise<{ slug:
  ]);
  const category = categoryFromQuery ?? cachedCategories.find((item) => item.slug === slug);
  if (!category) notFound();
- const [{ data: links, error: linksError }, { data: primaryStores, error: primaryStoresError }] = await Promise.all([
-  db.from("vendor_categories").select("vendor_id").eq("category_id", category.id).limit(500),
+ const [{ data: linkedStores, error: linksError }, { data: primaryStores, error: primaryStoresError }] = await Promise.all([
+  db.from("vendor_categories").select("vendor:vendors!inner(id,slug,business_name,logo_url,banner_url,specialization,city,region,store_address,is_open)").eq("category_id", category.id).eq("vendor.status", PUBLISHED_VENDOR_STATUS).limit(500),
   db.from("vendors").select("id,slug,business_name,logo_url,banner_url,specialization,city,region,store_address,is_open,status").eq("category_id", category.id).eq("status", PUBLISHED_VENDOR_STATUS).order("business_name").limit(500),
  ]);
- const linkedIds = (links ?? []).map((row) => row.vendor_id);
- const vendorIds = [...new Set(linkedIds)];
- const { data: fallbackStores, error: fallbackStoresError } = vendorIds.length
-  ? await db.from("vendors").select("id,slug,business_name,logo_url,banner_url,specialization,city,region,store_address,is_open,status").in("id", vendorIds).eq("status", PUBLISHED_VENDOR_STATUS).order("business_name").limit(500)
-  : { data: [], error: null };
  const storeMap = new Map<string, CategoryStore>();
- for (const store of [...(primaryStores ?? []), ...(fallbackStores ?? [])]) {
+ for (const store of primaryStores ?? []) {
   storeMap.set(store.id, store as unknown as CategoryStore);
  }
+ for (const link of linkedStores ?? []) {
+  const store = Array.isArray(link.vendor) ? link.vendor[0] : link.vendor;
+  if (store) storeMap.set(store.id, store as unknown as CategoryStore);
+ }
  const stores = [...storeMap.values()].sort((a, b) => displayText(a.business_name).localeCompare(displayText(b.business_name), "ar"));
- const storesError = Boolean((primaryStoresError || fallbackStoresError) && !stores.length);
+ const storesError = Boolean((primaryStoresError || linksError) && !stores.length);
  const desc = categoryFromQuery?.description && typeof categoryFromQuery.description === "object" ? (categoryFromQuery.description as Record<string, unknown>).ar || (categoryFromQuery.description as Record<string, unknown>).en : categoryFromQuery?.description;
  return <section className="mx-auto max-w-7xl px-4 py-8 lg:px-8">
   <div className="flex items-center gap-4">{safeRemoteImage(category.image_url) ? <Image src={safeRemoteImage(category.image_url)!} alt="" width={72} height={72} className="h-16 w-16 rounded-2xl object-cover"/> : null}<div><h1 className="text-2xl font-black">{localized(category.name)}</h1>{typeof desc === "string" && desc ? <p className="mt-1 text-sm text-[var(--muted)]">{desc}</p> : null}</div></div>

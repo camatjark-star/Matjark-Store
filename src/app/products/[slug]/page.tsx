@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
 import { PRODUCT_SELECT } from "@/lib/supabase/queries";
@@ -12,6 +13,12 @@ import { getEffectiveOptionPrice } from "@/lib/product-price-options";
 export const dynamic = "force-dynamic";
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const validProductRouteValue = (value: string) => value.length > 0 && value.length <= 200 && !value.includes("/");
+const loadProduct = cache(async (slug: string) => {
+  const db = await createClient();
+  const column = uuidPattern.test(slug) ? "id" : "slug";
+  return db.from("products").select(PRODUCT_SELECT).eq(column, slug).eq("is_available", true)
+    .eq("vendor.status", PUBLISHED_VENDOR_STATUS).limit(1).maybeSingle();
+});
 
 function getProductRouteValue(value: string) {
   let decoded: string;
@@ -26,18 +33,18 @@ function getProductRouteValue(value: string) {
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
-  const { slug: routeValue } = await params; const slug = getProductRouteValue(routeValue); const db = await createClient();
-  const lookup = async (column: "id" | "slug") => db.from("products").select("name,description,images,vendor:vendors!inner(status)").eq(column, slug).eq("is_available", true).eq("vendor.status", PUBLISHED_VENDOR_STATUS).limit(1).maybeSingle();
-  const { data, error } = await lookup(uuidPattern.test(slug) ? "id" : "slug");
+  const { slug: routeValue } = await params;
+  const slug = getProductRouteValue(routeValue);
+  const { data, error } = await loadProduct(slug);
   if (error) throw error;
   if (!data) return { title: "المنتج غير متاح" };
   const image = Array.isArray(data.images) ? data.images.find((value): value is string => typeof value === "string") : undefined;
   return { title: localized(data.name), description: localized(data.description), alternates: { canonical: `/products/${encodeURIComponent(slug)}` }, openGraph: { type: "website", title: localized(data.name), description: localized(data.description), images: image ? [image] : undefined } };
 }
 export default async function ProductPage({ params }: { params: Promise<{ slug: string }> }) {
-  const { slug: routeValue } = await params; const slug = getProductRouteValue(routeValue); const db = await createClient();
-  const lookup = async (column: "id" | "slug") => db.from("products").select(PRODUCT_SELECT).eq(column, slug).eq("is_available", true).eq("vendor.status", PUBLISHED_VENDOR_STATUS).limit(1).maybeSingle();
-  const { data, error } = await lookup(uuidPattern.test(slug) ? "id" : "slug");
+  const { slug: routeValue } = await params;
+  const slug = getProductRouteValue(routeValue);
+  const { data, error } = await loadProduct(slug);
   if (error) throw error;
   if (!data) notFound();
   const product = data as unknown as Product;

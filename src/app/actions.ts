@@ -56,10 +56,10 @@ export async function createParentOrder(form: FormData) {
       return { status: "error" as const, error: "receipt" };
     }
   }
-  const { data: address, error: addressError } = await db.from("addresses").select("id").eq("id", addressId).eq("user_id", user.id).maybeSingle();
-  if (addressError || !address) return { status: "error" as const, error: "address" };
-  const { error: addressPhoneError } = await db.from("addresses").update({ phone }).eq("id", addressId).eq("user_id", user.id);
+  const { data: address, error: addressPhoneError } = await db.from("addresses")
+    .update({ phone }).eq("id", addressId).eq("user_id", user.id).select("id").maybeSingle();
   if (addressPhoneError) return { status: "error" as const, error: "phone" };
+  if (!address) return { status: "error" as const, error: "address" };
   const { data: profile, error: profileError } = await db.from("profiles").update({ phone }).eq("id", user.id).select("id").maybeSingle();
   if (profileError || !profile) return { status: "error" as const, error: "phone" };
   const { data, error } = await db.rpc("create_parent_order_with_options", { p_address_id: addressId, p_notes: notes || null, p_payment_method: paymentMethod });
@@ -72,7 +72,7 @@ export async function createParentOrder(form: FormData) {
   if (paymentMethod !== "cash") {
     const { data: childOrders, error: childOrdersError } = await db
       .from("orders")
-      .select("id")
+      .select("id,payments:payments!payments_order_id_fkey(id,method,status)")
       .eq("parent_order_id", data[0].parent_order_id)
       .eq("customer_id", user.id);
     if (childOrdersError || !childOrders?.length) {
@@ -85,15 +85,13 @@ export async function createParentOrder(form: FormData) {
       return { status: "receipt_setup_error" as const, orderNumber, paymentMethod };
     }
 
-    const { data: payments, error: paymentsError } = await db
-      .from("payments")
-      .select("id,order_id")
-      .in("order_id", childOrders.map((order) => order.id))
-      .eq("method", paymentMethod)
-      .in("status", ["pending", "failed"]);
-    const paymentsByOrder = new Map((payments ?? []).map((payment) => [payment.order_id, payment.id]));
-    if (paymentsError || childOrders.some((order) => !paymentsByOrder.has(order.id))) {
-      console.error("Could not resolve checkout receipt payments", { code: paymentsError?.code, message: paymentsError?.message });
+    const paymentsByOrder = new Map(childOrders.flatMap((order) =>
+      (order.payments ?? [])
+        .filter((payment) => payment.method === paymentMethod && ["pending", "failed"].includes(payment.status))
+        .map((payment) => [order.id, payment.id] as const),
+    ));
+    if (childOrders.some((order) => !paymentsByOrder.has(order.id))) {
+      console.error("Could not resolve checkout receipt payments", { parentOrderId: data[0].parent_order_id });
       revalidatePath("/cart");
       revalidatePath("/account/orders");
       revalidatePath("/account/profile");

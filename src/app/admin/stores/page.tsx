@@ -7,42 +7,45 @@ export const dynamic = "force-dynamic";
 export default async function AdminStoresPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; sort?: string; page?: string; size?: string; deleted?: string; error?: string }> }) {
   const { db, profile } = await requireAdminPermission("stores.manage");
   const params = await searchParams;
-  const q = (params.q ?? "").trim().toLocaleLowerCase();
+  const q = (params.q ?? "").trim().slice(0, 80).replace(/[^\p{L}\p{N}@.+\-_ ]/gu, " ").trim().toLocaleLowerCase();
   const status = (params.status ?? "").trim();
   const sort = ["created_at", "business_name", "status"].includes(params.sort ?? "") ? params.sort! : "created_at";
   const pageSize = Math.min(50, Math.max(10, Number(params.size) || 20));
   const page = Math.max(1, Number(params.page) || 1);
 
-  const [{ data: allStores, error }, { data: links }, { data: profiles }, { data: summaries }] = await Promise.all([
-    db.from("vendors").select("id,slug,business_name,owner_name,owner_id,status,is_open,logo_url,created_at,updated_at").order(sort, { ascending: sort === "business_name" }).limit(1000),
-    db.from("vendor_categories").select("vendor_id,category_id,category:categories(name)").limit(3000),
-    db.from("profiles").select("id,email,phone,full_name"),
+  const [{ data: allStores, error }, { data: summaries }] = await Promise.all([
+    db.from("vendors").select("id,slug,business_name,owner_name,owner_id,status,is_open,logo_url,created_at,updated_at,owner:profiles!vendors_owner_id_fkey(id,email,phone,full_name),category_links:vendor_categories(category:categories(name))").order(sort, { ascending: sort === "business_name" }).limit(1000),
     db.rpc("get_admin_vendor_summary"),
   ]);
 
-  const profileMap = new Map((profiles ?? []).map((profile) => [profile.id, profile]));
+  const profileMap = new Map((allStores ?? []).flatMap((store) => {
+    const owner = Array.isArray(store.owner) ? store.owner[0] : store.owner;
+    return owner ? [[store.owner_id, owner] as const] : [];
+  }));
   const categoryMap = new Map<string, string[]>();
-  for (const link of links ?? []) {
-    const category = Array.isArray(link.category) ? link.category[0] : link.category;
-    const name = category?.name;
-    const label = typeof name === "string" ? displayText(name) : name && typeof name === "object" ? displayText(String((name as Record<string, unknown>).ar ?? (name as Record<string, unknown>).en ?? "")) : "";
-    if (label) categoryMap.set(link.vendor_id, [...(categoryMap.get(link.vendor_id) ?? []), label]);
+  for (const store of allStores ?? []) {
+    for (const link of store.category_links ?? []) {
+      const category = Array.isArray(link.category) ? link.category[0] : link.category;
+      const name = category?.name;
+      const label = typeof name === "string" ? displayText(name) : name && typeof name === "object" ? displayText(String((name as Record<string, unknown>).ar ?? (name as Record<string, unknown>).en ?? "")) : "";
+      if (label) categoryMap.set(store.id, [...(categoryMap.get(store.id) ?? []), label]);
+    }
   }
+  const stores = (allStores ?? []).filter((store) => !status || store.status === status);
+  const filtered = q
+    ? stores.filter((store) => {
+      const owner = profileMap.get(store.owner_id);
+      return [store.business_name, store.owner_name, store.owner_id, store.slug, owner?.full_name, owner?.email, owner?.phone]
+        .some((value) => String(value ?? "").toLocaleLowerCase().includes(q));
+    })
+    : stores;
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paged = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
   type StoreSummary = { vendor_id: string; product_count: number; order_count: number; delivered_sales: number };
   const summaryRows = (summaries ?? []) as StoreSummary[];
   const summaryMap = new Map(summaryRows.map((summary) => [summary.vendor_id, summary]));
 
-  let filtered = (allStores ?? []).filter((store) => !status || store.status === status);
-  if (q) {
-    filtered = filtered.filter((store) => {
-      const owner = profileMap.get(store.owner_id);
-      const haystack = [store.business_name, store.owner_name, store.owner_id, store.slug, owner?.full_name, owner?.email, owner?.phone].map((value) => String(value ?? "").toLocaleLowerCase()).join(" ");
-      return haystack.includes(q);
-    });
-  }
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const safePage = Math.min(page, totalPages);
-  const paged = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
   const rows: StoreRow[] = paged.map((store) => {
     const owner = profileMap.get(store.owner_id);
     const summary = summaryMap.get(store.id);
