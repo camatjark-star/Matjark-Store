@@ -1226,7 +1226,10 @@ function storeValuesFromForm(form: FormData, creating = false) {
 
   if (form.has("slug")) {
     const slug = String(form.get("slug") || "").trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-|-$/g, "");
-    if (slug) values.slug = slug;
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || slug.length > 90) {
+      throw new Error(creating ? "invalid" : "slug");
+    }
+    values.slug = slug;
   }
   for (const key of ["city", "region", "specialization"] as const) {
     const value = read(key, key === "specialization" ? 120 : 100);
@@ -1309,6 +1312,15 @@ export async function updateAdminStore(form: FormData): Promise<{ ok: boolean; e
     const requestedOwner = String(form.get("owner_id") || "").trim();
     const owner_id = requestedOwner && storeUuidPattern.test(requestedOwner) ? requestedOwner : null;
     if (requestedOwner && !owner_id) return { ok: false, error: "invalid" };
+    const { data: currentStore, error: currentStoreError } = await db
+      .from("vendors")
+      .select("slug")
+      .eq("id", id)
+      .maybeSingle();
+    if (currentStoreError || !currentStore) {
+      console.error("[admin/update-store] Current slug lookup failed", { code: currentStoreError?.code });
+      return { ok: false, error: "save" };
+    }
     const { error } = await db.rpc("update_admin_store_details", {
       p_vendor_id: id,
       p_values: values,
@@ -1318,8 +1330,11 @@ export async function updateAdminStore(form: FormData): Promise<{ ok: boolean; e
     if (error) return { ok: false, error: error.code === "23505" ? "duplicate" : "save" };
     const slug = String(values.slug || "");
     revalidatePath("/admin/stores"); revalidatePath(`/admin/stores/${id}`);
-    revalidatePath("/stores"); if (slug) revalidatePath(`/stores/${slug}`);
+    revalidatePath("/stores");
+    if (currentStore.slug) revalidatePath(`/stores/${currentStore.slug}`);
+    if (slug) revalidatePath(`/stores/${slug}`);
     revalidatePath("/categories");
+    revalidatePath("/sitemap.xml");
     return { ok: true };
   } catch (error) {
     return { ok: false, error: error instanceof SyntaxError ? "invalid" : error instanceof Error ? error.message : "invalid" };

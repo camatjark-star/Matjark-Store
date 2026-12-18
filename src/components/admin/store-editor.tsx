@@ -92,9 +92,11 @@ export function StoreEditor({ store, categories, selected, owner, canTransfer = 
       const saved = await updateAdminStore(form);
       if (!saved.ok) {
         setMessage(saved.error === "duplicate"
-          ? "تعذر الحفظ بسبب تعارض في بيانات المتجر."
+          ? "معرّف الرابط أو إحدى البيانات الفريدة مستخدمة بالفعل؛ اختر رابطاً آخر."
           : saved.error === "invalid"
             ? "تحقق من اسم المتجر وصيغ التواصل واختر تصنيفاً واحداً على الأقل."
+            : saved.error === "slug"
+              ? "أدخل معرّفاً صالحاً يتكوّن من أحرف إنجليزية وأرقام وشرطات."
             : "تعذر الحفظ. لم تتغير البيانات؛ تحقق من الصلاحيات والاتصال ثم أعد المحاولة.");
         return;
       }
@@ -118,14 +120,23 @@ export function StoreEditor({ store, categories, selected, owner, canTransfer = 
 
   return <form onSubmit={submit} className="mt-5 grid gap-5 rounded-2xl border border-[var(--line)] bg-[var(--surface-raised)] p-5 text-[var(--ink)]" dir="rtl">
     <input type="hidden" name="vendor_id" value={store.id}/>
-    <input type="hidden" name="slug" value={store.slug}/>
 
     <section className="grid gap-3 sm:grid-cols-2">
       <div className="sm:col-span-2">
         <h2 className="text-xl font-black">البيانات الأساسية</h2>
-        <p className="mt-1 text-xs text-[var(--muted)]">الاسم مطلوب، والوصف والتخصص اختياريان.</p>
+        <p className="mt-1 text-xs text-[var(--muted)]">الاسم ومعرّف رابط المتجر مطلوبان؛ الوصف والتخصص اختياريان.</p>
       </div>
       {field("اسم المتجر", "business_name", displayText(store.business_name), "text", true)}
+      <label className="grid gap-1 text-sm font-bold">
+        معرّف المتجر في الرابط
+        <span dir="ltr" className="flex items-center overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--surface-raised)] font-normal text-[var(--muted)]">
+          <span className="shrink-0 border-r border-[var(--line)] px-3 py-3">/stores/</span>
+          <input name="slug" type="text" defaultValue={store.slug} required maxLength={90}
+            pattern="[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*" title="استخدم أحرفاً إنجليزية وأرقاماً وشرطة بين الكلمات."
+            className="min-w-0 flex-1 bg-transparent px-3 py-3 text-[var(--ink)] outline-none"/>
+        </span>
+        <span className="text-xs font-normal text-[var(--muted)]">الرابط الحالي: /stores/{store.slug}</span>
+      </label>
       {field("التخصص أو النشاط", "specialization", store.specialization ?? "")}
       <label className="grid gap-1 text-sm font-bold sm:col-span-2">وصف المتجر
         <textarea name="description" rows={4} maxLength={2000} defaultValue={descriptionOf(store.description)}

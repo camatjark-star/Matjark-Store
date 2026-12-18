@@ -1,12 +1,11 @@
 import type { Metadata } from "next";
 import Image from "next/image";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { safeRemoteImage } from "@/lib/marketplace";
 import { displayText } from "@/lib/localization";
 import { PRODUCT_CARD_SELECT } from "@/lib/supabase/queries";
-import { ProductCard } from "@/components/storefront/product-card";
+import { StoreProductFilter } from "@/components/storefront/store-product-filter";
 import type { Product } from "@/lib/marketplace";
 import { PUBLISHED_VENDOR_STATUS } from "@/lib/storefront-visibility";
 
@@ -88,14 +87,17 @@ export default async function StorePage({ params, searchParams }: {
   const storeDescription = localizedStoreValue(store.description);
   const banner = safeRemoteImage(store.banner_url);
   const logo = safeRemoteImage(store.logo_url);
-  const basePath = `/stores/${store.slug || store.id}`;
 
   return <section className="mx-auto max-w-7xl px-4 py-8 lg:px-8">
     <header className="relative overflow-hidden rounded-3xl border border-[var(--line)] bg-[#eef5df] p-5 sm:p-8">
-      {banner ? <Image src={banner} alt="" fill sizes="(max-width: 768px) 100vw, 80vw" className="object-cover"/> : null}
+      {banner ? (
+        <div className="relative -mx-5 -mt-5 mb-4 h-40 overflow-hidden sm:-mx-8 sm:-mt-8 sm:mb-6 sm:h-52 lg:h-60">
+          <Image src={banner} alt="" fill sizes="(max-width: 768px) 100vw, 80vw" className="object-cover" loading="eager"/>
+        </div>
+      ) : null}
       <div className="relative flex flex-wrap items-center gap-4">
         {logo ? <Image src={logo} alt="" width={88} height={88} className="h-20 w-20 rounded-2xl border-2 border-white object-cover shadow"/> : <div className="grid h-20 w-20 place-items-center rounded-2xl bg-white text-3xl font-black text-[#688d2e]">{displayText(store.business_name).slice(0, 1)}</div>}
-        <div className={banner ? "rounded-xl bg-white/90 p-3" : ""}>
+        <div className={`min-w-0 flex-1 ${banner ? "rounded-xl bg-white/90 p-3" : ""}`}>
           <h1 className="text-2xl font-black">{displayText(store.business_name)}</h1>
           <p className="mt-1 text-sm text-[var(--muted)]">{displayText(store.specialization) || displayText(category?.name)}</p>
           <p className="mt-1 text-xs text-[var(--muted)]">{displayText(store.store_address)}</p>
@@ -104,22 +106,14 @@ export default async function StorePage({ params, searchParams }: {
       </div>
     </header>
 
-    <h2 className="mt-8 text-xl font-black">أقسام منتجات المتجر</h2>
-    {categoriesError ? <p role="status" className="mt-3 text-sm text-[var(--muted)]">تعذر تحميل أقسام المتجر.</p> : categories.length ? <nav aria-label="أقسام منتجات المتجر" className="mt-3 flex flex-wrap gap-2">
-      <Link href={basePath} aria-current={!requestedCategoryId ? "page" : undefined} className={`rounded-full border px-4 py-2 text-sm font-bold ${!requestedCategoryId ? "border-[var(--brand-green)] bg-[#eef5df]" : "border-[var(--line)]"}`}>كل المنتجات</Link>
-      {categories.map((item) => {
-        const label = displayText(typeof item.name === "string" ? item.name : item.name && typeof item.name === "object" ? String((item.name as Record<string, unknown>).ar || (item.name as Record<string, unknown>).en || "") : "");
-        const active = selectedCategory?.id === item.id;
-        return <Link key={item.id} href={`${basePath}?category=${encodeURIComponent(item.id)}`} aria-current={active ? "page" : undefined} className={`rounded-full border px-4 py-2 text-sm font-bold ${active ? "border-[var(--brand-green)] bg-[#eef5df]" : "border-[var(--line)]"}`}>{label}</Link>;
-      })}
-    </nav> : <p className="mt-2 text-sm text-[var(--muted)]">لا توجد أقسام داخلية لهذا المتجر.</p>}
-
-    <h2 className="mt-8 text-xl font-black">{selectedCategory ? `منتجات ${displayText(typeof selectedCategory.name === "string" ? selectedCategory.name : String((selectedCategory.name as Record<string, unknown>).ar || (selectedCategory.name as Record<string, unknown>).en || ""))}` : "منتجات المتجر"}</h2>
-    <form action={basePath} className="mt-3 flex gap-2">
-      {selectedCategory ? <input type="hidden" name="category" value={selectedCategory.id}/> : null}
-      <input name="q" defaultValue={q} placeholder="ابحث في منتجات المتجر" className="min-w-0 flex-1 rounded-xl border border-[var(--line)] px-3 py-3 text-sm"/>
-      <button className="rounded-xl bg-[var(--brand-orange)] px-4 py-3 text-sm font-bold text-white">بحث</button>
-    </form>
-    {result.error ? <p role="alert" className="mt-4 text-sm text-[var(--muted)]">تعذر تحميل المنتجات.</p> : products.length ? <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-5">{products.map((product) => <ProductCard key={product.id} product={product}/>)}</div> : <p className="mt-4 rounded-2xl border border-dashed border-[var(--line)] p-8 text-center text-sm text-[var(--muted)]">{selectedCategory ? "لا توجد منتجات في هذا القسم حالياً." : "لا توجد منتجات في هذا المتجر حالياً."}</p>}
+    <StoreProductFilter
+      storeId={store.id}
+      categories={categories.map((item) => ({ id: item.id, label: localizedStoreValue(item.name) }))}
+      categoriesError={Boolean(categoriesError)}
+      initialCategoryId={requestedCategoryId}
+      initialQuery={q}
+      initialProducts={products}
+      initialProductsError={Boolean(result.error)}
+    />
   </section>;
 }
