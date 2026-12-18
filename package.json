@@ -11,8 +11,10 @@
     "test:localization": "node scripts/test-localization.mjs && tsx --test tests/i18n.test.ts",
     "test:media": "tsx --test tests/media-validation.test.ts",
     "test:storage-audit": "node --test tests/storage-audit.test.mjs",
+    "test:realtime": "tsx --test tests/realtime-key.test.ts tests/best-selling-invalidation.test.ts",
     "test:e2e:finance-support": "node scripts/test-e2e-finance-support.mjs",
     "test:e2e:browser": "playwright test",
+    "test:e2e:realtime": "playwright test e2e/realtime-validation.spec.ts",
     "test:integration:push": "tsx --test tests/integration/push-delivery.test.ts",
     "test:integration:notifications": "tsx --test tests/integration/notification-campaigns.test.ts",
     "test:products": "tsx --test tests/product-pdf-import.test.ts tests/product-price-options.test.ts"

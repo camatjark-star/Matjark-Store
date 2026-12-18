@@ -1,8 +1,8 @@
-import { createClient } from "@/lib/supabase/server";
+import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { imageTooLargeResponse, watermarkImageResponse } from "@/lib/product-watermark";
 
 export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
+export const revalidate = 3600;
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
@@ -34,14 +34,17 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const index = Number(url.searchParams.get("index"));
   if (!Number.isInteger(index) || index < 0 || index > 4) return new Response(null, { status: 400 });
 
-  const db = await createClient();
+  const configuredUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
+  const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!configuredUrl || !publishableKey) return new Response(null, { status: 503 });
+  const db = createSupabaseClient(configuredUrl, publishableKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
   const { data: product, error } = await db.from("products").select("images").eq("id", id).maybeSingle();
   if (error || !product || !Array.isArray(product.images)) return new Response(null, { status: 404 });
   const imageUrl = product.images[index];
   if (typeof imageUrl !== "string") return new Response(null, { status: 404 });
 
-  const configuredUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
-  if (!configuredUrl) return new Response(null, { status: 503 });
   let source: URL;
   try {
     source = new URL(imageUrl);
@@ -52,7 +55,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
   let response: Response;
   try {
-    response = await fetch(source.origin + source.pathname, { cache: "no-store", redirect: "error" });
+    response = await fetch(source.origin + source.pathname, {
+      cache: "force-cache",
+      redirect: "error",
+    });
   } catch {
     return new Response(null, { status: 502 });
   }

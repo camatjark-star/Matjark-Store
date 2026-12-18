@@ -29,11 +29,9 @@ function itemNeedsPriceOption(item: CartItem) {
   const allOptions = item.product?.variants ?? [];
   const activeOptions = allOptions.filter((variant) => variant.is_available);
   const selectedVariant = variantOf(item.variant);
-  return allOptions.length > 0 && (
-    activeOptions.length === 0
-    || (activeOptions.length > 1 && !item.variant_id)
-    || (item.variant_id !== null && !selectedVariant?.is_available)
-  );
+  if (activeOptions.length === 0) return false;
+  return (activeOptions.length > 1 && !item.variant_id)
+    || (item.variant_id !== null && !selectedVariant?.is_available);
 }
 
 export default async function CartPage({ searchParams }: { searchParams: Promise<{ coupon?: string; error?: string }> }) {

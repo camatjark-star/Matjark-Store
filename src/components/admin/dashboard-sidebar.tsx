@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Activity, Boxes, ClipboardList, LayoutDashboard, ListTree, Menu, Package, Settings, Shield, Store, Users, UserRound, ChartNoAxesCombined, WalletCards, ArrowLeftRight, X, Tag, FileSpreadsheet, type LucideIcon } from "lucide-react";
 import { Printer } from "lucide-react";
@@ -56,6 +56,7 @@ const merchantItems: { label: string; href: string; Icon: LucideIcon }[] = [
 
 export function DashboardSidebar({ kind, permissions = ["*"], isOwner = false, initialTheme = "system", appName = "متجرك" }: { kind: "admin" | "merchant"; permissions?: string[]; isOwner?: boolean; initialTheme?: ThemePreference; appName?: string }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [openedOnPath, setOpenedOnPath] = useState(pathname);
   const drawerOpen = open && openedOnPath === pathname;
@@ -86,7 +87,7 @@ export function DashboardSidebar({ kind, permissions = ["*"], isOwner = false, i
           : pathname === href || pathname.startsWith(`${href}/`);
         const active = matchesPath && !(kind === "admin" && href === "/admin/products" && pathname.startsWith("/admin/products/import-export"));
         return (
-          <Link key={href} href={href} onClick={() => setOpen(false)} aria-current={active ? "page" : undefined}
+          <Link key={href} href={href} prefetch={false} onMouseEnter={() => router.prefetch(href)} onFocus={() => router.prefetch(href)} onClick={() => setOpen(false)} aria-current={active ? "page" : undefined}
             className={`flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold transition-colors ${active ? "bg-orange-50 text-[var(--brand-orange)]" : "text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)]"}`}>
             <Icon size={18} /><span>{label}</span>
             {active ? <span className="mr-auto h-2 w-2 rounded-full bg-[var(--brand-orange)]" /> : null}

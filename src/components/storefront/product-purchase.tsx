@@ -6,7 +6,7 @@ import type { Product } from "@/lib/marketplace";
 import { formatPrice, localized } from "@/lib/marketplace";
 import { canPurchaseProduct } from "@/lib/inventory";
 import { vendorAcceptsOrders } from "@/lib/storefront-visibility";
-import { getEffectiveOptionPrice } from "@/lib/product-price-options";
+import { getEffectiveOptionPrice, requiresPriceSelection } from "@/lib/product-price-options";
 import { createClient } from "@/lib/supabase/browser";
 
 export function ProductPurchase({ product }: { product: Product }) {
@@ -17,12 +17,12 @@ export function ProductPurchase({ product }: { product: Product }) {
   const vendor = Array.isArray(product.vendor) ? product.vendor[0] : product.vendor;
   const variants = (product.variants ?? []).filter((variant) => variant.is_available)
     .sort((left, right) => left.sort_order - right.sort_order);
-  const hasVariantCatalog = Boolean(product.variants?.length);
-  const requiresSelection = variants.length > 1;
+  const hasActiveVariantCatalog = variants.length > 0;
+  const requiresSelection = requiresPriceSelection(variants.length);
   const selectedVariant = variants.find((variant) => variant.id === selectedVariantId)
     ?? (variants.length === 1 ? variants[0] : undefined);
   const available = canPurchaseProduct(vendor?.inventory_mode ?? "tracked", true, product.in_stock)
-    && (!hasVariantCatalog || variants.length > 0);
+    && (!hasActiveVariantCatalog || variants.length > 0);
   const canOrder = vendorAcceptsOrders(vendor?.status, vendor?.is_open);
   const selectedPrice = selectedVariant
     ? getEffectiveOptionPrice(Number(product.price), product.discount_price === null ? null : Number(product.discount_price), Number(selectedVariant.price_delta))
@@ -60,9 +60,10 @@ export function ProductPurchase({ product }: { product: Product }) {
         unit_price: 0,
       });
       if (error) throw error;
-      router.refresh();
+      window.dispatchEvent(new Event("matjark:cart-updated"));
       setMessage("أضيف الخيار المحدد إلى السلة.");
-    } catch {
+    } catch (error) {
+      console.error("Could not add product to cart", error);
       setMessage("تعذر إضافة المنتج. تحقق من توفره وخيار السعر ثم حاول مجدداً.");
     } finally {
       setBusy(false);
@@ -85,7 +86,7 @@ export function ProductPurchase({ product }: { product: Product }) {
         ? <p className="text-sm font-bold text-[var(--muted)]">ابدأ باختيار السعر · يبدأ من {formatPrice(minimumPrice)}</p>
         : <><strong className="text-xl">{formatPrice(selectedPrice)}</strong>{product.discount_price && product.discount_price < product.price && selectedVariant ? <del className="text-sm text-[var(--muted)]">{formatPrice(Number(product.price) + Number(selectedVariant.price_delta))}</del> : null}</>}
     </div>
-    {!available ? <p className="text-sm text-red-700">{hasVariantCatalog && !variants.length ? "لا توجد خيارات سعر متاحة حالياً." : "نفد المخزون حالياً."}</p> : null}
+    {!available ? <p className="text-sm text-red-700">نفد المخزون حالياً.</p> : null}
     {!canOrder ? <p className="text-sm text-[var(--muted)]">المتجر مغلق مؤقتاً عن استقبال الطلبات.</p> : null}
     <button type="button" onClick={() => void addToCart()} disabled={busy || !available || !canOrder || (requiresSelection && !selectedVariantId)} className="min-h-11 rounded-xl bg-[var(--brand-orange)] px-4 py-2 text-sm font-extrabold text-white disabled:opacity-50">
       {busy ? "جارٍ الإضافة..." : requiresSelection ? "أضف الخيار المحدد إلى السلة" : "أضف إلى السلة"}

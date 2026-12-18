@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getEffectiveOptionPrice, parseProductPriceOptions } from "../src/lib/product-price-options";
+import { getEffectiveOptionPrice, parseProductPriceOptions, requiresPriceSelection } from "../src/lib/product-price-options";
 
 test("validates a single price and named multiple-price options", () => {
   const single = parseProductPriceOptions([]);
@@ -25,4 +25,10 @@ test("rejects ambiguous defaults, inactive defaults, and duplicate option IDs", 
     { ...base, id: "00000000-0000-4000-8000-000000000001", is_default: true },
     { ...base, id: "00000000-0000-4000-8000-000000000001", sort_order: 1, is_default: false },
   ]), null);
+});
+
+test("requires selection only for multiple active price variants", () => {
+  assert.equal(requiresPriceSelection(0), false);
+  assert.equal(requiresPriceSelection(1), false);
+  assert.equal(requiresPriceSelection(2), true);
 });

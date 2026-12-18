@@ -52,7 +52,7 @@ export async function watermarkImageResponse(input: Buffer, downloadName: string
     const ext = detected.ext === "jpg" ? "jpg" : detected.ext;
     const headers = new Headers({
       "Content-Type": detected.mime,
-      "Cache-Control": "private, max-age=300, stale-while-revalidate=60",
+      "Cache-Control": "public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400",
       "X-Content-Type-Options": "nosniff",
       "Content-Length": String(stamped.byteLength),
       "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${downloadName}.${ext}"; filename*=UTF-8''${encodeURIComponent(`${downloadName}.${ext}`)}`,

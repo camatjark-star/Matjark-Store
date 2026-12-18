@@ -35,7 +35,7 @@ export function MerchantProductForm({ vendorName, inventoryMode, categories, int
       form.set("images_json", JSON.stringify(images)); form.set("specifications_json", JSON.stringify(specs)); form.set("is_available", form.get("is_available") === "on" ? "true" : "false");
       const result = await saveMerchantProduct(form);
       if (!result.ok) throw new Error(result.reason || "save");
-      router.push("/merchant/products"); router.refresh();
+      router.push("/merchant/products");
     } catch (error) {
       if (uploaded.length) await bucket.remove(uploaded).catch(() => undefined);
       setMessage(error instanceof Error && error.message.startsWith("image") ? "تحقق من الصور: حد أقصى 5 صور، وحجم 8 ميغابايت للصورة." : error instanceof Error && error.message === "category" ? "هذا القسم ليس مرتبطاً بمتجرك." : error instanceof Error && error.message === "price-options" ? "تحقق من أسماء خيارات السعر وأسعارها، وحدد خياراً افتراضياً واحداً على الأقل." : "تعذر حفظ المنتج. تحقق من البيانات وحاول مجدداً.");

@@ -55,3 +55,7 @@ export function getEffectiveOptionPrice(basePrice: number, discountPrice: number
   const discountDelta = discountPrice !== null && discountPrice < basePrice ? discountPrice - basePrice : 0;
   return Number((basePrice + priceDelta + discountDelta).toFixed(2));
 }
+
+export function requiresPriceSelection(activeVariantCount: number) {
+  return activeVariantCount > 1;
+}

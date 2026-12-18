@@ -32,11 +32,9 @@ function itemRequiresOption(item: CheckoutItem) {
   const selected = one(item.variant);
   const allOptions = product?.variants ?? [];
   const activeOptions = allOptions.filter((variant) => variant.is_available);
-  return allOptions.length > 0 && (
-    activeOptions.length === 0
-    || (activeOptions.length > 1 && !item.variant_id)
-    || (item.variant_id !== null && !selected?.is_available)
-  );
+  if (activeOptions.length === 0) return false;
+  return (activeOptions.length > 1 && !item.variant_id)
+    || (item.variant_id !== null && !selected?.is_available);
 }
 function couponDiscount(subtotal: number, coupon: Coupon | null) {
   if (!coupon || subtotal < Number(coupon.min_order_amount)) return 0;

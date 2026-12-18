@@ -24,3 +24,27 @@ export async function getCachedStorefrontCategories() {
     return { categories: [] as Category[], configured: true, failed: true };
   }
 }
+
+const readBestSellingProductIds = unstable_cache(
+  async (url: string, key: string, limit: number): Promise<string[]> => {
+    const db = createSupabaseClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+    const { data, error } = await db.rpc("get_best_selling_products", { p_limit: limit });
+    if (error) throw error;
+    return ((data ?? []) as { product_id: string }[])
+      .map((row) => row.product_id)
+      .filter((id): id is string => typeof id === "string" && id.length > 0);
+  },
+  ["storefront-best-selling-v1"],
+  { revalidate: 60, tags: ["storefront-best-selling"] },
+);
+
+export async function getCachedBestSellingProductIds(limit = 24) {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !key) return [] as string[];
+  try {
+    return await readBestSellingProductIds(url, key, limit);
+  } catch {
+    return [] as string[];
+  }
+}

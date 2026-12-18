@@ -63,7 +63,7 @@ export default async function StorePage({ params, searchParams }: {
   const categoriesRequest = db.from("vendor_product_categories")
     .select("id,name").eq("vendor_id", store.id).eq("is_active", true).order("sort_order").order("created_at");
   let productQuery = db.from("products").select(PRODUCT_CARD_SELECT)
-    .eq("vendor_id", store.id).eq("is_available", true).order("created_at", { ascending: false }).limit(100);
+    .eq("vendor_id", store.id).eq("is_available", true).order("created_at", { ascending: false }).range(0, 23);
   if (q) productQuery = productQuery.ilike("name->>ar", `%${q}%`);
 
   let categoriesError;

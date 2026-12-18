@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
-import { getCachedStorefrontCategories } from "@/lib/storefront-cache";
+import { getCachedBestSellingProductIds, getCachedStorefrontCategories } from "@/lib/storefront-cache";
 import { localized, safeRemoteImage, type Product } from "@/lib/marketplace";
 import { PRODUCT_CARD_SELECT } from "@/lib/supabase/queries";
 import { ProductSection } from "./product-section";
@@ -25,8 +25,7 @@ export async function StorefrontProductShelf({ kind }: { kind: ShelfKind }) {
   const db = await createClient();
   let products: Product[] = [];
   if (kind === "popular") {
-    const { data: ids } = await db.rpc("get_best_selling_products", { p_limit: 24 });
-    const orderedIds = ((ids ?? []) as { product_id: string }[]).map(row => row.product_id);
+    const orderedIds = await getCachedBestSellingProductIds(24);
     if (orderedIds.length) {
       const { data } = await db.from("products").select(PRODUCT_CARD_SELECT).in("id", orderedIds).eq("is_available", true).eq("vendor.status", PUBLISHED_VENDOR_STATUS);
       const byId = new Map(((data ?? []) as unknown as Product[]).map(product => [product.id, product]));

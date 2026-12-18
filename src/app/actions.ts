@@ -200,6 +200,7 @@ export async function updateMerchantOrderStatus(form: FormData) {
   }
   const { error } = await db.rpc("transition_order_status", { p_order_id: id, p_status: status });
   if (error) redirect(orderStatusRedirect(form, "merchant", id, "error"));
+  updateTag("storefront-best-selling");
   revalidatePath("/merchant/orders");
   revalidatePath("/merchant");
   revalidatePath("/account/orders");
@@ -429,18 +430,18 @@ export async function setMerchantStoreOpen(form: FormData): Promise<{ ok: boolea
   return { ok: true, isOpen };
 }
 
-export async function hideMerchantProduct(form: FormData) { const { db, vendor } = await requireMerchant(); const id=String(form.get("product_id")||"");if(!id)return;const{error}=await db.from("products").update({is_available:false}).eq("id",id).eq("vendor_id",vendor.id);if(!error){revalidatePath("/merchant/products");revalidatePath("/products");redirect("/merchant/products");} }
+export async function hideMerchantProduct(form: FormData) { const { db, vendor } = await requireMerchant(); const id=String(form.get("product_id")||"");if(!id)return;const{error}=await db.from("products").update({is_available:false}).eq("id",id).eq("vendor_id",vendor.id);if(!error){updateTag("storefront-best-selling");revalidatePath("/merchant/products");revalidatePath("/products");redirect("/merchant/products");} }
 
 export async function deleteMerchantProduct(form: FormData): Promise<void> {
   const { db, vendor } = await requireMerchant(); const id = String(form.get("product_id") || "").trim(); if (!id) redirect("/merchant/products?error=delete");
   const { data: product } = await db.from("products").select("id").eq("id", id).eq("vendor_id", vendor.id).maybeSingle(); if (!product) redirect("/merchant/products?error=delete");
   const { count, error: orderError } = await db.from("order_items").select("id", { count: "exact", head: true }).eq("product_id", id); if (orderError) redirect("/merchant/products?error=delete");
-  if ((count ?? 0) > 0) { const { error } = await db.from("products").update({ is_available: false }).eq("id", id).eq("vendor_id", vendor.id); if (error) redirect("/merchant/products?error=delete"); revalidatePath("/merchant/products"); revalidatePath("/products"); redirect("/merchant/products?archived=1"); }
+  if ((count ?? 0) > 0) { const { error } = await db.from("products").update({ is_available: false }).eq("id", id).eq("vendor_id", vendor.id); if (error) redirect("/merchant/products?error=delete"); updateTag("storefront-best-selling"); revalidatePath("/merchant/products"); revalidatePath("/products"); redirect("/merchant/products?archived=1"); }
   const { error } = await db.from("products").delete().eq("id", id).eq("vendor_id", vendor.id); if (error) redirect("/merchant/products?error=delete");
-  revalidatePath("/merchant/products"); revalidatePath("/products"); redirect("/merchant/products?deleted=1");
+  updateTag("storefront-best-selling"); revalidatePath("/merchant/products"); revalidatePath("/products"); redirect("/merchant/products?deleted=1");
 }
 
-export async function setMerchantProductAvailability(form:FormData){const{db,vendor}=await requireMerchant();const id=String(form.get("product_id")||"");const available=String(form.get("is_available")||"")==="true";if(!id)return;const{error}=await db.from("products").update({is_available:available}).eq("id",id).eq("vendor_id",vendor.id);if(!error){revalidatePath("/merchant/products");revalidatePath("/products");revalidatePath(`/products/${id}`);redirect("/merchant/products");}}
+export async function setMerchantProductAvailability(form:FormData){const{db,vendor}=await requireMerchant();const id=String(form.get("product_id")||"");const available=String(form.get("is_available")||"")==="true";if(!id)return;const{error}=await db.from("products").update({is_available:available}).eq("id",id).eq("vendor_id",vendor.id);if(!error){updateTag("storefront-best-selling");revalidatePath("/merchant/products");revalidatePath("/products");revalidatePath(`/products/${id}`);redirect("/merchant/products");}}
 
 export async function saveMerchantProduct(form: FormData): Promise<{ ok: boolean; reason?: string }> {
   const { db, vendor } = await requireMerchant();
@@ -500,7 +501,7 @@ export async function saveMerchantProduct(form: FormData): Promise<{ ok: boolean
     console.error("Merchant product save RPC failed", { code: error?.code, message: error?.message });
     return { ok: false, reason: id ? "missing" : "save" };
   }
-  revalidatePath("/merchant/products"); revalidatePath("/products"); revalidatePath(`/stores/${vendor.id}`);
+  updateTag("storefront-best-selling"); revalidatePath("/merchant/products"); revalidatePath("/products"); revalidatePath(`/stores/${vendor.id}`);
   return { ok: true };
 }
 
@@ -622,7 +623,7 @@ export async function saveAdminProduct(form: FormData): Promise<{ ok: boolean; r
     console.error("Admin product save RPC failed", { code: error?.code, message: error?.message });
     return { ok: false, reason: id ? "missing" : "save" };
   }
-  revalidatePath("/admin/products"); revalidatePath("/products"); revalidatePath(`/stores/${vendorId}`); return { ok: true };
+  updateTag("storefront-best-selling"); revalidatePath("/admin/products"); revalidatePath("/products"); revalidatePath(`/stores/${vendorId}`); return { ok: true };
 }
 
 export async function duplicateAdminProduct(form: FormData) {
@@ -1040,7 +1041,7 @@ export async function saveNotificationPreferences(form: FormData) {
   redirect("/account/notifications?saved=1");
 }
 
-export async function moderateProduct(form:FormData){const{db}=await requireAdminPermission("catalog.manage", "/admin");const id=String(form.get("product_id")||"");const active=String(form.get("is_available")||"")==="true";if(!/^[0-9a-f-]{36}$/i.test(id))return;const{error}=await db.from("products").update({is_available:active}).eq("id",id);if(!error){revalidatePath("/admin/products");revalidatePath("/products");}}
+export async function moderateProduct(form:FormData){const{db}=await requireAdminPermission("catalog.manage", "/admin");const id=String(form.get("product_id")||"");const active=String(form.get("is_available")||"")==="true";if(!/^[0-9a-f-]{36}$/i.test(id))return;const{error}=await db.from("products").update({is_available:active}).eq("id",id);if(!error){updateTag("storefront-best-selling");revalidatePath("/admin/products");revalidatePath("/products");}}
 
 export async function setProductFeatured(form: FormData) {
   const { db } = await requireAdminPermission("catalog.manage", "/admin");
@@ -1072,6 +1073,7 @@ export async function deleteAdminProduct(form: FormData): Promise<void> {
   }
   const result = data as { deleted_count?: number; archived_count?: number; already_deleted_count?: number; missing_count?: number } | null;
   if (!result || Number(result.missing_count || 0) > 0) redirect("/admin/products?error=delete");
+  updateTag("storefront-best-selling");
   revalidatePath("/admin/products");
   revalidatePath("/admin/stores");
   revalidatePath("/admin/merchants");
@@ -1106,6 +1108,7 @@ export async function bulkDeleteAdminProducts(form: FormData): Promise<void> {
   }
   const result = data as { deleted_count?: number; archived_count?: number; already_deleted_count?: number; missing_count?: number } | null;
   if (!result) redirect("/admin/products?error=delete");
+  updateTag("storefront-best-selling");
 
   revalidatePath("/admin/products");
   revalidatePath("/admin/stores");
@@ -1645,6 +1648,7 @@ export async function setAdminOrderStatus(form: FormData) {
   }
   const { error } = await db.rpc("transition_order_status", { p_order_id: id, p_status: status });
   if (error) redirect(orderStatusRedirect(form, "admin", id, "error"));
+  updateTag("storefront-best-selling");
   revalidatePath("/admin/orders");
   revalidatePath("/merchant/orders");
   revalidatePath("/account/orders");
@@ -1671,6 +1675,7 @@ export async function deleteAdminOrder(form: FormData): Promise<void> {
   const changed = typeof data === "object" && data !== null && "changed" in data
     ? data.changed === true
     : true;
+  updateTag("storefront-best-selling");
 
   revalidatePath("/admin/orders");
   revalidatePath("/admin/payments");
@@ -1703,6 +1708,7 @@ export async function bulkDeleteAdminOrders(form: FormData): Promise<void> {
   }
   const result = data as { deleted_count?: number; protected_count?: number; already_deleted_count?: number; missing_count?: number } | null;
   if (!result) redirect("/admin/orders?delete_error=failed");
+  updateTag("storefront-best-selling");
 
   revalidatePath("/admin/orders");
   revalidatePath("/admin/finances");

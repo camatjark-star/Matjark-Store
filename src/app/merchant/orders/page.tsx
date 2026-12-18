@@ -33,7 +33,7 @@ export default async function MerchantOrdersPage({ searchParams }: { searchParam
   return <>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h1 className="text-2xl font-black">طلبات المتجر</h1>
-      <OrdersRefreshControl/>
+      <OrdersRefreshControl vendorId={vendor.id}/>
     </div>
     {params.updated ? <p role="status" className="mt-3 rounded-xl bg-[#eef5df] p-3 text-sm">تم تحديث حالة الطلب.</p> : null}
     {params.error ? <p role="alert" className="mt-3 rounded-xl bg-orange-50 p-3 text-sm">تعذر تحديث حالة الطلب. حدّث الصفحة وتأكد من تسلسل الحالة المسموح.</p> : null}

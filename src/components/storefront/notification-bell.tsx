@@ -7,6 +7,7 @@ import { Archive, Bell, CheckCheck } from "lucide-react";
 import { archiveNotification, markAllNotificationsRead, markNotificationRead } from "@/app/actions";
 import { localized } from "@/lib/marketplace";
 import { createClient } from "@/lib/supabase/browser";
+import { subscribeToRealtimeTable } from "@/lib/supabase/realtime";
 
 type InboxNotification = {
   id: string;
@@ -102,6 +103,24 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
 
   useEffect(() => {
     if (!userId) return;
+    let unsubscribeRealtime: (() => void) | null = null;
+    try {
+      unsubscribeRealtime = subscribeToRealtimeTable({
+        table: "notifications",
+        filter: `user_id=eq.${userId}`,
+        identity: `user:${userId}`,
+        callback: () => { void refresh(); },
+      });
+    } catch (error) {
+      console.warn("Notification Realtime subscription unavailable; polling fallback remains active.", error);
+    }
+    return () => {
+      unsubscribeRealtime?.();
+    };
+  }, [userId, refresh]);
+
+  useEffect(() => {
+    if (!userId) return;
     let stopped = false;
     let pollTimer: number | null = null;
     let pollFailures = 0;
@@ -117,7 +136,7 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
         if (stopped) return;
         const succeeded = await refresh();
         pollFailures = succeeded ? 0 : Math.min(pollFailures + 1, 4);
-        schedulePoll(Math.min(30000 * (2 ** pollFailures), 300000));
+        schedulePoll(Math.min(30000 * (2 ** pollFailures), 120000));
       }, delay);
     };
     const initialLoad = window.setTimeout(() => { void refresh(); }, 0);
