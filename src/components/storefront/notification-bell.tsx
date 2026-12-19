@@ -17,6 +17,26 @@ type InboxNotification = {
   created_at: string;
 };
 
+function networkRetryDelay(attempt: number) {
+  return 350 * (attempt + 1);
+}
+
+async function withNotificationFetchRetry<T>(
+  operation: () => Promise<T>,
+  retries = 2,
+): Promise<T> {
+  let attempt = 0;
+  while (true) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (attempt >= retries) throw error;
+      await new Promise((resolve) => window.setTimeout(resolve, networkRetryDelay(attempt)));
+      attempt += 1;
+    }
+  }
+}
+
 export function NotificationBell({ userId, placement = "header" }: { userId: string | null; placement?: "header" | "bottom" }) {
   const router = useRouter();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -28,6 +48,7 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
   const [retrying, setRetrying] = useState(false);
   const refreshInFlight = useRef<Promise<boolean> | null>(null);
   const failureLogged = useRef(false);
+  const itemsRef = useRef<InboxNotification[]>([]);
   const markingRead = useRef(new Set<string>());
 
   useEffect(() => {
@@ -58,17 +79,24 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
     if (refreshInFlight.current) return refreshInFlight.current;
     const request = (async () => {
       try {
-        const db = createClient();
-        const [{ data, error: listError }, { count, error: countError }] = await Promise.all([
-          db.from("notifications").select("id,title,body,data,is_read,created_at").eq("user_id", userId).eq("is_archived", false).order("created_at", { ascending: false }).limit(6),
-          db.from("notifications").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("is_archived", false).eq("is_read", false),
-        ]);
+        const result = await withNotificationFetchRetry(async () => {
+          const db = createClient();
+          const response = await Promise.all([
+            db.from("notifications").select("id,title,body,data,is_read,created_at").eq("user_id", userId).eq("is_archived", false).order("created_at", { ascending: false }).limit(6),
+            db.from("notifications").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("is_archived", false).eq("is_read", false),
+          ]);
+          if (response[0].error || response[1].error) throw response[0].error || response[1].error;
+          return response;
+        });
+        const [{ data, error: listError }, { count, error: countError }] = result;
         if (listError || countError) throw listError ?? countError;
         setLoadFailed(false);
         failureLogged.current = false;
         const nextItems = (data ?? []) as InboxNotification[];
         const unique = new Map(nextItems.map((item) => [item.id, item]));
-        setItems([...unique.values()].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 6));
+        const sortedItems = [...unique.values()].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 6);
+        itemsRef.current = sortedItems;
+        setItems(sortedItems);
         setUnread(count ?? 0);
         return true;
       } catch (error) {
@@ -76,7 +104,7 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
           console.warn("Notification inbox is temporarily unavailable; it will retry with backoff.", error);
           failureLogged.current = true;
         }
-        setLoadFailed(true);
+        if (itemsRef.current.length === 0) setLoadFailed(true);
         return false;
       } finally {
         setInitialLoading(false);
@@ -179,7 +207,11 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
     if (!item.is_read) {
       if (!markingRead.current.has(item.id)) {
         markingRead.current.add(item.id);
-        setItems((current) => current.map((notification) => notification.id === item.id ? { ...notification, is_read: true } : notification));
+        setItems((current) => {
+          const next = current.map((notification) => notification.id === item.id ? { ...notification, is_read: true } : notification);
+          itemsRef.current = next;
+          return next;
+        });
         setUnread((current) => Math.max(0, current - 1));
         try {
           const db = createClient();
@@ -202,7 +234,11 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
   }
 
   function archive(item: InboxNotification) {
-    setItems((current) => current.filter((notification) => notification.id !== item.id));
+    setItems((current) => {
+      const next = current.filter((notification) => notification.id !== item.id);
+      itemsRef.current = next;
+      return next;
+    });
     if (!item.is_read) setUnread((current) => Math.max(0, current - 1));
     try {
       const db = createClient();
@@ -220,7 +256,11 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
   }
 
   function markAllRead() {
-    setItems((current) => current.map((notification) => ({ ...notification, is_read: true })));
+    setItems((current) => {
+      const next = current.map((notification) => ({ ...notification, is_read: true }));
+      itemsRef.current = next;
+      return next;
+    });
     setUnread(0);
     try {
       const db = createClient();
@@ -272,8 +312,6 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
         <div role="status" aria-label="جارٍ تحميل الإشعارات" className="grid gap-3 p-4">
           {[1,2,3].map((item)=><div key={item} className="animate-pulse rounded-xl border border-[var(--line)] p-3"><div className="h-3 w-2/3 rounded bg-[var(--surface)]"/><div className="mt-2 h-3 w-full rounded bg-[var(--surface)]"/><div className="mt-2 h-3 w-1/3 rounded bg-[var(--surface)]"/></div>)}
         </div>
-      ) : loadFailed ? (
-        <div role="alert" className="grid gap-3 p-6 text-center"><p className="text-sm text-[var(--muted)]">تعذر تحميل الإشعارات من الخادم.</p><button type="button" disabled={retrying} onClick={retry} className="inline-flex min-h-10 items-center justify-center rounded-xl border border-[var(--line)] px-4 text-xs font-bold">{retrying?"جارٍ إعادة المحاولة":"إعادة المحاولة"}</button></div>
       ) : items.length ? <ul className="notification-panel-list max-h-[65vh] divide-y divide-[var(--line)] overflow-y-auto">
         {items.map((item) => <li key={item.id} className={`flex items-start gap-2 px-3 py-3 ${item.is_read ? "" : "bg-[#f7faef]"}`}>
           <button type="button" onClick={() => void openNotification(item)} className="min-w-0 flex-1 text-right">
@@ -283,7 +321,9 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
           </button>
           <button type="button" onClick={() => void archive(item)} aria-label="أرشفة الإشعار" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--surface)]"><Archive size={15} /></button>
         </li>)}
-      </ul> : <p className="p-6 text-center text-sm text-[var(--muted)]">لا توجد إشعارات جديدة.</p>}
+      </ul> : loadFailed ? (
+        <div role="alert" className="grid gap-3 p-6 text-center"><p className="text-sm text-[var(--muted)]">تعذر تحميل الإشعارات من الخادم.</p><button type="button" disabled={retrying} onClick={retry} className="inline-flex min-h-10 items-center justify-center rounded-xl border border-[var(--line)] px-4 text-xs font-bold">{retrying?"جارٍ إعادة المحاولة":"إعادة المحاولة"}</button></div>
+      ) : <p className="p-6 text-center text-sm text-[var(--muted)]">لا توجد إشعارات جديدة.</p>}
       <Link href="/account/notifications" onClick={() => setOpen(false)} className="block border-t border-[var(--line)] p-3 text-center text-xs font-bold text-[var(--brand-orange)]">عرض كل الإشعارات</Link>
     </section> : null}
   </div>;
