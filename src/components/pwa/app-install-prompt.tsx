@@ -41,21 +41,14 @@ export function AppInstallPrompt() {
     };
     window.addEventListener("beforeinstallprompt", onBeforeInstall);
     window.addEventListener("appinstalled", onInstalled);
-    const timer = isIosSafari && localStorage.getItem("matjark-install-dismissed") !== "1"
-      ? window.setTimeout(() => setVisible(true), 4500)
-      : undefined;
+    if (isIosSafari && localStorage.getItem("matjark-install-dismissed") !== "1") {
+      queueMicrotask(() => setVisible(true));
+    }
     return () => {
-      if (timer !== undefined) window.clearTimeout(timer);
       window.removeEventListener("beforeinstallprompt", onBeforeInstall);
       window.removeEventListener("appinstalled", onInstalled);
     };
   }, [hiddenArea, isIosSafari]);
-
-  useEffect(() => {
-    if (!message) return;
-    const timer = window.setTimeout(() => setMessage(""), 4000);
-    return () => window.clearTimeout(timer);
-  }, [message]);
 
   async function install() {
     if (!installEvent) {

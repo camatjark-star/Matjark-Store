@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cache } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -12,11 +13,15 @@ type CategoryStore = { id: string; slug: string | null; business_name: string; p
 function decodeRouteSlug(slug: string) {
  try { return decodeURIComponent(slug); } catch { return slug; }
 }
-export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> { const { slug: routeSlug } = await params; const slug = decodeRouteSlug(routeSlug); const db = await createClient(); const { data } = await db.from("categories").select("name,description,image_url").eq("slug", slug).eq("is_active", true).maybeSingle(); const description = data?.description && typeof data.description === "object" ? localized(data.description) : "تسوق المنتجات من متاجر متجرك في هذا القسم."; return { title: data ? localized(data.name) : "الأقسام", description, alternates: { canonical: `/categories/${encodeURIComponent(slug)}` }, openGraph: { type: "website", title: data ? localized(data.name) : "الأقسام", description, images: data?.image_url ? [data.image_url] : undefined } }; }
+const loadActiveCategory = cache(async (slug: string) => {
+ const db = await createClient();
+ return db.from("categories").select("id,name,description,image_url,slug").eq("slug", slug).eq("is_active", true).maybeSingle();
+});
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> { const { slug: routeSlug } = await params; const slug = decodeRouteSlug(routeSlug); const { data } = await loadActiveCategory(slug); const description = data?.description && typeof data.description === "object" ? localized(data.description) : "تسوق المنتجات من متاجر متجرك في هذا القسم."; return { title: data ? localized(data.name) : "الأقسام", description, alternates: { canonical: `/categories/${encodeURIComponent(slug)}` }, openGraph: { type: "website", title: data ? localized(data.name) : "الأقسام", description, images: data?.image_url ? [data.image_url] : undefined } }; }
 export default async function CategoryPage({ params }: { params: Promise<{ slug: string }> }) {
  const { slug: routeSlug } = await params; const slug = decodeRouteSlug(routeSlug); const db = await createClient();
  const [{ data: categoryFromQuery }, { categories: cachedCategories }] = await Promise.all([
-  db.from("categories").select("id,name,description,image_url").eq("slug", slug).eq("is_active", true).maybeSingle(),
+  loadActiveCategory(slug),
   getCachedStorefrontCategories(),
  ]);
  const category = categoryFromQuery ?? cachedCategories.find((item) => item.slug === slug);

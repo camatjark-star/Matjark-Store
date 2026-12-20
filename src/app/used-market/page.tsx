@@ -4,7 +4,7 @@ import { ArrowLeft, BadgeCheck, Search, ShieldCheck, Tag } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { t } from "@/i18n";
 import { localized } from "@/lib/marketplace";
-import { signUsedListingImages, type UsedListing } from "@/lib/used-market";
+import type { UsedListing } from "@/lib/used-market";
 import { UsedListingCard } from "@/components/used-market/listing-card";
 
 export const dynamic = "force-dynamic";
@@ -28,8 +28,18 @@ export default async function UsedMarketPage({ searchParams }: { searchParams: S
     buildQuery(db, { queryText, categoryId, condition, min, max, sort }).eq("featured", true).order("created_at", { ascending: false }).limit(4),
     buildQuery(db, { queryText, categoryId, condition, min, max, sort }).eq("featured", false).limit(36),
   ]);
-  const featured = await Promise.all((featuredRows ?? []).map(async (listing) => ({ ...listing, images: await signUsedListingImages(db, listing.images || []) } as UsedListing)));
-  const latest = await Promise.all((listingRows ?? []).map(async (listing) => ({ ...listing, images: await signUsedListingImages(db, listing.images || []) } as UsedListing)));
+  const allListingRows = [...(featuredRows ?? []), ...(listingRows ?? [])];
+  const allImagePaths = [...new Set(allListingRows.flatMap((listing) => (listing.images || []).map((image: { storage_path: string }) => image.storage_path)))];
+  const { data: signedImages } = allImagePaths.length
+    ? await db.storage.from("used-listings").createSignedUrls(allImagePaths, 900)
+    : { data: [] };
+  const signedByPath = new Map((signedImages ?? []).filter((image) => image.signedUrl).map((image) => [image.path, image.signedUrl!]));
+  const withSignedImages = (listing: { images?: { signedUrl?: string; storage_path: string }[] }) => ({
+    ...listing,
+    images: (listing.images || []).map((image) => ({ ...image, signedUrl: signedByPath.get(image.storage_path) })),
+  });
+  const featured = (featuredRows ?? []).map((listing) => withSignedImages(listing) as UsedListing);
+  const latest = (listingRows ?? []).map((listing) => withSignedImages(listing) as UsedListing);
   const failed = Boolean(categoriesError || featuredError || listingsError);
   return <main dir="rtl" className="mx-auto max-w-7xl px-3 pb-8 pt-4 sm:px-6 sm:pb-12 sm:pt-6 lg:px-8">
     <section className="relative isolate overflow-hidden rounded-2xl border border-[#f0e2d0] bg-gradient-to-br from-[#fff7ec] via-white to-[#f1f6e6] p-4 shadow-sm sm:rounded-[2rem] sm:px-9 sm:py-11 lg:px-12">

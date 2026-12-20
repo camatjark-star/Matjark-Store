@@ -179,7 +179,7 @@ export function PrinterSettingsForm({ vendorId, initialConfig }: { vendorId: str
       document.body.classList.remove("printing-printer-test");
       pageStyle.remove();
     }, { once: true });
-    requestAnimationFrame(() => window.print());
+    window.print();
   }
 
   const networkMode = config.connection_type === "wifi";

@@ -49,7 +49,11 @@ html[data-theme="dark"] {
 }
 
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
+button, a, input, select, textarea {
+  transition-delay: 0s !important;
+  transition-duration: 0s !important;
+}
+html { scroll-behavior: auto; }
 body { margin: 0; background: var(--canvas); color: var(--ink); font-family: "Cairo Variable", Cairo, system-ui, sans-serif; transition: background-color 160ms ease, color 160ms ease; }
 button, input, select, textarea { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
@@ -141,6 +145,7 @@ img { max-width: 100%; }
 .storefront-mobile-nav > a,
 .storefront-mobile-nav > div {
   border-radius: 0.875rem;
+  touch-action: manipulation;
 }
 .storefront-mobile-nav > a[data-center="true"] { overflow: visible; }
 .storefront-mobile-nav > a[data-center="true"] > span:last-child {
@@ -162,6 +167,13 @@ img { max-width: 100%; }
 .storefront-mobile-nav > div:focus-within {
   outline: 2px solid var(--brand-orange);
   outline-offset: -2px;
+}
+.dashboard-mobile-nav {
+  min-height: calc(4.25rem + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.dashboard-mobile-nav > * {
+  touch-action: manipulation;
 }
 @media (max-width: 767px) {
   .notification-bell-header > .notification-panel {

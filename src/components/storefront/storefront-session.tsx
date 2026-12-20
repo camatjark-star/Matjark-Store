@@ -73,7 +73,7 @@ export function StorefrontSessionProvider({ children }: { children: React.ReactN
         void loadSession();
         const { data: { subscription } } = client.auth.onAuthStateChange((event, authSession) => {
           if (event === "INITIAL_SESSION") return;
-          window.setTimeout(() => { void loadSession(authSession?.user.id ?? null); }, 0);
+          void loadSession(authSession?.user.id ?? null);
         });
         unsubscribe = () => subscription.unsubscribe();
         const refreshSession = () => { void loadSession(); };

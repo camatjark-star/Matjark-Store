@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Page One</title>
+  <style>
+    * { box-sizing: border-box; transition-duration: 0s !important; transition-delay: 0s !important; animation-duration: 0s !important; animation-delay: 0s !important; }
+    html { scroll-behavior: auto; }
+    body { margin: 0; font-family: sans-serif; }
+    main { min-height: 2400px; }
+    button, a { min-height: 44px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Page One</h1>
+    <button id="push" type="button">Push page 2</button>
+    <button id="replace" type="button">Replace page 2</button>
+    <a id="hash-link" href="#section">Hash</a>
+    <div id="section" style="margin-top: 1000px">Section</div>
+    <footer style="margin-top: 1000px">Footer</footer>
+  </main>
+  <script>
+    function resetScroll() { window.scrollTo({ top: 0, left: window.scrollX, behavior: "auto" }); document.documentElement.scrollTop = 0; document.body.scrollTop = 0; }
+    document.getElementById("push").addEventListener("click", () => {
+      history.pushState({}, "", "/page-2");
+      resetScroll();
+      location.reload();
+    });
+    document.getElementById("replace").addEventListener("click", () => {
+      history.replaceState({}, "", "/page-2");
+      resetScroll();
+      location.reload();
+    });
+  </script>
+</body>
+</html>

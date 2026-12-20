@@ -1,0 +1,12 @@
+{"timestamp":"00:00:06.232","source":"Server","level":"LOG","message":""}
+{"timestamp":"00:00:06.233","source":"Server","level":"LOG","message":"  We detected TypeScript in your project and reconfigured your tsconfig.json file for you."}
+{"timestamp":"00:00:06.233","source":"Server","level":"LOG","message":"  The following suggested values were added to your tsconfig.json. These values can be changed to fit your project's needs:\n"}
+{"timestamp":"00:00:06.234","source":"Server","level":"LOG","message":"  \t- include was updated to add '.next-perf-diagnosis-20261220/types/**/*.ts'"}
+{"timestamp":"00:00:06.234","source":"Server","level":"LOG","message":"  \t- include was updated to add '.next-perf-diagnosis-20261220/dev/types/**/*.ts'"}
+{"timestamp":"00:00:06.235","source":"Server","level":"LOG","message":""}
+{"timestamp":"00:00:07.777","source":"Server","level":"LOG","message":"- Experiments (use with caution):"}
+{"timestamp":"00:00:07.778","source":"Server","level":"LOG","message":"  · serverActions"}
+{"timestamp":"00:00:07.778","source":"Server","level":"LOG","message":""}
+{"timestamp":"00:00:55.689","source":"Server","level":"LOG","message":"○ Compiling /login ..."}
+{"timestamp":"00:02:46.800","source":"Server","level":"INFO","message":"{\"event\":\"matjark_proxy\",\"requestId\":\"206f5976-852f-4ed7-9c2a-e01e5f7a29e3\",\"pathname\":\"/admin\",\"decision\":\"login\",\"sessionRetrievalCalls\":3,\"sessionRetrievalMs\":0.3,\"authenticationCalls\":1,\"authenticationMs\":1.9,\"authorizationChecks\":0,\"authorizationMs\":0,\"supabaseRequestCount\":0,\"supabaseRequestMs\":0,\"supabaseByService\":{\"auth\":{\"count\":0,\"durationMs\":0},\"database\":{\"count\":0,\"durationMs\":0},\"rpc\":{\"count\":0,\"durationMs\":0},\"storage\":{\"count\":0,\"durationMs\":0},\"realtime\":{\"count\":0,\"durationMs\":0},\"other\":{\"count\":0,\"durationMs\":0}},\"cookieWriteCalls\":0,\"cookieCountWritten\":0,\"cookieWriteMs\":0,\"redirectDecisionMs\":0.8,\"remainingProxyMs\":16.7,\"proxyDurationMs\":19.4}"}
+{"timestamp":"00:03:51.790","source":"Server","level":"LOG","message":"✓ Compiled in 1961ms"}

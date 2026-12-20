@@ -17,8 +17,8 @@ type InboxNotification = {
   created_at: string;
 };
 
-function networkRetryDelay(attempt: number) {
-  return 350 * (attempt + 1);
+function notificationRetryDelay(attempt: number) {
+  return 250 * (2 ** attempt);
 }
 
 async function withNotificationFetchRetry<T>(
@@ -31,7 +31,7 @@ async function withNotificationFetchRetry<T>(
       return await operation();
     } catch (error) {
       if (attempt >= retries) throw error;
-      await new Promise((resolve) => window.setTimeout(resolve, networkRetryDelay(attempt)));
+      await new Promise((resolve) => window.setTimeout(resolve, notificationRetryDelay(attempt)));
       attempt += 1;
     }
   }
@@ -167,7 +167,7 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
         schedulePoll(Math.min(30000 * (2 ** pollFailures), 120000));
       }, delay);
     };
-    const initialLoad = window.setTimeout(() => { void refresh(); }, 0);
+    queueMicrotask(() => { void refresh(); });
     schedulePoll();
     const onOnline = () => {
       pollFailures = 0;
@@ -191,7 +191,6 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
       document.removeEventListener("visibilitychange", onVisibilityChange);
-      window.clearTimeout(initialLoad);
       stopPoll();
     };
   }, [userId, refresh]);

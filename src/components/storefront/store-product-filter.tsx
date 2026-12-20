@@ -38,11 +38,13 @@ export function StoreProductFilter({
   const [hasMore, setHasMore] = useState(initialProducts.length === 24);
   const [loadingMore, setLoadingMore] = useState(false);
   const latestRequest = useRef(0);
-  const searchTimer = useRef<number | null>(null);
-  const initialQueryRef = useRef(initialQuery);
+  const activeFilterController = useRef<AbortController | null>(null);
   const pageSize = 24;
 
   const applyFilters = useCallback(async (categoryId: string, searchTerm: string, updateHistory = true) => {
+    activeFilterController.current?.abort();
+    const controller = new AbortController();
+    activeFilterController.current = controller;
     const requestId = ++latestRequest.current;
     const normalizedQuery = normalizeQuery(searchTerm);
     setSelectedCategoryId(categoryId);
@@ -61,7 +63,7 @@ export function StoreProductFilter({
 
     try {
       const db = createClient();
-      let productQuery = db.from("products").select(PRODUCT_CARD_SELECT)
+      let productQuery = db.from("products").select(PRODUCT_CARD_SELECT).abortSignal(controller.signal)
         .eq("vendor_id", storeId)
         .eq("is_available", true)
         .eq("vendor.status", PUBLISHED_VENDOR_STATUS)
@@ -78,8 +80,9 @@ export function StoreProductFilter({
         setHasMore(nextProducts.length === pageSize);
       }
     } catch (error) {
+      if (requestId !== latestRequest.current || controller.signal.aborted) return;
       console.error("Store product filtering failed", error);
-      if (requestId === latestRequest.current) setFilterError(true);
+      setFilterError(true);
     } finally {
       if (requestId === latestRequest.current) setPending(false);
     }
@@ -95,20 +98,8 @@ export function StoreProductFilter({
     return () => window.removeEventListener("popstate", restoreFiltersFromHistory);
   }, [applyFilters]);
 
-  useEffect(() => {
-    if (query === initialQueryRef.current) return;
-    if (searchTimer.current !== null) window.clearTimeout(searchTimer.current);
-    searchTimer.current = window.setTimeout(() => {
-      void applyFilters(selectedCategoryId, query);
-    }, 180);
-    return () => {
-      if (searchTimer.current !== null) window.clearTimeout(searchTimer.current);
-    };
-  }, [applyFilters, query, selectedCategoryId]);
-
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (searchTimer.current !== null) window.clearTimeout(searchTimer.current);
     void applyFilters(selectedCategoryId, query);
   }
 
@@ -147,17 +138,21 @@ export function StoreProductFilter({
   return <>
     <h2 className="mt-8 text-xl font-black">أقسام منتجات المتجر</h2>
     {categoriesError ? <p role="status" className="mt-3 text-sm text-[var(--muted)]">تعذر تحميل أقسام المتجر.</p> : categories.length ? <nav aria-label="أقسام منتجات المتجر" className="mt-3 flex flex-wrap gap-2">
-      <button type="button" aria-pressed={!selectedCategoryId} disabled={pending} onClick={() => void applyFilters("", query)} className={`rounded-full border px-4 py-2 text-sm font-bold disabled:opacity-60 ${!selectedCategoryId ? "border-[var(--brand-green)] bg-[#eef5df]" : "border-[var(--line)]"}`}>كل المنتجات</button>
+      <button type="button" aria-pressed={!selectedCategoryId} onClick={() => void applyFilters("", query)} className={`rounded-full border px-4 py-2 text-sm font-bold ${!selectedCategoryId ? "border-[var(--brand-green)] bg-[#eef5df]" : "border-[var(--line)]"}`}>كل المنتجات</button>
       {categories.map((category) => {
         const active = selectedCategoryId === category.id;
-        return <button key={category.id} type="button" aria-pressed={active} disabled={pending} onClick={() => void applyFilters(category.id, query)} className={`rounded-full border px-4 py-2 text-sm font-bold disabled:opacity-60 ${active ? "border-[var(--brand-green)] bg-[#eef5df]" : "border-[var(--line)]"}`}>{category.label}</button>;
+        return <button key={category.id} type="button" aria-pressed={active} onClick={() => void applyFilters(category.id, query)} className={`rounded-full border px-4 py-2 text-sm font-bold ${active ? "border-[var(--brand-green)] bg-[#eef5df]" : "border-[var(--line)]"}`}>{category.label}</button>;
       })}
     </nav> : <p className="mt-2 text-sm text-[var(--muted)]">لا توجد أقسام داخلية لهذا المتجر.</p>}
 
     <h2 className="mt-8 text-xl font-black">{selectedCategory ? `منتجات ${selectedCategory.label}` : "منتجات المتجر"}</h2>
     <form onSubmit={submitSearch} className="mt-3 flex gap-2">
-      <input name="q" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="ابحث في منتجات المتجر" className="min-w-0 flex-1 rounded-xl border border-[var(--line)] px-3 py-3 text-sm" disabled={pending}/>
-      <button disabled={pending} className="rounded-xl bg-[var(--brand-orange)] px-4 py-3 text-sm font-bold text-white disabled:opacity-60">{pending ? "جارٍ البحث..." : "بحث"}</button>
+      <input name="q" value={query} onChange={(event) => {
+        const nextQuery = event.target.value;
+        setQuery(nextQuery);
+        void applyFilters(selectedCategoryId, nextQuery);
+      }} placeholder="ابحث في منتجات المتجر" className="min-w-0 flex-1 rounded-xl border border-[var(--line)] px-3 py-3 text-sm"/>
+      <button className="rounded-xl bg-[var(--brand-orange)] px-4 py-3 text-sm font-bold text-white">{pending ? "جارٍ البحث..." : "بحث"}</button>
     </form>
     {pending ? <p role="status" className="mt-3 text-sm text-[var(--muted)]">جارٍ تطبيق الفلتر...</p> : null}
     {filterError ? <p role="alert" className="mt-4 text-sm text-[var(--muted)]">تعذر تحميل المنتجات.</p> : products.length ? <>

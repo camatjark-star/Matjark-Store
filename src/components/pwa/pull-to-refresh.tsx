@@ -21,7 +21,6 @@ export function PullToRefresh() {
     setStatus(succeeded ? "success" : "error");
     distanceRef.current = 0;
     setDistance(0);
-    window.setTimeout(() => setStatus("idle"), 1200);
   }, []);
 
   const refresh = useCallback(() => {

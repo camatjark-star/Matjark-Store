@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Page Two</title>
+  <style>
+    * { box-sizing: border-box; transition-duration: 0s !important; transition-delay: 0s !important; animation-duration: 0s !important; animation-delay: 0s !important; }
+    html { scroll-behavior: auto; }
+    body { margin: 0; font-family: sans-serif; }
+    main { min-height: 600px; }
+  </style>
+</head>
+<body><main><h1>Page Two</h1><button id="back" type="button">Back</button></main>
+<script>
+  document.getElementById("back").addEventListener("click", () => history.back());
+  if (!location.hash) { window.scrollTo({ top: 0, left: window.scrollX, behavior: "auto" }); document.documentElement.scrollTop = 0; document.body.scrollTop = 0; }
+</script>
+</body>
+</html>

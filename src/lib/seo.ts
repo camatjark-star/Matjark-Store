@@ -1,6 +1,7 @@
 import "server-only";
 import { unstable_cache } from "next/cache";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
+import { createSupabaseFetchTracker, logServerPerformance } from "@/lib/performance-diagnostics";
 
 export type PublicSeoSettings = {
   title: string;
@@ -56,10 +57,20 @@ export const DEFAULT_PUBLIC_PLATFORM: PublicPlatformSettings = {
 
 const readPublicPlatformSettings = unstable_cache(
   async (url: string, key: string): Promise<Partial<PublicPlatformSettings>> => {
+    const startedAt = performance.now();
+    const tracker = process.env.MATJARK_PERF_DIAGNOSTICS === "1" ? createSupabaseFetchTracker() : null;
     const db = createSupabaseClient(url, key, {
       auth: { persistSession: false, autoRefreshToken: false },
+      ...(tracker ? { global: { fetch: tracker.fetch } } : {}),
     });
     const { data, error } = await db.rpc("get_public_platform_settings");
+    logServerPerformance("matjark_public_platform_settings", {
+      requestCount: 1,
+      durationMs: Number((performance.now() - startedAt).toFixed(1)),
+      supabaseRequests: tracker?.snapshot() ?? null,
+      outcome: error ? "failed" : "loaded",
+      errorCode: error?.code ?? null,
+    });
     if (error) throw error;
     if (!data || typeof data !== "object") throw new Error("Public platform settings are unavailable.");
     return data as Partial<PublicPlatformSettings>;
@@ -99,7 +110,12 @@ export async function getPublicPlatformSettings(): Promise<PublicPlatformSetting
         working_hours: typeof contact.working_hours === "string" ? contact.working_hours.trim().slice(0, 500) : "",
       },
     };
-  } catch {
+  } catch (error) {
+    const errorCode = error && typeof error === "object" && "code" in error ? String(error.code) : null;
+    console.error("Failed to load public platform settings; using defaults.", {
+      errorName: error instanceof Error ? error.name : "unknown",
+      errorCode,
+    });
     return DEFAULT_PUBLIC_PLATFORM;
   }
 }

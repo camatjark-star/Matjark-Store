@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireAdminPermission } from "@/lib/auth";
 import { formatPrice } from "@/lib/marketplace";
 import { statusLabel } from "@/lib/localization";
+import { getSupabaseFetchSnapshot, logServerPerformance, monotonicNow } from "@/lib/performance-diagnostics";
 export const dynamic = "force-dynamic";
 type Summary = Record<string, number>;
 type Search = { period?: string; from?: string; to?: string };
@@ -22,14 +23,33 @@ function rangeFor(params: Search) {
 }
 
 export default async function AdminDashboard({ searchParams }: { searchParams: Promise<Search> }) {
+  const pageStartedAt = monotonicNow();
   const { db } = await requireAdminPermission("dashboard.view");
   const params = await searchParams; const range = rangeFor(params);
+  const queryDurations: Record<string, number> = {};
+  const timedQuery = async <T,>(name: string, query: () => Promise<T> | PromiseLike<T>) => {
+    const startedAt = monotonicNow();
+    try {
+      return await query();
+    } finally {
+      queryDurations[name] = Number((monotonicNow() - startedAt).toFixed(1));
+    }
+  };
   const [{ data: rawSummary, error: summaryError }, { data: series, error: seriesError }, { data: orders }, { data: applications }] = await Promise.all([
-    db.rpc("get_admin_dashboard_summary", { p_from: range.start.toISOString(), p_to: range.end.toISOString() }),
-    db.rpc("get_admin_sales_series", { p_from: range.start.toISOString(), p_to: range.end.toISOString() }),
-    db.from("parent_orders").select("id,order_number,total_amount,created_at").order("created_at", { ascending: false }).limit(8),
-    db.from("merchant_applications").select("id,store_name,status,submitted_at").order("created_at", { ascending: false }).limit(5),
+    timedQuery("dashboardSummary", () => db.rpc("get_admin_dashboard_summary", { p_from: range.start.toISOString(), p_to: range.end.toISOString() })),
+    timedQuery("salesSeries", () => db.rpc("get_admin_sales_series", { p_from: range.start.toISOString(), p_to: range.end.toISOString() })),
+    timedQuery("recentOrders", () => db.from("parent_orders").select("id,order_number,total_amount,created_at").order("created_at", { ascending: false }).limit(8)),
+    timedQuery("merchantApplications", () => db.from("merchant_applications").select("id,store_name,status,submitted_at").order("created_at", { ascending: false }).limit(5)),
   ]);
+  logServerPerformance("matjark_admin_dashboard", {
+    requestId: crypto.randomUUID(),
+    queryDurations,
+    supabaseRequests: getSupabaseFetchSnapshot(db),
+    returnedRows: { salesSeries: series?.length ?? 0, orders: orders?.length ?? 0, applications: applications?.length ?? 0 },
+    totalDataMs: Number((monotonicNow() - pageStartedAt).toFixed(1)),
+    hasSummaryError: Boolean(summaryError),
+    hasSeriesError: Boolean(seriesError),
+  });
   const stats = (rawSummary ?? {}) as Summary; const daily = (series ?? []) as { day: string; order_count: number; delivered_sales: number }[];
   const maxSales = Math.max(1, ...daily.map((row) => Number(row.delivered_sales)));
   const integer = (value: number | undefined) => new Intl.NumberFormat("ar-EG").format(Number(value ?? 0));

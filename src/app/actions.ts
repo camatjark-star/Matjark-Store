@@ -10,6 +10,7 @@ import { EDITABLE_ORDER_STATUSES } from "@/lib/order-workflow";
 import { isValidStorePhone, normalizeStorePhone } from "@/lib/phone";
 import { parseBannerDateTime, parseUpdatedBannerDateTime } from "@/lib/banner-datetime";
 import { getDefaultProductPrice, parseProductPriceOptions, priceOptionsFitDiscount } from "@/lib/product-price-options";
+import { getSupabaseFetchSnapshot, logServerPerformance } from "@/lib/performance-diagnostics";
 
 function isProjectStorageUrl(value: string) { try { const configured = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL; return Boolean(configured && new URL(value).origin === new URL(configured).origin); } catch { return false; } }
 function isCompatibleImageUrl(value: string) { try { const parsed = new URL(value); return parsed.protocol === "https:" && !parsed.username && !parsed.password || isProjectStorageUrl(value); } catch { return false; } }
@@ -574,7 +575,11 @@ export async function adjustAdminInventory(form: FormData) {
 }
 
 export async function saveAdminProduct(form: FormData): Promise<{ ok: boolean; reason?: string }> {
+  const actionId = crypto.randomUUID();
+  const actionStartedAt = performance.now();
+  const authzStartedAt = performance.now();
   const { db } = await requireAdminPermission("catalog.manage", "/admin");
+  const authzMs = performance.now() - authzStartedAt;
   const id = String(form.get("product_id") || "").trim(); const vendorId = String(form.get("vendor_id") || "").trim();
   const categoryId = String(form.get("category_id") || "").trim(); const name = String(form.get("name") || "").trim().slice(0, 160);
   const description = String(form.get("description") || "").trim().slice(0, 4000); const sku = String(form.get("sku") || "").trim().slice(0, 80); const barcode = String(form.get("barcode") || "").trim().slice(0, 80);
@@ -592,13 +597,31 @@ export async function saveAdminProduct(form: FormData): Promise<{ ok: boolean; r
   if (!vendorId || !categoryId || !name || (barcode && !/^[A-Za-z0-9._-]{3,80}$/.test(barcode)) || !Number.isFinite(price) || price <= 0 || (discount && (!Number.isFinite(Number(discount)) || Number(discount) < 0 || Number(discount) >= price)) || !priceOptionsFitDiscount(priceOptions, price, discountPrice)) return { ok: false, reason: "invalid" };
   if (!Array.isArray(images) || images.length > 5 || images.some((url) => typeof url !== "string" || !isProjectStorageUrl(url)) || !specifications || typeof specifications !== "object" || Array.isArray(specifications)) return { ok: false, reason: "invalid" };
   delete (specifications as Record<string, unknown>).price_options;
-  const [{ data: assignment }, { data: vendor }] = await Promise.all([
-    db.from("vendor_categories").select("category_id").eq("vendor_id", vendorId).eq("category_id", categoryId).maybeSingle(),
-    db.from("vendors").select("id,status,inventory_mode").eq("id", vendorId).maybeSingle(),
-  ]);
-  if (!assignment || vendor?.status !== "approved") return { ok: false, reason: "relationship" };
+  const relationshipStartedAt = performance.now();
+  const { data: assignment, error: relationshipError } = await db.from("vendor_categories")
+    .select("category_id,vendor:vendors!inner(id,status,inventory_mode)")
+    .eq("vendor_id", vendorId)
+    .eq("category_id", categoryId)
+    .eq("vendor.status", "approved")
+    .maybeSingle();
+  const relationshipMs = performance.now() - relationshipStartedAt;
+  const joinedVendor = Array.isArray(assignment?.vendor) ? assignment.vendor[0] : assignment?.vendor;
+  if (relationshipError || !assignment || joinedVendor?.status !== "approved") {
+    logServerPerformance("matjark_admin_product_save", {
+      actionId,
+      outcome: "relationship-rejected",
+      authzMs: Number(authzMs.toFixed(1)),
+      relationshipMs: Number(relationshipMs.toFixed(1)),
+      supabaseRequests: getSupabaseFetchSnapshot(db),
+      totalMs: Number((performance.now() - actionStartedAt).toFixed(1)),
+      errorCode: relationshipError?.code ?? null,
+    });
+    return { ok: false, reason: "relationship" };
+  }
+  const vendor = joinedVendor;
   const tracksStock = vendor.inventory_mode === "tracked";
   if (tracksStock && (!/^\d+$/.test(stockText) || !Number.isInteger(stock) || stock < 0)) return { ok: false, reason: "invalid" };
+  const saveStartedAt = performance.now();
   const { data: savedProductId, error } = await db.rpc("save_product_with_price_options", {
     p_product_id: id || null,
     p_vendor_id: vendorId,
@@ -619,11 +642,34 @@ export async function saveAdminProduct(form: FormData): Promise<{ ok: boolean; r
     p_slug: id ? null : `${name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 55)}-${crypto.randomUUID().slice(0, 8)}`,
     p_price_options: priceOptions,
   });
+  const saveRpcMs = performance.now() - saveStartedAt;
   if (error || !savedProductId) {
     console.error("Admin product save RPC failed", { code: error?.code, message: error?.message });
+    logServerPerformance("matjark_admin_product_save", {
+      actionId,
+      outcome: "save-failed",
+      authzMs: Number(authzMs.toFixed(1)),
+      relationshipMs: Number(relationshipMs.toFixed(1)),
+      saveRpcMs: Number(saveRpcMs.toFixed(1)),
+      supabaseRequests: getSupabaseFetchSnapshot(db),
+      totalMs: Number((performance.now() - actionStartedAt).toFixed(1)),
+      errorCode: error?.code ?? null,
+    });
     return { ok: false, reason: id ? "missing" : "save" };
   }
-  updateTag("storefront-best-selling"); revalidatePath("/admin/products"); revalidatePath("/products"); revalidatePath(`/stores/${vendorId}`); return { ok: true };
+  const revalidationStartedAt = performance.now();
+  updateTag("storefront-best-selling"); revalidatePath("/admin/products"); revalidatePath("/products"); revalidatePath(`/stores/${vendorId}`);
+  logServerPerformance("matjark_admin_product_save", {
+    actionId,
+    outcome: "saved",
+    authzMs: Number(authzMs.toFixed(1)),
+    relationshipMs: Number(relationshipMs.toFixed(1)),
+    saveRpcMs: Number(saveRpcMs.toFixed(1)),
+    revalidationMs: Number((performance.now() - revalidationStartedAt).toFixed(1)),
+    supabaseRequests: getSupabaseFetchSnapshot(db),
+    totalMs: Number((performance.now() - actionStartedAt).toFixed(1)),
+  });
+  return { ok: true };
 }
 
 export async function duplicateAdminProduct(form: FormData) {
@@ -1044,15 +1090,44 @@ export async function saveNotificationPreferences(form: FormData) {
 export async function moderateProduct(form:FormData){const{db}=await requireAdminPermission("catalog.manage", "/admin");const id=String(form.get("product_id")||"");const active=String(form.get("is_available")||"")==="true";if(!/^[0-9a-f-]{36}$/i.test(id))return;const{error}=await db.from("products").update({is_available:active}).eq("id",id);if(!error){updateTag("storefront-best-selling");revalidatePath("/admin/products");revalidatePath("/products");}}
 
 export async function setProductFeatured(form: FormData) {
+  const actionId = crypto.randomUUID();
+  const actionStartedAt = performance.now();
+  const authzStartedAt = performance.now();
   const { db } = await requireAdminPermission("catalog.manage", "/admin");
+  const authzMs = performance.now() - authzStartedAt;
   const productId = String(form.get("product_id") || "").trim();
   const isFeatured = String(form.get("is_featured") || "") === "true";
   if (!/^[0-9a-f-]{36}$/i.test(productId)) redirect("/admin/products?error=featured");
+  const updateStartedAt = performance.now();
   const { data, error } = await db.from("products").update({ is_featured: isFeatured }).eq("id", productId).select("id").maybeSingle();
-  if (error || !data) redirect("/admin/products?error=featured");
+  const updateMs = performance.now() - updateStartedAt;
+  if (error || !data) {
+    console.error("Featured product update failed", { actionId, errorCode: error?.code ?? null, rowFound: Boolean(data) });
+    logServerPerformance("matjark_set_product_featured", {
+      actionId,
+      outcome: "update-failed",
+      authzMs: Number(authzMs.toFixed(1)),
+      updateMs: Number(updateMs.toFixed(1)),
+      supabaseRequests: getSupabaseFetchSnapshot(db),
+      totalMs: Number((performance.now() - actionStartedAt).toFixed(1)),
+      errorCode: error?.code ?? null,
+    });
+    redirect("/admin/products?error=featured");
+  }
+  const revalidationStartedAt = performance.now();
   revalidatePath("/admin/products");
   revalidatePath("/store");
   revalidatePath("/products");
+  logServerPerformance("matjark_set_product_featured", {
+    actionId,
+    outcome: "updated",
+    targetFeatured: isFeatured,
+    authzMs: Number(authzMs.toFixed(1)),
+    updateMs: Number(updateMs.toFixed(1)),
+    revalidationMs: Number((performance.now() - revalidationStartedAt).toFixed(1)),
+    supabaseRequests: getSupabaseFetchSnapshot(db),
+    totalMs: Number((performance.now() - actionStartedAt).toFixed(1)),
+  });
 }
 
 export async function importAdminProducts() {

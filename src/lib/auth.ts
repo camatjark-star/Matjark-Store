@@ -1,15 +1,108 @@
+import { cache } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { isMissingInventoryModeColumn } from "@/lib/inventory";
+import { logServerPerformance } from "@/lib/performance-diagnostics";
 export type StaffPermission = "catalog.manage" | "orders.manage" | "customers.manage";
-export async function requireUser(next = "/account") { const db = await createClient(); const { data: { user } } = await db.auth.getUser(); if (!user) redirect(`/login?next=${encodeURIComponent(next)}`); const { data: profile } = await db.from("profiles").select("is_active").eq("id", user.id).maybeSingle(); if (!profile?.is_active) redirect(`/login?denied=inactive&next=${encodeURIComponent(next)}`); return { db, user }; }
-export async function requireAdmin(next = "/admin") { const { db, user } = await requireUser(next); const { data } = await db.from("profiles").select("role,full_name,is_active,staff_permissions_enforced").eq("id", user.id).maybeSingle(); if (!data?.is_active || !["admin", "super_admin"].includes(data.role)) redirect("/account?denied=admin"); return { db, user, profile: data }; }
-export async function requireAdminPermission(permission: string, next = "/admin") { const result = await requireAdmin(next); if (result.profile.role !== "super_admin") { const { data, error } = await result.db.rpc("has_staff_permission", { p_permission: permission }); if (error || data !== true) redirect("/account?denied=permission"); } return result; }
-export async function getMyStaffPermissions(db: Awaited<ReturnType<typeof createClient>>) { const { data, error } = await db.rpc("get_my_staff_permissions"); return error || !Array.isArray(data) ? [] as string[] : data as string[]; }
+type AuthProfile = { role: string; full_name: string | null; is_active: boolean; staff_permissions_enforced: boolean | null };
+
+// React.cache is scoped to a server render request. It shares the verified identity
+// and profile between layouts and pages without retaining user data across requests.
+const getRequestAuthContext = cache(async () => {
+  const requestId = crypto.randomUUID();
+  const startedAt = performance.now();
+  const db = await createClient();
+  const sessionStartedAt = performance.now();
+  const { data: { user } } = await db.auth.getUser();
+  const sessionRetrievalMs = performance.now() - sessionStartedAt;
+  let profile: AuthProfile | null = null;
+  let profileReadMs = 0;
+
+  if (user) {
+    const profileStartedAt = performance.now();
+    const { data } = await db.from("profiles")
+      .select("role,full_name,is_active,staff_permissions_enforced")
+      .eq("id", user.id)
+      .maybeSingle();
+    profileReadMs = performance.now() - profileStartedAt;
+    profile = data as AuthProfile | null;
+  }
+
+  if (process.env.MATJARK_PERF_DIAGNOSTICS === "1") {
+    console.info(JSON.stringify({
+      event: "matjark_auth_context",
+      requestId,
+      sessionReads: 1,
+      profileReads: user ? 1 : 0,
+      sessionRetrievalMs: Number(sessionRetrievalMs.toFixed(1)),
+      profileReadMs: Number(profileReadMs.toFixed(1)),
+      remainingMs: Number((performance.now() - startedAt - sessionRetrievalMs - profileReadMs).toFixed(1)),
+    }));
+  }
+  return { db, user, profile };
+});
+
+export async function requireUser(next = "/account") {
+  const { db, user, profile } = await getRequestAuthContext();
+  if (!user) redirect(`/login?next=${encodeURIComponent(next)}`);
+  if (!profile?.is_active) redirect(`/login?denied=inactive&next=${encodeURIComponent(next)}`);
+  return { db, user };
+}
+
+export async function requireAdmin(next = "/admin") {
+  const { db, user, profile } = await getRequestAuthContext();
+  if (!user) redirect(`/login?next=${encodeURIComponent(next)}`);
+  if (!profile?.is_active) redirect(`/login?denied=inactive&next=${encodeURIComponent(next)}`);
+  if (!["admin", "super_admin"].includes(profile.role)) redirect("/account?denied=admin");
+  return { db, user, profile };
+}
+
+const checkStaffPermission = cache(async (db: Awaited<ReturnType<typeof createClient>>, permission: string) => {
+  const startedAt = performance.now();
+  const { data, error } = await db.rpc("has_staff_permission", { p_permission: permission });
+  const allowed = !error && data === true;
+  logServerPerformance("matjark_authorization", {
+    requestId: crypto.randomUUID(),
+    check: "has_staff_permission",
+    permission,
+    requestCount: 1,
+    durationMs: Number((performance.now() - startedAt).toFixed(1)),
+    allowed,
+    errorCode: error?.code ?? null,
+  });
+  return allowed;
+});
+
+export async function requireAdminPermission(permission: string, next = "/admin") {
+  const result = await requireAdmin(next);
+  if (result.profile.role !== "super_admin" && !await checkStaffPermission(result.db, permission)) {
+    redirect("/account?denied=permission");
+  }
+  return result;
+}
+
+const readMyStaffPermissions = cache(async (db: Awaited<ReturnType<typeof createClient>>) => {
+  const startedAt = performance.now();
+  const { data, error } = await db.rpc("get_my_staff_permissions");
+  const permissions = error || !Array.isArray(data) ? [] as string[] : data as string[];
+  logServerPerformance("matjark_authorization", {
+    requestId: crypto.randomUUID(),
+    check: "get_my_staff_permissions",
+    requestCount: 1,
+    durationMs: Number((performance.now() - startedAt).toFixed(1)),
+    permissionCount: permissions.length,
+    errorCode: error?.code ?? null,
+  });
+  return permissions;
+});
+
+export async function getMyStaffPermissions(db: Awaited<ReturnType<typeof createClient>>) {
+  return readMyStaffPermissions(db);
+}
 export async function requireSuperAdmin(next = "/admin/employees") { const result = await requireAdmin(next); if (result.profile.role !== "super_admin") redirect("/admin?denied=owner"); return result; }
 export async function requireMerchant(next = "/merchant") {
-  const { db, user } = await requireUser(next);
-  const { data: profile } = await db.from("profiles").select("role,is_active").eq("id", user.id).maybeSingle();
+  const { db, user, profile } = await getRequestAuthContext();
+  if (!user) redirect(`/login?next=${encodeURIComponent(next)}`);
   if (!profile?.is_active || profile.role !== "vendor") redirect("/become-merchant?denied=merchant");
 
   const vendorFields = "id,business_name,owner_name,phone,email,store_address,latitude,longitude,category_id,logo_url,banner_url,status,is_open,slug,description,city,region,specialization";

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { searchAdminStoreOwners } from "@/app/actions";
 
 export type StoreOwner = { id: string; full_name: string | null; email: string; phone: string | null };
@@ -22,6 +22,7 @@ export function StoreOwnerPicker({ initialOwner, initialOwners, required = true,
   const mode = allowNewAccount ? controlledMode ?? storedMode : "existing";
   const selected = mode === "new" ? null : storedSelected ?? resolvedOwner;
   const [error, setError] = useState("");
+  const searchRequest = useRef(0);
 
   function changeMode(nextMode: "existing" | "new") {
     setStoredMode(nextMode);
@@ -30,16 +31,17 @@ export function StoreOwnerPicker({ initialOwner, initialOwners, required = true,
 
   useEffect(() => {
     if (allowNewAccount && mode === "new") return;
-    const timer = window.setTimeout(async () => {
+    const requestId = ++searchRequest.current;
+    void (async () => {
       const result = await searchAdminStoreOwners(query);
+      if (requestId !== searchRequest.current) return;
       if (!result.ok) {
         setError("تعذر البحث عن الحسابات. تحقق من صلاحية إدارة المتاجر.");
         return;
       }
       setError("");
       setOwners(result.owners as StoreOwner[]);
-    }, 250);
-    return () => window.clearTimeout(timer);
+    })();
   }, [allowNewAccount, mode, query]);
 
   return <div className="grid gap-2">

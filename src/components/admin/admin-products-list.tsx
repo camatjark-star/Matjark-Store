@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useTransition, type FormEvent } from "react";
+import { useFormStatus } from "react-dom";
 import Link from "next/link";
 import { filterAdminProducts } from "@/app/admin/products/filter-action";
 import { moderateProduct, setProductFeatured } from "@/app/actions";
@@ -12,6 +13,13 @@ import { ADMIN_PRODUCT_PAGE_SIZE, normalizeAdminProductFilters, type AdminProduc
 
 function productLabel(name: unknown) {
   return displayText(typeof name === "string" ? name : name && typeof name === "object" ? String((name as Record<string, string>).ar || (name as Record<string, string>).en || "منتج") : "منتج");
+}
+
+function FeaturedProductButton({ isFeatured }: { isFeatured: boolean }) {
+  const { pending } = useFormStatus();
+  return <button disabled={pending} aria-busy={pending} name="is_featured" value={isFeatured ? "false" : "true"} className={`rounded-lg border px-3 py-2 text-xs font-bold disabled:opacity-60 ${isFeatured ? "border-[#688d2e] text-[#527424]" : "border-[var(--line)]"}`}>
+    {pending ? "جارٍ التحديث..." : isFeatured ? "إزالة من المميزة" : "تمييز"}
+  </button>;
 }
 
 export function AdminProductsList({
@@ -128,7 +136,7 @@ export function AdminProductsList({
             <Link href={`/admin/products/${product.id}/edit`} className="rounded-lg border border-[var(--line)] px-3 py-2 text-xs font-bold">تعديل</Link>
             <form action={setProductFeatured}>
               <input type="hidden" name="product_id" value={product.id}/>
-              <button name="is_featured" value={product.is_featured ? "false" : "true"} className={`rounded-lg border px-3 py-2 text-xs font-bold ${product.is_featured ? "border-[#688d2e] text-[#527424]" : "border-[var(--line)]"}`}>{product.is_featured ? "إزالة من المميزة" : "تمييز"}</button>
+              <FeaturedProductButton isFeatured={product.is_featured}/>
             </form>
             <form action={moderateProduct}>
               <input type="hidden" name="product_id" value={product.id}/>

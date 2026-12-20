@@ -105,7 +105,7 @@ export function DashboardSidebar({ kind, permissions = ["*"], isOwner = false, i
 
   return <div className="min-w-0">
     <button type="button" onClick={() => { setOpenedOnPath(pathname); setOpen(true); }} aria-label={title}
-      className="mb-4 flex min-h-12 w-full items-center justify-between rounded-2xl border border-[var(--line)] bg-white px-4 text-sm font-extrabold shadow-sm">
+      className="mb-4 flex min-h-12 w-full items-center justify-between rounded-2xl border border-[var(--line)] bg-[var(--surface-raised)] px-4 text-sm font-extrabold shadow-sm lg:hidden">
       <span className="flex items-center gap-3"><Menu size={19} className="text-[var(--brand-orange)]" />{title}</span>
       <span className="text-xs text-[var(--muted)]">فتح القائمة</span>
     </button>
@@ -123,5 +123,20 @@ export function DashboardSidebar({ kind, permissions = ["*"], isOwner = false, i
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y">{nav}<div className="mt-4 border-t border-[var(--line)] pt-4"><AppearanceControl initialTheme={initialTheme} /></div></div>
       </aside>
     </div> : null}
+    <nav aria-label={`تنقل سريع - ${title}`} className="dashboard-mobile-nav fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-[var(--line)] bg-[var(--surface-raised)]/95 px-2 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_26px_rgba(25,31,38,.12)] backdrop-blur-xl lg:hidden">
+      {[
+        { label: "الرئيسية", href: kind === "admin" ? "/admin" : "/merchant", Icon: LayoutDashboard },
+        { label: "المنتجات", href: kind === "admin" ? "/admin/products" : "/merchant/products", Icon: Package },
+        { label: "الطلبات", href: kind === "admin" ? "/admin/orders" : "/merchant/orders", Icon: Boxes },
+      ].map(({ label, href, Icon }) => {
+        const active = pathname === href || pathname.startsWith(`${href}/`);
+        return <Link key={href} href={href} aria-current={active ? "page" : undefined} prefetch={false} className={`flex min-h-[64px] flex-col items-center justify-center gap-1 text-[11px] font-bold ${active ? "text-[var(--brand-orange)]" : "text-[var(--muted)]"}`}>
+          <Icon size={21} strokeWidth={active ? 2.5 : 1.9} /><span>{label}</span>
+        </Link>;
+      })}
+      <button type="button" onClick={() => { setOpenedOnPath(pathname); setOpen(true); }} className="flex min-h-[64px] flex-col items-center justify-center gap-1 text-[11px] font-bold text-[var(--muted)]">
+        <Menu size={21} /><span>المزيد</span>
+      </button>
+    </nav>
   </div>;
 }
