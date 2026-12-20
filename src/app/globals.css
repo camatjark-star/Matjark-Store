@@ -195,6 +195,11 @@ img { max-width: 100%; }
   .notification-bell-bottom > section { top: auto; bottom: calc(100% + 0.5rem); max-height: calc(100dvh - 7rem); }
 }
 .content-bottom { padding-bottom: calc(5.25rem + env(safe-area-inset-bottom)); }
+.overflow-x-auto {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
 .thin-scrollbar { scrollbar-width: thin; scrollbar-color: #d4d7da transparent; }
 
 /* Keep legacy utility classes in step with the active design tokens. */

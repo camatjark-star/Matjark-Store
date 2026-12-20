@@ -16,7 +16,7 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
 
   return <>
     <div><h1 className="text-2xl font-black">المنتجات</h1><p className="mt-1 text-sm text-[var(--muted)]">مراجعة وإدارة المنتجات المنشورة في المتاجر.</p></div>
-    <div className="mt-4 flex flex-wrap gap-2"><Link href="/admin/products/new" className="rounded-xl bg-[var(--brand-orange)] px-4 py-2.5 text-sm font-bold text-white">إضافة منتج</Link><Link href="/admin/products/import-export" className="rounded-xl border border-[var(--line)] px-4 py-2.5 text-sm font-bold">استيراد وتصدير المنتجات</Link></div>
+    <div className="mt-4 grid grid-cols-1 gap-2 min-[380px]:grid-cols-2 sm:flex"><Link href="/admin/products/new" className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[var(--brand-orange)] px-4 text-sm font-bold text-white">إضافة منتج</Link><Link href="/admin/products/import-export" className="inline-flex min-h-11 items-center justify-center rounded-xl border border-[var(--line)] px-4 text-center text-sm font-bold">استيراد وتصدير المنتجات</Link></div>
     {params.deleted ? <p role="status" className="mt-3 rounded-xl bg-[#eef5df] p-3 text-sm">تم حذف المنتج.</p> : null}
     {params.archived ? <p role="status" className="mt-3 rounded-xl bg-[#eef5df] p-3 text-sm">أُزيل المنتج المرتبط بطلبات أو كوبونات من جميع القوائم، مع الاحتفاظ بسجله لحماية البيانات التاريخية.</p> : null}
     {params.already_deleted ? <p role="status" className="mt-3 rounded-xl bg-[#eef5df] p-3 text-sm">المنتج مُزال بالفعل؛ لم تُكرر العملية.</p> : null}

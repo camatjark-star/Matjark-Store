@@ -4,23 +4,27 @@ import { createSupabaseFetchTracker } from "@/lib/performance-diagnostics";
 
 export async function proxy(request: NextRequest) {
   const startedAt = performance.now();
-  const requestId = request.headers.get("x-request-id") || crypto.randomUUID();
+  const diagnosticsEnabled = process.env.MATJARK_PERF_DIAGNOSTICS === "1";
+  const requestId = diagnosticsEnabled ? crypto.randomUUID() : "";
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key) {
     const redirect = NextResponse.redirect(new URL("/?setup=supabase", request.url));
-    redirect.headers.set("x-request-id", requestId);
-    redirect.headers.set("x-matjark-proxy-ms", (performance.now() - startedAt).toFixed(1));
+    if (diagnosticsEnabled) {
+      redirect.headers.set("x-request-id", requestId);
+      redirect.headers.set("x-matjark-proxy-ms", (performance.now() - startedAt).toFixed(1));
+    }
     return redirect;
   }
 
   let response = NextResponse.next({ request });
-  const fetchTracker = createSupabaseFetchTracker();
+  const fetchTracker = diagnosticsEnabled ? createSupabaseFetchTracker() : null;
   const cookieMetrics = { reads: 0, readMs: 0, writes: 0, writtenCookies: 0, writeMs: 0 };
   const supabase = createServerClient(url, key, {
-    global: { fetch: fetchTracker.fetch },
+    ...(fetchTracker ? { global: { fetch: fetchTracker.fetch } } : {}),
     cookies: {
       getAll: () => {
+        if (!diagnosticsEnabled) return request.cookies.getAll();
         const cookieStartedAt = performance.now();
         cookieMetrics.reads += 1;
         try {
@@ -30,6 +34,12 @@ export async function proxy(request: NextRequest) {
         }
       },
       setAll(cookiesToSet) {
+        if (!diagnosticsEnabled) {
+          cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
+          response = NextResponse.next({ request });
+          cookiesToSet.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
+          return;
+        }
         const cookieStartedAt = performance.now();
         cookieMetrics.writes += 1;
         cookieMetrics.writtenCookies += cookiesToSet.length;
@@ -43,20 +53,17 @@ export async function proxy(request: NextRequest) {
       },
     },
   });
-  const authStartedAt = performance.now();
+  const authStartedAt = diagnosticsEnabled ? performance.now() : 0;
   // getClaims verifies asymmetric JWTs locally, and falls back to getUser for
   // symmetric signing keys. It also refreshes near-expiry sessions via setAll.
   const { data, error } = await supabase.auth.getClaims();
-  const authDurationMs = performance.now() - authStartedAt;
-  const addTimingHeaders = (nextResponse: NextResponse) => {
-    nextResponse.headers.set("x-request-id", requestId);
-    nextResponse.headers.set("x-matjark-auth-ms", authDurationMs.toFixed(1));
-    return nextResponse;
-  };
+  const authDurationMs = diagnosticsEnabled ? performance.now() - authStartedAt : 0;
   const finish = (nextResponse: NextResponse, decision: "continue" | "login" | "auth-unavailable" | "setup") => {
+    if (!diagnosticsEnabled || !fetchTracker) return nextResponse;
     const proxyDurationMs = performance.now() - startedAt;
     const redirectDecisionMs = performance.now() - decisionStartedAt;
     const network = fetchTracker.snapshot();
+    const authRequests = network.requests.filter((item) => item.service === "auth");
     console.info(JSON.stringify({
       event: "matjark_proxy",
       requestId,
@@ -66,11 +73,19 @@ export async function proxy(request: NextRequest) {
       sessionRetrievalMs: Number(cookieMetrics.readMs.toFixed(1)),
       authenticationCalls: 1,
       authenticationMs: Number(authDurationMs.toFixed(1)),
+      authRequestCount: authRequests.length,
+      authRequestMs: Number(network.byService.auth.durationMs.toFixed(1)),
+      authRequests,
+      jwtAlgorithm: typeof data?.header?.alg === "string" ? data.header.alg : null,
+      hasSigningKeyId: Boolean(data?.header?.kid),
+      tokenRefreshRequestObserved: authRequests.some((item) => item.requestType === "refresh_session"),
+      cookieWritesObserved: cookieMetrics.writes > 0,
       authorizationChecks: 0,
       authorizationMs: 0,
       supabaseRequestCount: network.fetchCount,
       supabaseRequestMs: Number(network.fetchDurationMs.toFixed(1)),
       supabaseByService: network.byService,
+      supabaseRequests: network.requests,
       cookieWriteCalls: cookieMetrics.writes,
       cookieCountWritten: cookieMetrics.writtenCookies,
       cookieWriteMs: Number(cookieMetrics.writeMs.toFixed(1)),
@@ -78,9 +93,11 @@ export async function proxy(request: NextRequest) {
       remainingProxyMs: Number(Math.max(0, proxyDurationMs - authDurationMs - redirectDecisionMs).toFixed(1)),
       proxyDurationMs: Number(proxyDurationMs.toFixed(1)),
     }));
+    nextResponse.headers.set("x-request-id", requestId);
+    nextResponse.headers.set("x-matjark-auth-ms", authDurationMs.toFixed(1));
     nextResponse.headers.set("x-matjark-proxy-ms", proxyDurationMs.toFixed(1));
     nextResponse.headers.set("x-matjark-supabase-requests", String(network.fetchCount));
-    return addTimingHeaders(nextResponse);
+    return nextResponse;
   };
   const decisionStartedAt = performance.now();
   const userId = typeof data?.claims.sub === "string" ? data.claims.sub : null;

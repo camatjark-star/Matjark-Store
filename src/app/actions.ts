@@ -10,7 +10,7 @@ import { EDITABLE_ORDER_STATUSES } from "@/lib/order-workflow";
 import { isValidStorePhone, normalizeStorePhone } from "@/lib/phone";
 import { parseBannerDateTime, parseUpdatedBannerDateTime } from "@/lib/banner-datetime";
 import { getDefaultProductPrice, parseProductPriceOptions, priceOptionsFitDiscount } from "@/lib/product-price-options";
-import { getSupabaseFetchSnapshot, logServerPerformance } from "@/lib/performance-diagnostics";
+import { getSupabaseFetchSnapshot, logServerPerformance, summarizeSupabaseFetches } from "@/lib/performance-diagnostics";
 
 function isProjectStorageUrl(value: string) { try { const configured = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL; return Boolean(configured && new URL(value).origin === new URL(configured).origin); } catch { return false; } }
 function isCompatibleImageUrl(value: string) { try { const parsed = new URL(value); return parsed.protocol === "https:" && !parsed.username && !parsed.password || isProjectStorageUrl(value); } catch { return false; } }
@@ -35,7 +35,7 @@ export async function refreshCurrentPage(pathname: string) {
   refresh();
 }
 
-export async function updateCartItem(form: FormData) { const itemId = String(form.get("item_id") || ""); const qty = Math.trunc(Number(form.get("quantity"))); if (!itemId || !Number.isInteger(qty) || qty < 0 || qty > 99) redirect("/cart?error=quantity"); const db = await createClient(); const { data: { user } } = await db.auth.getUser(); if (!user) redirect("/login"); const { data: item, error: itemError } = await db.from("cart_items").select("id,cart:carts!inner(user_id)").eq("id", itemId).eq("cart.user_id", user.id).maybeSingle(); if (itemError || !item) redirect("/cart?error=quantity"); if (qty === 0) { const { error } = await db.from("cart_items").delete().eq("id", itemId); if (error) redirect("/cart?error=quantity"); } else { const { error } = await db.from("cart_items").update({ quantity: qty }).eq("id", itemId); if (error) redirect(`/cart?error=${error.code === "P0001" ? "stock" : "quantity"}`); } revalidatePath("/cart"); revalidatePath("/store"); }
+export async function updateCartItem(form: FormData) { const itemId = String(form.get("item_id") || ""); const qty = Math.trunc(Number(form.get("quantity"))); if (!itemId || !Number.isInteger(qty) || qty < 0 || qty > 99) redirect("/cart?error=quantity"); const db = await createClient(); const { data: { user } } = await db.auth.getUser(); if (!user) redirect("/login"); const { data: item, error: itemError } = await db.from("cart_items").select("id,cart:carts!inner(user_id)").eq("id", itemId).eq("cart.user_id", user.id).maybeSingle(); if (itemError || !item) redirect("/cart?error=quantity"); if (qty === 0) { const { error } = await db.from("cart_items").delete().eq("id", itemId); if (error) redirect("/cart?error=quantity"); } else { const { error } = await db.from("cart_items").update({ quantity: qty }).eq("id", itemId); if (error) redirect(`/cart?error=${error.code === "P0001" ? "stock" : "quantity"}`); } revalidatePath("/cart"); revalidatePath("/store"); if (qty === 0) redirect("/cart?removed=1"); }
 
 export async function createParentOrder(form: FormData) {
   const addressId = String(form.get("address_id") || "");
@@ -123,31 +123,139 @@ export async function createParentOrder(form: FormData) {
 }
 
 export async function applyCouponToCart(form: FormData) {
-  const { db, user } = await requireUser("/cart");
+  const actionName = "applyCouponToCart";
+  const requestId = crypto.randomUUID();
+  const actionStartedAt = performance.now();
+  const stageDurations: Record<string, number> = {};
+  let db: Awaited<ReturnType<typeof createClient>> | null = null;
+  let outcome = "failed";
+  let errorCategory: string | null = null;
+  const timed = async <T,>(stage: string, operation: () => Promise<T> | PromiseLike<T>) => {
+    const startedAt = performance.now();
+    try {
+      return await operation();
+    } finally {
+      stageDurations[stage] = Number((performance.now() - startedAt).toFixed(1));
+    }
+  };
   const vendorId = String(form.get("vendor_id") || "").trim();
   const code = String(form.get("coupon_code") || "").trim().toUpperCase().slice(0, 40);
-  if (!vendorId || !/^[A-Z0-9_-]{3,40}$/.test(code)) redirect("/cart?coupon=invalid");
-  const { data: cart } = await db.from("carts").select("id").eq("vendor_id", vendorId).eq("user_id", user.id).maybeSingle();
-  if (!cart) redirect("/cart?coupon=invalid");
-  const { data: coupon } = await db.from("coupons").select("id,vendor_id,is_active,starts_at,ends_at,usage_limit,used_count,per_customer_limit,min_order_amount,category_id,product_id").eq("code", code).maybeSingle();
-  const now = Date.now();
-  if (!coupon || !coupon.is_active || coupon.vendor_id !== vendorId || new Date(coupon.starts_at).getTime() > now || (coupon.ends_at && new Date(coupon.ends_at).getTime() <= now) || (coupon.usage_limit !== null && coupon.used_count >= coupon.usage_limit)) redirect("/cart?coupon=invalid");
-  const { data: cartItems, error: cartItemsError } = await db.from("cart_items").select("quantity,product:products(id,category_id,vendor_id,price,discount_price)").eq("cart_id", cart.id);
-  if (cartItemsError || !cartItems?.length) redirect("/cart?coupon=invalid");
-  const eligibleSubtotal = cartItems.reduce((sum, item) => {
-    const product = Array.isArray(item.product) ? item.product[0] : item.product;
-    if (!product || product.vendor_id !== vendorId || (coupon.category_id && product.category_id !== coupon.category_id) || (coupon.product_id && product.id !== coupon.product_id)) return sum;
-    return sum + Number(item.quantity) * Number(product.discount_price && product.discount_price < product.price ? product.discount_price : product.price);
-  }, 0);
-  if (eligibleSubtotal <= 0 || eligibleSubtotal < Number(coupon.min_order_amount)) redirect("/cart?coupon=invalid");
-  if (coupon.per_customer_limit !== null) {
-    const { count, error } = await db.from("coupon_usages").select("id", { count: "exact", head: true }).eq("coupon_id", coupon.id).eq("user_id", user.id);
-    if (error || (count ?? 0) >= coupon.per_customer_limit) redirect("/cart?coupon=limit");
+  try {
+    const auth = await timed("authenticationAndProfile", () => requireUser("/cart"));
+    db = auth.db;
+
+    if (!vendorId || !/^[A-Z0-9_-]{3,40}$/.test(code)) {
+      outcome = "invalid-input";
+      redirect("/cart?coupon=invalid");
+    }
+
+    const readStartedAt = performance.now();
+    const [cartResult, couponResult] = await Promise.all([
+      timed("cartLookupQuery", () => auth.db.from("carts").select("id").eq("vendor_id", vendorId).eq("user_id", auth.user.id).maybeSingle()),
+      timed("couponQuery", () => auth.db.from("coupons")
+        .select("id,vendor_id,is_active,starts_at,ends_at,usage_limit,used_count,per_customer_limit,min_order_amount,category_id,product_id")
+        .eq("vendor_id", vendorId)
+        .eq("code", code)
+        .maybeSingle()),
+    ]);
+    stageDurations.independentReadWallMs = Number((performance.now() - readStartedAt).toFixed(1));
+    const cart = cartResult.data;
+    const coupon = couponResult.data;
+    if (cartResult.error || couponResult.error || !cart) {
+      errorCategory = cartResult.error || couponResult.error ? "database_query" : null;
+      outcome = "coupon-or-cart-not-found";
+      redirect("/cart?coupon=invalid");
+    }
+    const { data: cartItems, error: cartItemsError } = await timed("cartItemsAndProductsQuery", () => auth.db.from("cart_items")
+      .select("quantity,product:products(id,category_id,vendor_id,price,discount_price)")
+      .eq("cart_id", cart.id));
+    if (cartItemsError || !cartItems?.length) {
+      errorCategory = cartItemsError ? "database_query" : null;
+      outcome = "cart-empty-or-unavailable";
+      redirect("/cart?coupon=invalid");
+    }
+
+    const eligibilityStartedAt = performance.now();
+    const now = Date.now();
+    const couponEligible = Boolean(coupon && coupon.is_active && coupon.vendor_id === vendorId
+      && new Date(coupon.starts_at).getTime() <= now
+      && (!coupon.ends_at || new Date(coupon.ends_at).getTime() > now)
+      && (coupon.usage_limit === null || coupon.used_count < coupon.usage_limit));
+    if (!coupon || !couponEligible) {
+      stageDurations.couponEligibilityMs = Number((performance.now() - eligibilityStartedAt).toFixed(1));
+      outcome = "coupon-ineligible";
+      redirect("/cart?coupon=invalid");
+    }
+    stageDurations.couponEligibilityMs = Number((performance.now() - eligibilityStartedAt).toFixed(1));
+
+    const subtotalStartedAt = performance.now();
+    const eligibleSubtotal = cartItems.reduce((sum, item) => {
+      const product = Array.isArray(item.product) ? item.product[0] : item.product;
+      if (!product || product.vendor_id !== vendorId || (coupon.category_id && product.category_id !== coupon.category_id) || (coupon.product_id && product.id !== coupon.product_id)) return sum;
+      return sum + Number(item.quantity) * Number(product.discount_price && product.discount_price < product.price ? product.discount_price : product.price);
+    }, 0);
+    stageDurations.minimumOrderAndProductEligibilityMs = Number((performance.now() - subtotalStartedAt).toFixed(1));
+    stageDurations.discountCalculationMs = 0;
+    if (eligibleSubtotal <= 0 || eligibleSubtotal < Number(coupon.min_order_amount)) {
+      outcome = "minimum-or-product-ineligible";
+      redirect("/cart?coupon=invalid");
+    }
+
+    if (coupon.per_customer_limit !== null) {
+      const usageStartedAt = performance.now();
+      const { count, error } = await auth.db.from("coupon_usages")
+        .select("id", { count: "exact", head: true })
+        .eq("coupon_id", coupon.id)
+        .eq("user_id", auth.user.id);
+      stageDurations.usageLimitQueryMs = Number((performance.now() - usageStartedAt).toFixed(1));
+      if (error || (count ?? 0) >= coupon.per_customer_limit) {
+        if (error) errorCategory = "database_query";
+        outcome = "customer-usage-limit";
+        redirect("/cart?coupon=limit");
+      }
+    } else {
+      stageDurations.usageLimitQueryMs = 0;
+    }
+
+    const updateStartedAt = performance.now();
+    const { error: updateError } = await auth.db.from("carts").update({ coupon_id: coupon.id }).eq("id", cart.id).eq("user_id", auth.user.id);
+    stageDurations.cartUpdateMs = Number((performance.now() - updateStartedAt).toFixed(1));
+    if (updateError) {
+      errorCategory = "database_query";
+      outcome = "cart-update-failed";
+      redirect("/cart?coupon=invalid");
+    }
+    const revalidationStartedAt = performance.now();
+    revalidatePath("/cart"); revalidatePath("/checkout");
+    stageDurations.revalidationMs = Number((performance.now() - revalidationStartedAt).toFixed(1));
+    outcome = "applied";
+    redirect("/cart?coupon=applied");
+  } catch (error) {
+    if (outcome === "failed") errorCategory = error instanceof Error ? error.name : "unknown";
+    throw error;
+  } finally {
+    logServerPerformance("matjark_server_action", () => {
+      const snapshot = db ? getSupabaseFetchSnapshot(db) : null;
+      return {
+      requestId,
+      pathname: "/cart",
+      actionName,
+      outcome,
+      errorCategory,
+      stageDurations,
+      ...(snapshot ? summarizeSupabaseFetches(snapshot) : {
+        supabaseRequestCount: null,
+        supabaseRequestMs: null,
+        authRequestCount: null,
+        databaseRequestCount: null,
+        rpcRequestCount: null,
+        storageRequestCount: null,
+      }),
+      supabaseRequests: snapshot?.requests ?? null,
+      totalMs: Number((performance.now() - actionStartedAt).toFixed(1)),
+      };
+    });
   }
-  const { error } = await db.from("carts").update({ coupon_id: coupon.id }).eq("id", cart.id).eq("user_id", user.id);
-  if (error) redirect("/cart?coupon=invalid");
-  revalidatePath("/cart"); revalidatePath("/checkout");
-  redirect("/cart?coupon=applied");
 }
 
 export async function removeCouponFromCart(form: FormData) {
@@ -609,10 +717,15 @@ export async function saveAdminProduct(form: FormData): Promise<{ ok: boolean; r
   if (relationshipError || !assignment || joinedVendor?.status !== "approved") {
     logServerPerformance("matjark_admin_product_save", {
       actionId,
+      requestId: actionId,
+      actionName: "saveAdminProduct",
+      pathname: "/admin/products/[id]/edit",
+      stageName: "store-category-authorization",
       outcome: "relationship-rejected",
       authzMs: Number(authzMs.toFixed(1)),
       relationshipMs: Number(relationshipMs.toFixed(1)),
-      supabaseRequests: getSupabaseFetchSnapshot(db),
+      ...summarizeSupabaseFetches(getSupabaseFetchSnapshot(db)),
+      supabaseRequests: getSupabaseFetchSnapshot(db).requests,
       totalMs: Number((performance.now() - actionStartedAt).toFixed(1)),
       errorCode: relationshipError?.code ?? null,
     });
@@ -647,11 +760,16 @@ export async function saveAdminProduct(form: FormData): Promise<{ ok: boolean; r
     console.error("Admin product save RPC failed", { code: error?.code, message: error?.message });
     logServerPerformance("matjark_admin_product_save", {
       actionId,
+      requestId: actionId,
+      actionName: "saveAdminProduct",
+      pathname: "/admin/products/[id]/edit",
+      stageName: "save-rpc",
       outcome: "save-failed",
       authzMs: Number(authzMs.toFixed(1)),
       relationshipMs: Number(relationshipMs.toFixed(1)),
       saveRpcMs: Number(saveRpcMs.toFixed(1)),
-      supabaseRequests: getSupabaseFetchSnapshot(db),
+      ...summarizeSupabaseFetches(getSupabaseFetchSnapshot(db)),
+      supabaseRequests: getSupabaseFetchSnapshot(db).requests,
       totalMs: Number((performance.now() - actionStartedAt).toFixed(1)),
       errorCode: error?.code ?? null,
     });
@@ -661,12 +779,17 @@ export async function saveAdminProduct(form: FormData): Promise<{ ok: boolean; r
   updateTag("storefront-best-selling"); revalidatePath("/admin/products"); revalidatePath("/products"); revalidatePath(`/stores/${vendorId}`);
   logServerPerformance("matjark_admin_product_save", {
     actionId,
+    requestId: actionId,
+    actionName: "saveAdminProduct",
+    pathname: "/admin/products/[id]/edit",
+    stageName: "revalidation-and-response",
     outcome: "saved",
     authzMs: Number(authzMs.toFixed(1)),
     relationshipMs: Number(relationshipMs.toFixed(1)),
     saveRpcMs: Number(saveRpcMs.toFixed(1)),
     revalidationMs: Number((performance.now() - revalidationStartedAt).toFixed(1)),
-    supabaseRequests: getSupabaseFetchSnapshot(db),
+    ...summarizeSupabaseFetches(getSupabaseFetchSnapshot(db)),
+    supabaseRequests: getSupabaseFetchSnapshot(db).requests,
     totalMs: Number((performance.now() - actionStartedAt).toFixed(1)),
   });
   return { ok: true };
@@ -1105,10 +1228,15 @@ export async function setProductFeatured(form: FormData) {
     console.error("Featured product update failed", { actionId, errorCode: error?.code ?? null, rowFound: Boolean(data) });
     logServerPerformance("matjark_set_product_featured", {
       actionId,
+      requestId: actionId,
+      actionName: "setProductFeatured",
+      pathname: "/admin/products",
+      stageName: "product-update",
       outcome: "update-failed",
       authzMs: Number(authzMs.toFixed(1)),
       updateMs: Number(updateMs.toFixed(1)),
-      supabaseRequests: getSupabaseFetchSnapshot(db),
+      ...summarizeSupabaseFetches(getSupabaseFetchSnapshot(db)),
+      supabaseRequests: getSupabaseFetchSnapshot(db).requests,
       totalMs: Number((performance.now() - actionStartedAt).toFixed(1)),
       errorCode: error?.code ?? null,
     });
@@ -1120,12 +1248,17 @@ export async function setProductFeatured(form: FormData) {
   revalidatePath("/products");
   logServerPerformance("matjark_set_product_featured", {
     actionId,
+    requestId: actionId,
+    actionName: "setProductFeatured",
+    pathname: "/admin/products",
+    stageName: "revalidation-and-response",
     outcome: "updated",
     targetFeatured: isFeatured,
     authzMs: Number(authzMs.toFixed(1)),
     updateMs: Number(updateMs.toFixed(1)),
     revalidationMs: Number((performance.now() - revalidationStartedAt).toFixed(1)),
-    supabaseRequests: getSupabaseFetchSnapshot(db),
+    ...summarizeSupabaseFetches(getSupabaseFetchSnapshot(db)),
+    supabaseRequests: getSupabaseFetchSnapshot(db).requests,
     totalMs: Number((performance.now() - actionStartedAt).toFixed(1)),
   });
 }

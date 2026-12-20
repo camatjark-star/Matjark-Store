@@ -87,7 +87,7 @@ export function DashboardSidebar({ kind, permissions = ["*"], isOwner = false, i
           : pathname === href || pathname.startsWith(`${href}/`);
         const active = matchesPath && !(kind === "admin" && href === "/admin/products" && pathname.startsWith("/admin/products/import-export"));
         return (
-          <Link key={href} href={href} prefetch={false} onMouseEnter={() => router.prefetch(href)} onFocus={() => router.prefetch(href)} onClick={() => setOpen(false)} aria-current={active ? "page" : undefined}
+          <Link key={href} href={href} prefetch={false} onMouseEnter={() => router.prefetch(href)} onFocus={() => router.prefetch(href)} onTouchStart={() => router.prefetch(href)} onClick={() => setOpen(false)} aria-current={active ? "page" : undefined}
             className={`flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold transition-colors ${active ? "bg-orange-50 text-[var(--brand-orange)]" : "text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)]"}`}>
             <Icon size={18} /><span>{label}</span>
             {active ? <span className="mr-auto h-2 w-2 rounded-full bg-[var(--brand-orange)]" /> : null}
@@ -104,17 +104,12 @@ export function DashboardSidebar({ kind, permissions = ["*"], isOwner = false, i
   );
 
   return <div className="min-w-0">
-    <button type="button" onClick={() => { setOpenedOnPath(pathname); setOpen(true); }} aria-label={title}
-      className="mb-4 flex min-h-12 w-full items-center justify-between rounded-2xl border border-[var(--line)] bg-[var(--surface-raised)] px-4 text-sm font-extrabold shadow-sm lg:hidden">
-      <span className="flex items-center gap-3"><Menu size={19} className="text-[var(--brand-orange)]" />{title}</span>
-      <span className="text-xs text-[var(--muted)]">فتح القائمة</span>
-    </button>
     <aside className="sticky top-24 hidden h-fit max-h-[calc(100vh-7rem)] overflow-y-auto rounded-2xl border border-[var(--line)] bg-white p-2 shadow-sm lg:block">
       <p className="px-3 pb-2 pt-2 text-xs font-extrabold text-[var(--muted)]">{title}</p>{nav}
     </aside>
     {drawerOpen ? <div className="fixed inset-0 z-[100]">
       <button type="button" aria-label="إغلاق القائمة" onClick={() => setOpen(false)} className="absolute inset-0 h-full w-full bg-black/50" />
-      <aside dir="rtl" role="dialog" aria-modal="true" aria-label={title}
+      <aside id="dashboard-navigation-drawer" dir="rtl" role="dialog" aria-modal="true" aria-label={title}
         className="absolute bottom-0 right-0 top-0 flex h-[100dvh] max-h-[100dvh] w-[min(21rem,88vw)] flex-col overflow-hidden border-l border-[var(--line)] bg-white p-4 text-[var(--ink)] shadow-2xl">
         <div className="mb-3 flex shrink-0 items-center justify-between border-b border-[var(--line)] pb-4">
           <div><p className="text-lg font-black">{appName}</p><p className="mt-0.5 text-xs font-bold text-[var(--muted)]">{title}</p></div>
@@ -130,11 +125,12 @@ export function DashboardSidebar({ kind, permissions = ["*"], isOwner = false, i
         { label: "الطلبات", href: kind === "admin" ? "/admin/orders" : "/merchant/orders", Icon: Boxes },
       ].map(({ label, href, Icon }) => {
         const active = pathname === href || pathname.startsWith(`${href}/`);
-        return <Link key={href} href={href} aria-current={active ? "page" : undefined} prefetch={false} className={`flex min-h-[64px] flex-col items-center justify-center gap-1 text-[11px] font-bold ${active ? "text-[var(--brand-orange)]" : "text-[var(--muted)]"}`}>
-          <Icon size={21} strokeWidth={active ? 2.5 : 1.9} /><span>{label}</span>
+        const selected = active && !(kind === "admin" && href === "/admin/products" && pathname.startsWith("/admin/products/import-export"));
+        return <Link key={href} href={href} aria-current={selected ? "page" : undefined} className={`flex min-h-[64px] flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--brand-orange)] ${selected ? "text-[var(--brand-orange)]" : "text-[var(--muted)]"}`}>
+          <Icon size={21} strokeWidth={selected ? 2.5 : 1.9} /><span>{label}</span>
         </Link>;
       })}
-      <button type="button" onClick={() => { setOpenedOnPath(pathname); setOpen(true); }} className="flex min-h-[64px] flex-col items-center justify-center gap-1 text-[11px] font-bold text-[var(--muted)]">
+      <button type="button" aria-expanded={drawerOpen} aria-controls={drawerOpen ? "dashboard-navigation-drawer" : undefined} onClick={() => { setOpenedOnPath(pathname); setOpen(true); }} className="flex min-h-[64px] flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-bold text-[var(--muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--brand-orange)]">
         <Menu size={21} /><span>المزيد</span>
       </button>
     </nav>

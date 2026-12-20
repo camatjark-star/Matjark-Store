@@ -6,6 +6,17 @@ export type SupabaseFetchSnapshot = {
   fetchCount: number;
   fetchDurationMs: number;
   byService: Record<SupabaseService, { count: number; durationMs: number }>;
+  requests: SupabaseRequestTrace[];
+};
+
+export type SupabaseRequestTrace = {
+  service: SupabaseService;
+  method: string;
+  endpoint: string;
+  requestType: string;
+  durationMs: number;
+  status: number | null;
+  errorCategory: string | null;
 };
 
 const emptySnapshot = (): SupabaseFetchSnapshot => ({
@@ -19,36 +30,85 @@ const emptySnapshot = (): SupabaseFetchSnapshot => ({
     realtime: { count: 0, durationMs: 0 },
     other: { count: 0, durationMs: 0 },
   },
+  requests: [],
 });
 
-function serviceFor(input: RequestInfo | URL): SupabaseService {
-  const url = input instanceof Request ? input.url : String(input);
+function requestDetails(input: RequestInfo | URL, init?: RequestInit) {
+  const requestUrl = input instanceof Request ? input.url : String(input);
+  const method = String(init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
   try {
-    const pathname = new URL(url).pathname;
-    if (pathname.startsWith("/auth/v1/")) return "auth";
-    if (pathname.startsWith("/rest/v1/rpc/")) return "rpc";
-    if (pathname.startsWith("/rest/v1/")) return "database";
-    if (pathname.startsWith("/storage/v1/")) return "storage";
-    if (pathname.startsWith("/realtime/v1/")) return "realtime";
+    const url = new URL(requestUrl);
+    const pathname = url.pathname;
+    let service: SupabaseService = "other";
+    let endpoint = "other";
+    let requestType = "other";
+    if (pathname.startsWith("/auth/v1/")) {
+      service = "auth";
+      if (pathname === "/auth/v1/token") {
+        endpoint = pathname;
+        requestType = url.searchParams.get("grant_type") === "refresh_token" ? "refresh_session" : "auth_token";
+      } else if (pathname === "/auth/v1/.well-known/jwks.json") {
+        endpoint = pathname;
+        requestType = "signing_key_lookup";
+      } else if (pathname === "/auth/v1/user") {
+        endpoint = pathname;
+        requestType = "get_user";
+      } else {
+        endpoint = pathname.replace(/\/[0-9a-f-]{36}(?=\/|$)/gi, "/:id");
+        requestType = "auth_endpoint";
+      }
+    } else if (pathname.startsWith("/rest/v1/rpc/")) {
+      service = "rpc";
+      endpoint = `/rest/v1/rpc/${pathname.slice("/rest/v1/rpc/".length).split("/")[0] || "rpc"}`;
+      requestType = "rpc_call";
+    } else if (pathname.startsWith("/rest/v1/")) {
+      service = "database";
+      endpoint = `/rest/v1/${pathname.slice("/rest/v1/".length).split("/")[0] || "database"}`;
+      requestType = "database_request";
+    } else if (pathname.startsWith("/storage/v1/")) {
+      service = "storage";
+      const match = pathname.match(/^\/storage\/v1\/(?:object|sign|upload\/sign)\/([^/]+)/);
+      endpoint = match ? `/storage/v1/object/{${match[1]}}` : "/storage/v1";
+      requestType = "storage_request";
+    } else if (pathname.startsWith("/realtime/v1/")) {
+      service = "realtime";
+      endpoint = "/realtime/v1";
+      requestType = "realtime_request";
+    }
+    return { service, method, endpoint, requestType };
   } catch {
-    // Keep diagnostics useful when a non-URL RequestInfo is passed.
+    return { service: "other" as const, method, endpoint: "other", requestType: "other" };
   }
-  return "other";
 }
 
 export function createSupabaseFetchTracker() {
   const snapshot = emptySnapshot();
   const fetch: typeof globalThis.fetch = async (input, init) => {
-    const service = serviceFor(input);
+    const details = requestDetails(input, init);
+    const trace: SupabaseRequestTrace = {
+      ...details,
+      durationMs: 0,
+      status: null,
+      errorCategory: null,
+    };
+    snapshot.requests.push(trace);
     const startedAt = performance.now();
     snapshot.fetchCount += 1;
-    snapshot.byService[service].count += 1;
+    snapshot.byService[details.service].count += 1;
     try {
-      return await globalThis.fetch(input, init);
+      const response = await globalThis.fetch(input, init);
+      trace.status = response.status;
+      if (response.status >= 500) trace.errorCategory = "http_5xx";
+      else if (response.status >= 400) trace.errorCategory = "http_4xx";
+      return response;
+    } catch (error) {
+      trace.errorCategory = error instanceof Error ? error.name : "network_error";
+      throw error;
     } finally {
       const durationMs = performance.now() - startedAt;
+      trace.durationMs = Number(durationMs.toFixed(1));
       snapshot.fetchDurationMs += durationMs;
-      snapshot.byService[service].durationMs += durationMs;
+      snapshot.byService[details.service].durationMs += durationMs;
     }
   };
 
@@ -68,9 +128,21 @@ export function getSupabaseFetchSnapshot(client: object): SupabaseFetchSnapshot 
   return clientTrackers.get(client)?.snapshot() ?? emptySnapshot();
 }
 
-export function logServerPerformance(event: string, details: Record<string, unknown>) {
+export function summarizeSupabaseFetches(snapshot: SupabaseFetchSnapshot) {
+  return {
+    supabaseRequestCount: snapshot.fetchCount,
+    supabaseRequestMs: Number(snapshot.fetchDurationMs.toFixed(1)),
+    authRequestCount: snapshot.byService.auth.count,
+    databaseRequestCount: snapshot.byService.database.count,
+    rpcRequestCount: snapshot.byService.rpc.count,
+    storageRequestCount: snapshot.byService.storage.count,
+  };
+}
+
+export function logServerPerformance(event: string, details: Record<string, unknown> | (() => Record<string, unknown>)) {
   if (process.env.MATJARK_PERF_DIAGNOSTICS !== "1") return;
-  console.info(JSON.stringify({ event, ...details }));
+  const values = typeof details === "function" ? details() : details;
+  console.info(JSON.stringify({ event, ...values }));
 }
 
 export function monotonicNow() {

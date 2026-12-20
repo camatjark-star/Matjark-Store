@@ -6,6 +6,7 @@ import { CheckoutOrderForm } from "@/components/checkout/checkout-order-form";
 import { createClient } from "@/lib/supabase/server";
 import { formatPrice } from "@/lib/marketplace";
 import { getEffectiveOptionPrice } from "@/lib/product-price-options";
+import { getSupabaseFetchSnapshot, logServerPerformance, monotonicNow, summarizeSupabaseFetches } from "@/lib/performance-diagnostics";
 
 export const metadata: Metadata = { title: "إتمام الطلب", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
@@ -44,20 +45,81 @@ function couponDiscount(subtotal: number, coupon: Coupon | null) {
 }
 
 export default async function CheckoutPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
+  const requestId = crypto.randomUUID();
+  const pageStartedAt = monotonicNow();
   const { error: issue } = await searchParams;
   const db = await createClient();
+  const authStartedAt = monotonicNow();
   const { data: { user } } = await db.auth.getUser();
-  if (!user) redirect("/login?next=/checkout");
+  const authenticationMs = Number((monotonicNow() - authStartedAt).toFixed(1));
+  if (!user) {
+    logServerPerformance("matjark_checkout_page", () => ({
+      requestId,
+      pathname: "/checkout",
+      actionName: "CheckoutPage",
+      stageName: "authentication",
+      outcome: "unauthenticated",
+      authenticationMs,
+      profileRetrievalMs: 0,
+      ...summarizeSupabaseFetches(getSupabaseFetchSnapshot(db)),
+      totalMs: Number((monotonicNow() - pageStartedAt).toFixed(1)),
+    }));
+    redirect("/login?next=/checkout");
+  }
+  const queryDurations: Record<string, number> = {};
+  const timedQuery = async <T,>(name: string, query: () => Promise<T> | PromiseLike<T>) => {
+    const startedAt = monotonicNow();
+    try {
+      return await query();
+    } finally {
+      queryDurations[name] = Number((monotonicNow() - startedAt).toFixed(1));
+    }
+  };
+  const dataReadsStartedAt = monotonicNow();
   const [{ data: addresses }, { data: rows }, { data: profile }, configResult] = await Promise.all([
-    db.from("addresses").select("id,label,line1,city,phone,is_default").eq("user_id", user.id).order("is_default", { ascending: false }),
-    db.from("cart_items").select("variant_id,quantity,variant:product_variants!cart_items_variant_id_fkey(id,name,price_delta,is_available),product:products(id,category_id,price,discount_price,tax_rate,variants:product_variants!product_variants_product_id_fkey(id,name,price_delta,is_available)),cart:carts!inner(vendor_id,coupon:coupons(discount_type,discount_value,min_order_amount,max_discount_amount,category_id,product_id))").eq("cart.user_id", user.id),
-    db.from("profiles").select("phone").eq("id", user.id).maybeSingle(),
-    db.rpc("get_public_checkout_details"),
+    timedQuery("addresses", () => db.from("addresses").select("id,label,line1,city,phone,is_default").eq("user_id", user.id).order("is_default", { ascending: false })),
+    timedQuery("cartItemsWithProductsVariantsAndCoupons", () => db.from("cart_items").select("variant_id,quantity,variant:product_variants!cart_items_variant_id_fkey(id,name,price_delta,is_available),product:products(id,category_id,price,discount_price,tax_rate,variants:product_variants!product_variants_product_id_fkey(id,name,price_delta,is_available)),cart:carts!inner(vendor_id,coupon:coupons(discount_type,discount_value,min_order_amount,max_discount_amount,category_id,product_id))").eq("cart.user_id", user.id)),
+    timedQuery("profilePhone", () => db.from("profiles").select("phone").eq("id", user.id).maybeSingle()),
+    timedQuery("checkoutConfigPaymentMethodsAndZones", () => db.rpc("get_public_checkout_details")),
   ]);
-  if (!rows?.length) redirect("/cart");
+  const dataFanoutWallMs = Number((monotonicNow() - dataReadsStartedAt).toFixed(1));
+  if (!rows?.length) {
+    logServerPerformance("matjark_checkout_page", () => ({
+      requestId,
+      pathname: "/checkout",
+      actionName: "CheckoutPage",
+      stageName: "data-validation",
+      outcome: "empty-cart",
+      authenticationMs,
+      queryDurations,
+      dataFanoutWallMs,
+      ...summarizeSupabaseFetches(getSupabaseFetchSnapshot(db)),
+      totalMs: Number((monotonicNow() - pageStartedAt).toFixed(1)),
+    }));
+    redirect("/cart");
+  }
   const config = configResult.data as unknown as Config | null;
   const items = rows as unknown as CheckoutItem[];
-  if (items.some(itemRequiresOption)) redirect("/cart?error=price-option");
+  const validationStartedAt = monotonicNow();
+  const itemsNeedOptions = items.some(itemRequiresOption);
+  const validationMs = Number((monotonicNow() - validationStartedAt).toFixed(1));
+  if (itemsNeedOptions) {
+    logServerPerformance("matjark_checkout_page", () => ({
+      requestId,
+      pathname: "/checkout",
+      actionName: "CheckoutPage",
+      stageName: "data-validation",
+      outcome: "price-option-required",
+      authenticationMs,
+      queryDurations,
+      dataFanoutWallMs,
+      validationMs,
+      ...summarizeSupabaseFetches(getSupabaseFetchSnapshot(db)),
+      totalMs: Number((monotonicNow() - pageStartedAt).toFixed(1)),
+    }));
+    redirect("/cart?error=price-option");
+  }
+  const priceCalculationStartedAt = monotonicNow();
   const groups = new Map<string, { subtotal: number; eligibleSubtotal: number; tax: number; coupon: Coupon | null }>();
   for (const row of items) {
     const product = one(row.product);
@@ -74,7 +136,9 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   const productSubtotal = [...groups.values()].reduce((sum, group) => sum + group.subtotal, 0);
   const discount = [...groups.values()].reduce((sum, group) => sum + couponDiscount(group.eligibleSubtotal, group.coupon), 0);
   const tax = [...groups.values()].reduce((sum, group) => sum + group.tax, 0);
+  const priceCalculationMs = Number((monotonicNow() - priceCalculationStartedAt).toFixed(1));
   const address = (addresses ?? []).find((item) => item.is_default) ?? addresses?.[0];
+  const shippingCalculationStartedAt = monotonicNow();
   const zones = config?.zones ?? [];
   let delivery = 0;
   for (const [vendorId, group] of groups) {
@@ -86,8 +150,40 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
     delivery += Math.max(0, fee);
   }
   if (config?.shipping_enabled && !config.methods?.length) delivery = 0;
+  const shippingCalculationMs = Number((monotonicNow() - shippingCalculationStartedAt).toFixed(1));
   const total = Math.max(0, productSubtotal + tax + delivery - discount);
   const methods = config?.methods ?? [];
+  logServerPerformance("matjark_checkout_page", () => {
+    const snapshot = getSupabaseFetchSnapshot(db);
+    return {
+    requestId,
+    pathname: "/checkout",
+    actionName: "CheckoutPage",
+    stageName: "server-component-data-and-calculation",
+    outcome: configResult.error ? "loaded-with-config-error" : "loaded",
+    errorCategory: configResult.error?.code ? "database_query" : null,
+    authenticationMs,
+    profileRetrievalMs: queryDurations.profilePhone,
+    queryDurations,
+    dataFanoutWallMs,
+    cartProductVariantCouponData: "embedded_in_cart_items_query",
+    priceCalculationMs,
+    shippingCalculationMs,
+    checkoutValidationMs: validationMs,
+    rowCounts: {
+      cartItems: items.length,
+      addresses: addresses?.length ?? 0,
+      groups: groups.size,
+      paymentMethods: methods.length,
+      deliveryZones: zones.length,
+      embeddedPriceOptions: items.reduce((count, item) => count + (one(item.product)?.variants?.length ?? 0), 0),
+    },
+    renderTiming: "measured by outer Next.js request; Server Component return cannot observe completed React rendering",
+    ...summarizeSupabaseFetches(snapshot),
+    supabaseRequests: snapshot.requests,
+    serverComponentPreReturnMs: Number((monotonicNow() - pageStartedAt).toFixed(1)),
+    };
+  });
   return <section className="mx-auto max-w-3xl px-4 py-8">
     <h1 className="text-2xl font-black">إتمام الطلب</h1>
     {issue ? <p role="alert" className="mt-4 rounded-xl bg-orange-50 p-3 text-sm text-orange-900">{issue === "address" ? "اختر عنوان توصيل صالحاً أو أضف عنواناً جديداً." : issue === "phone" ? "أدخل رقم هاتف صحيحاً لإتمام الطلب." : "تعذر إتمام الإجراء. تحقق من بيانات الطلب ثم حاول مجدداً."}</p> : null}

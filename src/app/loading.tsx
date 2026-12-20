@@ -39,7 +39,7 @@ export default function Loading() {
         </div>
 
         <h1 className="mt-4 text-sm font-bold text-[var(--muted)]">
-          جارٍ تجهيز متجرك لك
+          جارٍ تجهيز متجرك لتقديم الخدمة لك
         </h1>
         <p className="mt-1 text-xs text-[var(--muted)]">
           لحظات ونبدأ رحلة تسوّق مميزة

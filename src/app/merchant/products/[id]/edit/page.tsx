@@ -3,25 +3,64 @@ import { requireMerchant } from "@/lib/auth";
 import { MerchantProductForm } from "@/components/merchant/product-form";
 import { setMerchantProductAvailability } from "@/app/actions";
 import { DeleteMerchantProductButton } from "@/components/merchant/delete-product-button";
+import { MerchantProductAvailabilityButton } from "@/components/merchant/product-availability-button";
+import { getSupabaseFetchSnapshot, logServerPerformance, monotonicNow, summarizeSupabaseFetches } from "@/lib/performance-diagnostics";
+
 export const dynamic = "force-dynamic";
+
 export default async function EditProductPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params; const { db, vendor } = await requireMerchant();
-  const [{ data: product }, { data: assignments }, { data: internalCategories }, { data: variants, error: variantsError }] = await Promise.all([
-    db.from("products").select("id,name,description,price,discount_price,category_id,vendor_product_category_id,images,is_available,sku,barcode,specifications").eq("id", id).eq("vendor_id", vendor.id).maybeSingle(),
-    db.from("vendor_categories").select("category_id").eq("vendor_id", vendor.id),
-    db.from("vendor_product_categories").select("id,name").eq("vendor_id", vendor.id).eq("is_active", true).order("sort_order"),
-    db.from("product_variants").select("id,name,price_delta,is_available,is_default,sort_order").eq("product_id", id).order("sort_order"),
+  const requestId = crypto.randomUUID();
+  const pageStartedAt = monotonicNow();
+  const { id } = await params;
+  const merchantContextStartedAt = monotonicNow();
+  const { db, vendor } = await requireMerchant();
+  const merchantContextMs = Number((monotonicNow() - merchantContextStartedAt).toFixed(1));
+
+  const queryDurations: Record<string, number> = {};
+  const timedQuery = async <T,>(name: string, query: () => Promise<T> | PromiseLike<T>) => {
+    const startedAt = monotonicNow();
+    try {
+      return await query();
+    } finally {
+      queryDurations[name] = Number((monotonicNow() - startedAt).toFixed(1));
+    }
+  };
+
+  const initialReadsStartedAt = monotonicNow();
+  const [productResult, assignmentsResult, internalCategoriesResult, variantsResult] = await Promise.all([
+    timedQuery("product", () => db.from("products").select("id,name,description,price,discount_price,category_id,vendor_product_category_id,images,is_available,sku,barcode,specifications").eq("id", id).eq("vendor_id", vendor.id).maybeSingle()),
+    timedQuery("assignedPlatformCategories", () => db.from("vendor_categories").select("category_id,category:categories!inner(id,name,slug,image_url,sort_order)").eq("vendor_id", vendor.id).eq("category.is_active", true)),
+    timedQuery("internalCategories", () => db.from("vendor_product_categories").select("id,name").eq("vendor_id", vendor.id).eq("is_active", true).order("sort_order")),
+    timedQuery("priceOptions", () => db.from("product_variants").select("id,name,price_delta,is_available,is_default,sort_order").eq("product_id", id).order("sort_order")),
   ]);
-  if (variantsError) throw variantsError;
-  if (!product) notFound();
-  const { data: inventory, error: inventoryError } = await db.rpc("get_authorized_product_inventory", {
+  const initialReadsWallMs = Number((monotonicNow() - initialReadsStartedAt).toFixed(1));
+  if (variantsResult.error) throw variantsResult.error;
+  const product = productResult.data;
+  if (!product) {
+    logServerPerformance("matjark_merchant_product_edit", () => ({
+      requestId,
+      pathname: "/merchant/products/[id]/edit",
+      actionName: "EditProductPage",
+      stageName: "initial-data-reads",
+      outcome: "not-found",
+      merchantContextMs,
+      queryDurations,
+      initialReadsWallMs,
+      ...summarizeSupabaseFetches(getSupabaseFetchSnapshot(db)),
+      serverComponentPreReturnMs: Number((monotonicNow() - pageStartedAt).toFixed(1)),
+    }));
+    notFound();
+  }
+
+  const inventoryResult = await timedQuery("authorizedInventoryRpc", () => db.rpc("get_authorized_product_inventory", {
     p_vendor_id: vendor.id,
     p_product_ids: [id],
     p_stock_filter: null,
-  });
-  if (inventoryError) throw inventoryError;
-  const productWithStock = { ...product, stock_quantity: inventory?.[0]?.stock_quantity ?? 0 };
-  const priceOptions = (variants ?? []).map((variant, index) => ({
+  }));
+  if (inventoryResult.error) throw inventoryResult.error;
+
+  const productWithStock = { ...product, stock_quantity: inventoryResult.data?.[0]?.stock_quantity ?? 0 };
+  const priceOptions = (variantsResult.data ?? []).map((variant, index) => ({
     id: variant.id,
     name: typeof variant.name === "string" ? variant.name : String(variant.name?.ar || variant.name?.en || ""),
     price: String(Number(product.price) + Number(variant.price_delta)),
@@ -29,7 +68,48 @@ export default async function EditProductPage({ params }: { params: Promise<{ id
     is_default: variant.is_default,
     sort_order: variant.sort_order ?? index,
   }));
-  const ids = (assignments ?? []).map((row) => row.category_id);
-  const { data: categories } = ids.length ? await db.from("categories").select("id,name,slug,image_url").in("id", ids).eq("is_active", true).order("sort_order") : { data: [] };
-  return <><h1 className="text-2xl font-black">تعديل المنتج</h1><MerchantProductForm vendorName={vendor.business_name} inventoryMode={vendor.inventory_mode} categories={categories ?? []} internalCategories={internalCategories ?? []} product={productWithStock} priceOptions={priceOptions}/><div className="mt-3 flex flex-wrap gap-2"><form action={setMerchantProductAvailability}><input type="hidden" name="product_id" value={product.id}/><button name="is_available" value={product.is_available ? "false" : "true"} className="rounded-xl border border-[var(--line)] px-4 py-3 text-sm font-bold">{product.is_available ? "إيقاف عرض المنتج" : "إعادة نشر المنتج"}</button></form><DeleteMerchantProductButton productId={product.id}/></div></>;
+  const categories = (assignmentsResult.data ?? []).flatMap((assignment) => {
+    const category = Array.isArray(assignment.category) ? assignment.category[0] : assignment.category;
+    return category ? [category] : [];
+  }).sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0));
+  const componentPreparationMs = Number((monotonicNow() - pageStartedAt - merchantContextMs - initialReadsWallMs - queryDurations.authorizedInventoryRpc).toFixed(1));
+
+  logServerPerformance("matjark_merchant_product_edit", () => {
+    const snapshot = getSupabaseFetchSnapshot(db);
+    return {
+      requestId,
+      pathname: "/merchant/products/[id]/edit",
+      actionName: "EditProductPage",
+      stageName: "server-component-data",
+      outcome: "loaded",
+      errorCategory: snapshot.requests.some((request) => request.errorCategory) ? "supabase_request" : null,
+      merchantContextMs,
+      queryDurations,
+      initialReadsWallMs,
+      productFound: true,
+      rowCounts: {
+        assignedCategories: categories.length,
+        internalCategories: internalCategoriesResult.data?.length ?? 0,
+        priceOptions: variantsResult.data?.length ?? 0,
+        images: Array.isArray(product.images) ? product.images.length : 0,
+      },
+      componentPreparationMs,
+      renderTiming: "Server Component pre-return only; complete rendering is measured by the outer Next.js request",
+      ...summarizeSupabaseFetches(snapshot),
+      supabaseRequests: snapshot.requests,
+      serverComponentPreReturnMs: Number((monotonicNow() - pageStartedAt).toFixed(1)),
+    };
+  });
+
+  return <>
+    <h1 className="text-2xl font-black">تعديل المنتج</h1>
+    <MerchantProductForm vendorName={vendor.business_name} inventoryMode={vendor.inventory_mode} categories={categories} internalCategories={internalCategoriesResult.data ?? []} product={productWithStock} priceOptions={priceOptions}/>
+    <div className="mt-3 flex flex-wrap gap-2">
+      <form action={setMerchantProductAvailability}>
+        <input type="hidden" name="product_id" value={product.id}/>
+        <MerchantProductAvailabilityButton isAvailable={product.is_available}/>
+      </form>
+      <DeleteMerchantProductButton productId={product.id} productName={typeof product.name === "string" ? product.name : String(product.name?.ar || product.name?.en || "المنتج")}/>
+    </div>
+  </>;
 }

@@ -2,7 +2,7 @@ import { cache } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { isMissingInventoryModeColumn } from "@/lib/inventory";
-import { logServerPerformance } from "@/lib/performance-diagnostics";
+import { getSupabaseFetchSnapshot, logServerPerformance, summarizeSupabaseFetches } from "@/lib/performance-diagnostics";
 export type StaffPermission = "catalog.manage" | "orders.manage" | "customers.manage";
 type AuthProfile = { role: string; full_name: string | null; is_active: boolean; staff_permissions_enforced: boolean | null };
 
@@ -29,14 +29,18 @@ const getRequestAuthContext = cache(async () => {
   }
 
   if (process.env.MATJARK_PERF_DIAGNOSTICS === "1") {
+    const snapshot = getSupabaseFetchSnapshot(db);
     console.info(JSON.stringify({
       event: "matjark_auth_context",
       requestId,
+      stageName: "authentication-and-profile",
       sessionReads: 1,
       profileReads: user ? 1 : 0,
       sessionRetrievalMs: Number(sessionRetrievalMs.toFixed(1)),
       profileReadMs: Number(profileReadMs.toFixed(1)),
       remainingMs: Number((performance.now() - startedAt - sessionRetrievalMs - profileReadMs).toFixed(1)),
+      ...summarizeSupabaseFetches(snapshot),
+      supabaseRequests: snapshot.requests,
     }));
   }
   return { db, user, profile };
@@ -100,16 +104,15 @@ export async function getMyStaffPermissions(db: Awaited<ReturnType<typeof create
   return readMyStaffPermissions(db);
 }
 export async function requireSuperAdmin(next = "/admin/employees") { const result = await requireAdmin(next); if (result.profile.role !== "super_admin") redirect("/admin?denied=owner"); return result; }
-export async function requireMerchant(next = "/merchant") {
-  const { db, user, profile } = await getRequestAuthContext();
-  if (!user) redirect(`/login?next=${encodeURIComponent(next)}`);
-  if (!profile?.is_active || profile.role !== "vendor") redirect("/become-merchant?denied=merchant");
-
+const getRequestMerchantVendor = cache(async (db: Awaited<ReturnType<typeof createClient>>, ownerId: string) => {
+  const requestId = crypto.randomUUID();
+  const startedAt = performance.now();
+  const snapshotBefore = getSupabaseFetchSnapshot(db);
   const vendorFields = "id,business_name,owner_name,phone,email,store_address,latitude,longitude,category_id,logo_url,banner_url,status,is_open,slug,description,city,region,specialization";
   let inventoryModeAvailable = true;
   let vendorQuery = await db.from("vendors")
     .select(`${vendorFields},inventory_mode`)
-    .eq("owner_id", user.id)
+    .eq("owner_id", ownerId)
     .eq("status", "approved")
     .maybeSingle();
 
@@ -117,19 +120,51 @@ export async function requireMerchant(next = "/merchant") {
     inventoryModeAvailable = false;
     vendorQuery = await db.from("vendors")
       .select(vendorFields)
-      .eq("owner_id", user.id)
+      .eq("owner_id", ownerId)
       .eq("status", "approved")
       .maybeSingle();
   }
+  logServerPerformance("matjark_merchant_context", () => {
+    const snapshot = getSupabaseFetchSnapshot(db);
+    const requests = snapshot.requests.slice(snapshotBefore.fetchCount);
+    return {
+      requestId,
+      stageName: "merchant-vendor-retrieval",
+      durationMs: Number((performance.now() - startedAt).toFixed(1)),
+      outcome: vendorQuery.error ? "failed" : vendorQuery.data ? "loaded" : "not-found",
+      inventoryModeFallback: !inventoryModeAvailable,
+      errorCode: vendorQuery.error?.code ?? null,
+      supabaseRequestCount: requests.length,
+      supabaseRequestMs: Number((snapshot.fetchDurationMs - snapshotBefore.fetchDurationMs).toFixed(1)),
+      authRequestCount: requests.filter((request) => request.service === "auth").length,
+      databaseRequestCount: requests.filter((request) => request.service === "database").length,
+      rpcRequestCount: requests.filter((request) => request.service === "rpc").length,
+      storageRequestCount: requests.filter((request) => request.service === "storage").length,
+      supabaseRequests: requests,
+    };
+  });
   if (vendorQuery.error) throw vendorQuery.error;
-  if (!vendorQuery.data) redirect("/become-merchant?denied=merchant");
+  return {
+    vendor: vendorQuery.data,
+    inventoryModeAvailable,
+  };
+});
+
+export async function requireMerchant(next = "/merchant") {
+  const { db, user, profile } = await getRequestAuthContext();
+  if (!user) redirect(`/login?next=${encodeURIComponent(next)}`);
+  if (!profile?.is_active || profile.role !== "vendor") redirect("/become-merchant?denied=merchant");
+
+  // Layout and page share this only within the current Server Component request.
+  const { vendor, inventoryModeAvailable } = await getRequestMerchantVendor(db, user.id);
+  if (!vendor) redirect("/become-merchant?denied=merchant");
 
   return {
     db,
     user,
     vendor: {
-      ...vendorQuery.data,
-      inventory_mode: inventoryModeAvailable ? vendorQuery.data.inventory_mode ?? "tracked" : "tracked",
+      ...vendor,
+      inventory_mode: inventoryModeAvailable ? vendor.inventory_mode ?? "tracked" : "tracked",
       inventory_mode_available: inventoryModeAvailable,
     },
   };

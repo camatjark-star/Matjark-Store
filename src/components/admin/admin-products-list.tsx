@@ -17,7 +17,7 @@ function productLabel(name: unknown) {
 
 function FeaturedProductButton({ isFeatured }: { isFeatured: boolean }) {
   const { pending } = useFormStatus();
-  return <button disabled={pending} aria-busy={pending} name="is_featured" value={isFeatured ? "false" : "true"} className={`rounded-lg border px-3 py-2 text-xs font-bold disabled:opacity-60 ${isFeatured ? "border-[#688d2e] text-[#527424]" : "border-[var(--line)]"}`}>
+  return <button disabled={pending} aria-busy={pending} name="is_featured" value={isFeatured ? "false" : "true"} className={`min-h-10 w-full rounded-lg border px-3 py-2 text-xs font-bold disabled:opacity-60 sm:w-auto ${isFeatured ? "border-[#688d2e] text-[#527424]" : "border-[var(--line)]"}`}>
     {pending ? "جارٍ التحديث..." : isFeatured ? "إزالة من المميزة" : "تمييز"}
   </button>;
 }
@@ -124,23 +124,23 @@ export function AdminProductsList({
       <div className="mt-4 grid gap-2">{rows.map((product) => {
         const store = Array.isArray(product.vendor) ? product.vendor[0]?.business_name : product.vendor?.business_name;
         const activeOptions = product.variants?.filter((option) => option.is_available).length ?? 0;
-        return <article key={product.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--line)] p-3">
+        return <article key={product.id} className="grid min-w-0 gap-3 rounded-xl border border-[var(--line)] p-3 sm:flex sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-center gap-3">
             <AdminProductSelectionCheckbox productId={product.id}/>
             <div className="min-w-0">
-              <Link href={`/admin/products/${product.id}`} className="truncate text-sm font-bold hover:text-[var(--brand-orange)]">{productLabel(product.name)}</Link>
+              <Link href={`/admin/products/${product.id}`} className="block break-words text-sm font-bold hover:text-[var(--brand-orange)]">{productLabel(product.name)}</Link>
               <p className="mt-1 text-xs text-[var(--muted)]">{displayText(store) || "متجر"} · {formatPrice(Number(product.price))}{activeOptions > 1 ? ` · ${activeOptions} خيارات أسعار` : ""}</p>
             </div>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Link href={`/admin/products/${product.id}/edit`} className="rounded-lg border border-[var(--line)] px-3 py-2 text-xs font-bold">تعديل</Link>
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+            <Link href={`/admin/products/${product.id}/edit`} className="inline-flex min-h-10 items-center justify-center rounded-lg border border-[var(--line)] px-3 py-2 text-xs font-bold">تعديل</Link>
             <form action={setProductFeatured}>
               <input type="hidden" name="product_id" value={product.id}/>
               <FeaturedProductButton isFeatured={product.is_featured}/>
             </form>
             <form action={moderateProduct}>
               <input type="hidden" name="product_id" value={product.id}/>
-              <button name="is_available" value={product.is_available ? "false" : "true"} className="rounded-lg border border-[var(--line)] px-3 py-2 text-xs font-bold">{product.is_available ? "إخفاء المنتج" : "إعادة النشر"}</button>
+              <button name="is_available" value={product.is_available ? "false" : "true"} className="min-h-10 w-full rounded-lg border border-[var(--line)] px-3 py-2 text-xs font-bold sm:w-auto">{product.is_available ? "إخفاء المنتج" : "إعادة النشر"}</button>
             </form>
             <DeleteAdminProductButton productId={product.id}/>
           </div>

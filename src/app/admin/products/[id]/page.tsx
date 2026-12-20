@@ -4,11 +4,16 @@ import { AdminProductForm } from "@/components/admin/product-form";
 import type { Category } from "@/lib/marketplace";
 import { DeleteAdminProductButton } from "@/components/admin/delete-product-button";
 import { duplicateAdminProduct } from "@/app/actions";
-import { getSupabaseFetchSnapshot, logServerPerformance, monotonicNow } from "@/lib/performance-diagnostics";
+import { getSupabaseFetchSnapshot, logServerPerformance, monotonicNow, summarizeSupabaseFetches } from "@/lib/performance-diagnostics";
 export const dynamic = "force-dynamic";
 export default async function EditAdminProductPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }> }) {
+  const requestId = crypto.randomUUID();
   const pageStartedAt = monotonicNow();
-  const { id } = await params; const { error: actionError } = await searchParams; const { db } = await requireAdminPermission("catalog.manage");
+  const { id } = await params; const { error: actionError } = await searchParams;
+  const authorizationStartedAt = monotonicNow();
+  const { db } = await requireAdminPermission("catalog.manage");
+  const authorizationMs = Number((monotonicNow() - authorizationStartedAt).toFixed(1));
+  const dataStartedAt = monotonicNow();
   const queryDurations: Record<string, number> = {};
   const timedQuery = async <T,>(name: string, query: () => Promise<T> | PromiseLike<T>) => {
     const startedAt = monotonicNow();
@@ -18,12 +23,14 @@ export default async function EditAdminProductPage({ params, searchParams }: { p
       queryDurations[name] = Number((monotonicNow() - startedAt).toFixed(1));
     }
   };
+  const queryFanoutStartedAt = monotonicNow();
   const [{ data: product }, { data: categories }, { data: rows }, { data: variants, error: variantsError }] = await Promise.all([
     timedQuery("product", () => db.from("products").select("id,name,description,vendor_id,category_id,vendor_product_category_id,price,discount_price,sku,barcode,images,specifications,is_available,is_featured").eq("id", id).maybeSingle()),
     timedQuery("categories", () => db.from("categories").select("id,name,slug,image_url").eq("is_active", true).order("sort_order")),
     timedQuery("approvedStoreCategoryOptions", () => db.from("vendor_categories").select("vendor_id,category_id,vendor:vendors!inner(business_name,status,inventory_mode)").eq("vendor.status", "approved")),
     timedQuery("priceOptions", () => db.from("product_variants").select("id,name,price_delta,is_available,is_default,sort_order").eq("product_id", id).order("sort_order")),
   ]);
+  const queryFanoutMs = Number((monotonicNow() - queryFanoutStartedAt).toFixed(1));
   if (variantsError) throw variantsError;
   if (!product) notFound();
   const { data: inventory, error: inventoryError } = await timedQuery("authorizedInventory", () => db.rpc("get_authorized_product_inventory", {
@@ -32,15 +39,26 @@ export default async function EditAdminProductPage({ params, searchParams }: { p
     p_stock_filter: null,
   }));
   if (inventoryError) throw inventoryError;
-  logServerPerformance("matjark_admin_product_edit", {
-    requestId: crypto.randomUUID(),
-    supabaseRequests: getSupabaseFetchSnapshot(db),
-    queryDurations,
-    editOptionStoreRows: rows?.length ?? 0,
-    priceOptionRows: variants?.length ?? 0,
-    imageCount: Array.isArray(product.images) ? product.images.length : 0,
-    inventoryRows: inventory?.length ?? 0,
-    dataFetchMs: Number((monotonicNow() - pageStartedAt).toFixed(1)),
+  logServerPerformance("matjark_admin_product_edit", () => {
+    const snapshot = getSupabaseFetchSnapshot(db);
+    return {
+      requestId,
+      pathname: "/admin/products/[id]/edit",
+      actionName: "EditAdminProductPage",
+      stageName: "data-ready",
+      authorizationMs,
+      ...summarizeSupabaseFetches(snapshot),
+      supabaseRequests: snapshot.requests,
+      queryDurations,
+      queryFanoutMs,
+      editOptionStoreRows: rows?.length ?? 0,
+      priceOptionRows: variants?.length ?? 0,
+      imageCount: Array.isArray(product.images) ? product.images.length : 0,
+      inventoryRows: inventory?.length ?? 0,
+      dataFetchMs: Number((monotonicNow() - dataStartedAt).toFixed(1)),
+      componentPreparationMs: Number((monotonicNow() - pageStartedAt).toFixed(1)),
+      renderTiming: "Next.js outer request logs measure response completion; this event occurs before React rendering finishes",
+    };
   });
   const productWithStock = { ...product, stock_quantity: inventory?.[0]?.stock_quantity ?? 0 };
   const priceOptions = (variants ?? []).map((variant, index) => ({
