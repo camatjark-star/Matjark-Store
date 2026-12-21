@@ -12,6 +12,9 @@ create unique index if not exists support_messages_author_idempotency_unique
   where idempotency_key is not null;
 
 drop function if exists public.create_support_ticket(text, uuid, uuid, text, text, text);
+-- Migration 0073 added an optional seventh argument. Dropping the old
+-- signature is required before removing its default in the keyed RPC.
+drop function if exists public.create_support_ticket(text, uuid, uuid, text, text, text, text);
 
 create or replace function public.create_support_ticket(
   p_requester_role text,
