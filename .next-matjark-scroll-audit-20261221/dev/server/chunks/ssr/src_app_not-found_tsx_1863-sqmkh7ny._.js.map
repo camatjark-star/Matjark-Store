@@ -1,0 +1,6 @@
+{
+  "version": 3,
+  "sources": [],
+  "sections": [
+    {"offset": {"line": 3, "column": 0}, "map": {"version":3,"sources":["file:///D:/Matjark/src/app/not-found.tsx"],"sourcesContent":["import Link from \"next/link\";\nexport default function NotFound() {\n  return <main dir=\"rtl\" className=\"mx-auto grid min-h-[60vh] max-w-xl place-items-center px-4 text-center\"><div><p className=\"text-5xl font-black text-[var(--brand-green)]\">404</p><h1 className=\"mt-3 text-2xl font-bold\">الصفحة غير موجودة</h1><Link href=\"/store\" className=\"mt-5 inline-flex rounded-xl bg-[var(--brand-orange)] px-5 py-3 font-bold text-white\">العودة للمتجر</Link></div></main>;\n}\n"],"names":["NotFound","dir","className","href"],"mappings":";;;;;AAAA;;;AACe,SAASA;IACtB,qBAAO,8OAAC;QAAKC,KAAI;QAAMC,WAAU;kBAAyE,cAAA,8OAAC;;8BAAI,8OAAC;oBAAEA,WAAU;8BAAgD;;;;;;8BAAO,8OAAC;oBAAGA,WAAU;8BAA0B;;;;;;8BAAsB,8OAAC,0LAAI;oBAACC,MAAK;oBAASD,WAAU;8BAAsF;;;;;;;;;;;;;;;;;AACvW"}}]
+}

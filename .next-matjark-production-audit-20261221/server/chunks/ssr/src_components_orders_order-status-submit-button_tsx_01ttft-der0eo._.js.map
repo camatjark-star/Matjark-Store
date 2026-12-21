@@ -1,0 +1,7 @@
+{
+  "version": 3,
+  "sources": [],
+  "sections": [
+    {"offset": {"line": 0, "column": 39}, "map": {"version":3,"sources":["../../../../src/components/orders/order-status-submit-button.tsx"],"sourcesContent":["\"use client\";\r\n\r\nimport { useFormStatus } from \"react-dom\";\r\n\r\nexport function OrderStatusSubmitButton({ label, className, disabled = false }: { label: string; className: string; disabled?: boolean }) {\r\n  const { pending } = useFormStatus();\r\n\r\n  return (\r\n    <button type=\"submit\" disabled={pending || disabled} aria-live=\"polite\" className={`${className} disabled:cursor-wait disabled:opacity-60`}>\r\n      {pending ? \"جاري التحديث...\" : label}\r\n    </button>\r\n  );\r\n}\r\n"],"names":["OrderStatusSubmitButton","label","className","disabled","pending","type"],"mappings":"iBAEA,EAAA,EAAA,CAAA,CAAA,wCAEO,SAASA,AAAwB,OAAEC,CAAK,CAAEC,WAAS,UAAEC,GAAW,CAAK,CAA4D,EACtI,GAAM,SAAEC,CAAO,CAAE,CAAG,CAAA,EAAA,EAAA,aAAa,IAEjC,MACE,CAAA,EAAA,EAAA,GAAA,EAAC,SAAA,CAAOC,KAAK,SAASF,SAAUC,GAAWD,EAAU,YAAU,SAASD,UAAW,CAAA,EAAGA,EAAU,yCAAyC,CAAC,UACvIE,EAAU,kBAAoBH,GAGrC"}},
+    {"offset": {"line": 0, "column": 354}, "map": {"version":3,"sources":[],"names":[],"mappings":"A"}}]
+}

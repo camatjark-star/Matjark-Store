@@ -3,6 +3,11 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { randomUUID } from "node:crypto";
 
 let service: SupabaseClient;
+const createdUserEmails: string[] = [];
+const createdUserIds: string[] = [];
+const createdVendorIds: string[] = [];
+const createdCategoryIds: string[] = [];
+const createdOrderNumbers: string[] = [];
 let fixtures: {
   customerA: { id: string; email: string; password: string };
   customerB: { id: string; email: string; password: string };
@@ -22,8 +27,10 @@ function assertLocalConfig() {
 async function createUser(role: "customer" | "vendor", prefix: string) {
   const password = `Realtime-${randomUUID()}!`;
   const email = `${prefix}-${role}-${randomUUID()}@example.test`;
+  createdUserEmails.push(email);
   const { data, error } = await service.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { full_name: `Realtime ${role}` } });
   if (error || !data.user) throw new Error(`Could not create test user: ${error?.message ?? "missing user"}`);
+  createdUserIds.push(data.user.id);
   const { error: profileError } = await service.from("profiles").update({ role, is_active: true }).eq("id", data.user.id);
   if (profileError) throw new Error(profileError.message);
   return { id: data.user.id, email, password };
@@ -48,6 +55,8 @@ test.beforeAll(async () => {
   const merchant = await createUser("vendor", `${prefix}-merchant`);
   const vendorId = randomUUID();
   const categoryId = randomUUID();
+  createdVendorIds.push(vendorId);
+  createdCategoryIds.push(categoryId);
   const { error: vendorError } = await service.from("vendors").insert({
     id: vendorId,
     owner_id: merchant.id,
@@ -74,15 +83,38 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   if (!service) return;
-  for (const user of [fixtures?.customerA, fixtures?.customerB, fixtures?.merchant]) {
-    if (!user) continue;
-    await service.from("notifications").delete().eq("user_id", user.id);
+  const cleanupFailures: string[] = [];
+  const userIds = new Set(createdUserIds);
+  if (createdUserEmails.length) {
+    const { data, error } = await service.auth.admin.listUsers({ page: 1, perPage: 1000 });
+    if (error) cleanupFailures.push("auth user lookup");
+    else {
+      for (const user of data.users) {
+        if (user.email && createdUserEmails.includes(user.email)) userIds.add(user.id);
+      }
+    }
   }
-  if (fixtures?.vendorId) await service.from("vendors").delete().eq("id", fixtures.vendorId);
-  if (fixtures?.categoryId) await service.from("categories").delete().eq("id", fixtures.categoryId);
-  for (const user of [fixtures?.customerA, fixtures?.customerB, fixtures?.merchant]) {
-    if (user) await service.auth.admin.deleteUser(user.id);
+  for (const userId of userIds) {
+    const { error } = await service.from("notifications").delete().eq("user_id", userId);
+    if (error) cleanupFailures.push("notifications");
   }
+  if (createdOrderNumbers.length) {
+    const { error } = await service.from("orders").delete().in("order_number", createdOrderNumbers);
+    if (error) cleanupFailures.push("orders");
+  }
+  for (const vendorId of createdVendorIds) {
+    const { error } = await service.from("vendors").delete().eq("id", vendorId);
+    if (error) cleanupFailures.push("vendors");
+  }
+  for (const categoryId of createdCategoryIds) {
+    const { error } = await service.from("categories").delete().eq("id", categoryId);
+    if (error) cleanupFailures.push("categories");
+  }
+  for (const userId of userIds) {
+    const { error } = await service.auth.admin.deleteUser(userId);
+    if (error) cleanupFailures.push("auth users");
+  }
+  if (cleanupFailures.length) throw new Error(`Synthetic fixture cleanup failed: ${[...new Set(cleanupFailures)].join(", ")}`);
 });
 
 test("Realtime notifications and merchant order updates are isolated and cleaned", async ({ page, context }) => {
@@ -105,6 +137,7 @@ test("Realtime notifications and merchant order updates are isolated and cleaned
   await login(page, fixtures.merchant.email, fixtures.merchant.password);
   await page.goto("/merchant/orders");
   const orderNumber = `RT-${randomUUID().slice(0, 8).toUpperCase()}`;
+  createdOrderNumbers.push(orderNumber);
   await service.from("orders").insert({
     order_number: orderNumber,
     customer_id: fixtures.customerA.id,

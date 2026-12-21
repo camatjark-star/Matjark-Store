@@ -1,0 +1,65 @@
+{
+  "node": {
+    "40e2273211d9b47bd75e161c4c0d79789bdd880a38": {
+      "workers": {
+        "app/admin/products/page": {
+          "moduleId": 16335,
+          "async": false
+        }
+      },
+      "exportedName": "refreshCurrentPage",
+      "filename": "src/app/actions.ts"
+    },
+    "7069ab7a575e85cd1eb919f78ff614c3c9d566a7a8": {
+      "workers": {
+        "app/admin/products/page": {
+          "moduleId": 16335,
+          "async": false
+        }
+      },
+      "exportedName": "filterAdminProducts",
+      "filename": "src/app/admin/products/filter-action.ts"
+    },
+    "40763a1e7d7aef09297f4725915a6ee9a1ac9056bf": {
+      "workers": {
+        "app/admin/products/page": {
+          "moduleId": 16335,
+          "async": false
+        }
+      },
+      "exportedName": "moderateProduct",
+      "filename": "src/app/actions.ts"
+    },
+    "407e1c437642515d483e58f9b2e1db6b8ff8fae79e": {
+      "workers": {
+        "app/admin/products/page": {
+          "moduleId": 16335,
+          "async": false
+        }
+      },
+      "exportedName": "setProductFeatured",
+      "filename": "src/app/actions.ts"
+    },
+    "400c754c3eb96e511681bcb66cb52a02804df97df0": {
+      "workers": {
+        "app/admin/products/page": {
+          "moduleId": 16335,
+          "async": false
+        }
+      },
+      "exportedName": "bulkDeleteAdminProducts",
+      "filename": "src/app/actions.ts"
+    },
+    "406aabdd91297196ea2d16afffc92a50301b4f411e": {
+      "workers": {
+        "app/admin/products/page": {
+          "moduleId": 16335,
+          "async": false
+        }
+      },
+      "exportedName": "deleteAdminProduct",
+      "filename": "src/app/actions.ts"
+    }
+  },
+  "edge": {}
+}

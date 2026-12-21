@@ -1,0 +1,25 @@
+{
+  "node": {
+    "40e2273211d9b47bd75e161c4c0d79789bdd880a38": {
+      "workers": {
+        "app/admin/stores/page": {
+          "moduleId": 94665,
+          "async": false
+        }
+      },
+      "exportedName": "refreshCurrentPage",
+      "filename": "src/app/actions.ts"
+    },
+    "408369d9a41b22694c43ccf7098c575f5aed2e8702": {
+      "workers": {
+        "app/admin/stores/page": {
+          "moduleId": 94665,
+          "async": false
+        }
+      },
+      "exportedName": "deleteAdminStore",
+      "filename": "src/app/actions.ts"
+    }
+  },
+  "edge": {}
+}

@@ -46,6 +46,10 @@ const getRequestAuthContext = cache(async () => {
   return { db, user, profile };
 });
 
+export async function getOptionalUser() {
+  return getRequestAuthContext();
+}
+
 export async function requireUser(next = "/account") {
   const { db, user, profile } = await getRequestAuthContext();
   if (!user) redirect(`/login?next=${encodeURIComponent(next)}`);

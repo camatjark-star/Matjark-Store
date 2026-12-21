@@ -1,0 +1,13 @@
+var R=require("../../../../chunks/[turbopack]_runtime.js")("server/app/api/drivers/presence/route.js")
+R.c("server/chunks/[root-of-the-server]__07u6j5bsjh4rb._.js")
+R.c("server/chunks/src_lib_maps_request-security_ts_15bmyrg1n5kxf._.js")
+R.c("server/chunks/_0czfe0p6acqqb._.js")
+R.c("server/chunks/_06qlp8rdo-syy._.js")
+R.c("server/chunks/_0qab86a5buigr._.js")
+R.c("server/chunks/[root-of-the-server]__0_1r9dcz6349w._.js")
+R.c("server/chunks/_1325cuz47v_sj._.js")
+R.c("server/chunks/node_modules_@supabase_supabase-js_dist_index_mjs_0u-n9p7vv2xad._.js")
+R.c("server/chunks/node_modules_next_dist_1ay2mbp3uhcgg._.js")
+R.c("server/chunks/_next-internal_server_app_api_drivers_presence_route_actions_mjs_1jpsleoaony5p._.js")
+R.m(91393)
+module.exports=R.m(91393).exports

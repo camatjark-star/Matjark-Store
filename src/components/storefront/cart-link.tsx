@@ -1,13 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ShoppingBag } from "lucide-react";
 import { createClient } from "@/lib/supabase/browser";
 
 export function CartLink({ userId, initialCount }: { userId: string | null; initialCount: number }) {
-  const pathname = usePathname();
   const [count, setCount] = useState(initialCount);
   const requestInFlight = useRef(false);
   const hasMounted = useRef(false);
@@ -54,7 +52,7 @@ export function CartLink({ userId, initialCount }: { userId: string | null; init
       window.removeEventListener("matjark:cart-updated", refreshAfterCartChange);
       document.removeEventListener("visibilitychange", refreshOnVisible);
     };
-  }, [pathname, userId]);
+  }, [userId]);
 
   const visibleCount = Number.isSafeInteger(count) && count > 0 ? count : 0;
   return <Link href="/cart" aria-label={visibleCount ? `السلة، ${visibleCount} منتج` : "السلة"}

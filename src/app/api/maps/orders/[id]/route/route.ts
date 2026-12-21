@@ -13,6 +13,9 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   const access = await getAuthorizedMapsOrder(id);
   if (!access.ok) return access.response;
   const { context } = access;
+  if (context.profile.role === "driver" && !["ready", "out_for_delivery"].includes(context.order.status)) {
+    return noStoreJson({ error: "انتهت صلاحية عرض بيانات التوصيل لهذا الطلب." }, 404);
+  }
   if (!allowMapsRequest(`route:${context.user.id}:${id}`, 12, 60_000, 3_000)) {
     return noStoreJson({ error: "تم تكرار طلب المسار بسرعة. انتظر لحظات ثم أعد المحاولة." }, 429);
   }
@@ -26,7 +29,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
           ? addressDb.from("addresses").select("line1,line2,city,latitude,longitude").eq("id", context.order.address_id).eq("user_id", context.order.customer_id).maybeSingle()
           : Promise.resolve({ data: null, error: null })
         : Promise.resolve({ data: null, error: null }),
-      context.order.driver_id
+      context.order.driver_id && context.order.status === "out_for_delivery"
         ? context.db.from("delivery_tracking").select("latitude,longitude,created_at").eq("order_id", id).eq("driver_id", context.order.driver_id).order("created_at", { ascending: false }).limit(1).maybeSingle()
         : Promise.resolve({ data: null, error: null }),
     ]);

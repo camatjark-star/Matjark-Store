@@ -3,15 +3,17 @@ import Script from "next/script";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import "./globals.css";
 import { StorefrontShell } from "@/components/storefront/storefront-shell";
-import { getPublicPlatformSettings, getPublicSeoSettings, SITE_ORIGIN } from "@/lib/seo";
+import { getPublicPlatformSettings, SITE_ORIGIN } from "@/lib/seo";
 import { DEFAULT_LOCALE, directionFor } from "@/i18n";
 import { getThemePreference } from "@/lib/theme";
 import { NavigationScrollManager } from "@/components/navigation-scroll-manager";
 
 const googleTagManagerId = "GTM-NBQTG8ZQ";
+const googleSiteVerification = process.env.GOOGLE_SITE_VERIFICATION || "3hbSzkVckMTl7icKq0uh8BE_YjgfEM_YHbteszl5KtY";
 
 export async function generateMetadata(): Promise<Metadata> {
-  const [seo, platform] = await Promise.all([getPublicSeoSettings(), getPublicPlatformSettings()]);
+  const platform = await getPublicPlatformSettings();
+  const seo = platform.seo;
   let image = "/images/branding/social-preview.png";
   if (seo.og_image.startsWith("/") && !seo.og_image.startsWith("//")) image = seo.og_image;
   else {

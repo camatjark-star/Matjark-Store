@@ -10,7 +10,7 @@ const tabs = [
   { id: "store", title: "المتجر", prefixes: ["store"] },
   { id: "orders", title: "الطلبات", prefixes: ["orders"] },
   { id: "payments", title: "الدفع", prefixes: ["payments"] },
-  { id: "shipping", title: "التوصيل", prefixes: ["shipping"] },
+  { id: "shipping", title: "التوصيل", prefixes: ["shipping", "delivery"] },
   { id: "commissions", title: "العمولات", prefixes: ["commissions"] },
   { id: "notifications", title: "الإشعارات", prefixes: ["notifications"] },
   { id: "seo", title: "SEO والفهرسة", prefixes: ["seo"] },
@@ -18,6 +18,7 @@ const tabs = [
 ];
 
 const labels: Record<string, string> = {
+  "delivery.merchant_driver_management_enabled": "إتاحة تعيين السائقين للتجار",
   "general.app_name": "اسم التطبيق", "general.description": "وصف التطبيق", "general.logo_url": "رابط الشعار", "general.icon_url": "رابط الأيقونة",
   "general.email": "البريد الإلكتروني", "general.phone": "رقم الهاتف", "general.whatsapp": "واتساب", "general.address": "العنوان",
   "general.currency": "العملة", "general.language": "اللغة", "general.timezone": "المنطقة الزمنية",

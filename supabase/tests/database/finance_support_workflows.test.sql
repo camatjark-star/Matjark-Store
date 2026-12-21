@@ -5,11 +5,19 @@ insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,r
  ('10000000-0000-0000-0000-000000000001','authenticated','authenticated','finance-customer@example.test','test',now(),'{"full_name":"Test Customer"}',now(),now()),
  ('10000000-0000-0000-0000-000000000002','authenticated','authenticated','finance-merchant@example.test','test',now(),'{"full_name":"Test Merchant"}',now(),now()),
  ('10000000-0000-0000-0000-000000000003','authenticated','authenticated','finance-admin@example.test','test',now(),'{"full_name":"Test Staff"}',now(),now()),
- ('10000000-0000-0000-0000-000000000004','authenticated','authenticated','finance-outsider@example.test','test',now(),'{"full_name":"Test Outsider"}',now(),now());
+ ('10000000-0000-0000-0000-000000000004','authenticated','authenticated','finance-outsider@example.test','test',now(),'{"full_name":"Test Outsider"}',now(),now()),
+ ('10000000-0000-0000-0000-000000000005','authenticated','authenticated','finance-driver@example.test','test',now(),'{"full_name":"Test Driver"}',now(),now());
 update public.profiles set role='vendor' where id='10000000-0000-0000-0000-000000000002';
 update public.profiles set role='admin' where id='10000000-0000-0000-0000-000000000003';
+update public.profiles set role='driver' where id='10000000-0000-0000-0000-000000000005';
 insert into public.vendors(id,owner_id,business_name,owner_name,phone,email,commercial_register,tax_number,store_address,national_id_front_url,national_id_back_url,status,is_open)
 values('10000000-0000-0000-0000-000000000011','10000000-0000-0000-0000-000000000002','Workflow Store','Test Merchant','01000000000','finance-merchant@example.test','test-cr','test-tax','Test address','front','back','approved',true);
+update public.vendors set city='Test City',region='Test Region' where id='10000000-0000-0000-0000-000000000011';
+insert into public.driver_applications(id,applicant_id,full_name,phone,email,governorate,district,home_address,vehicle_type,vehicle_model,plate_number,work_areas,status,reviewed_by,reviewed_at,terms_version,terms_accepted_at)
+values('10000000-0000-0000-0000-000000000015','10000000-0000-0000-0000-000000000005','Test Driver','01000000005','finance-driver@example.test','Test Governorate','Test District','Test home address','motorcycle','Test model','TEST-DRIVER',array['Test City'],'approved','10000000-0000-0000-0000-000000000003',now(),'driver-application-v1',now());
+insert into public.driver_profiles(user_id,application_id,phone,governorate,district,home_address,vehicle_type,vehicle_model,plate_number,work_areas,availability_status,last_seen_at)
+values('10000000-0000-0000-0000-000000000005','10000000-0000-0000-0000-000000000015','01000000005','Test Governorate','Test District','Test home address','motorcycle','Test model','TEST-DRIVER',array['Test City'],'available',now());
+update public.app_settings set value='true'::jsonb where key='delivery.merchant_driver_management_enabled';
 insert into public.orders(id,order_number,customer_id,vendor_id,status,payment_method,subtotal,discount_amount,total_amount)
 values('10000000-0000-0000-0000-000000000021','MJ-WORKFLOW-01','10000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000011','pending','instapay',1000,100,900);
 insert into public.payments(id,order_id,method,status,amount,currency,receipt_path)
@@ -31,9 +39,10 @@ select lives_ok($$do $do$ begin
   perform public.transition_order_status('10000000-0000-0000-0000-000000000021','accepted');
   perform public.transition_order_status('10000000-0000-0000-0000-000000000021','preparing');
   perform public.transition_order_status('10000000-0000-0000-0000-000000000021','ready');
+  perform public.assign_order_driver('10000000-0000-0000-0000-000000000021','10000000-0000-0000-0000-000000000005');
   perform public.transition_order_status('10000000-0000-0000-0000-000000000021','out_for_delivery');
   perform public.transition_order_status('10000000-0000-0000-0000-000000000021','delivered');
-end $do$ $$,'merchant can complete the normal order status workflow');
+end $do$ $$,'merchant can assign an available test driver and complete the normal status workflow');
 select is((select count(*)::int from public.merchant_ledger_entries where order_id='10000000-0000-0000-0000-000000000021'),2,'delivery and confirmed payment each create one idempotent ledger event');
 select is((select commission_amount from public.merchant_ledger_entries where order_id='10000000-0000-0000-0000-000000000021' and entry_type='order_accrual'),90::numeric,'commission applies once to the discounted product subtotal');
 select is((select net_amount from public.merchant_ledger_entries where order_id='10000000-0000-0000-0000-000000000021' and entry_type='order_accrual'),810::numeric,'merchant balance accrues net sales after commission');

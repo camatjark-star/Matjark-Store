@@ -1,0 +1,15 @@
+{
+  "node": {
+    "40e2273211d9b47bd75e161c4c0d79789bdd880a38": {
+      "workers": {
+        "app/stores/[id]/products/page": {
+          "moduleId": 53033,
+          "async": false
+        }
+      },
+      "exportedName": "refreshCurrentPage",
+      "filename": "src/app/actions.ts"
+    }
+  },
+  "edge": {}
+}

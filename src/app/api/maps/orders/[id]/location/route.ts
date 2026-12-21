@@ -54,6 +54,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (error || !data) {
     return noStoreJson({ error: "تعذر حفظ موقع السائق. تحقق من الاتصال ثم حاول مجددًا." }, 502);
   }
+  const { error: presenceError } = await context.db.rpc("set_driver_presence", {
+    p_available: true, p_latitude: point.latitude, p_longitude: point.longitude,
+  });
+  if (presenceError) {
+    console.error("Driver presence update failed", { code: presenceError.code });
+    return noStoreJson({ error: "تعذر تحديث حالة موقع السائق. أعد المحاولة عند استقرار الاتصال." }, 502);
+  }
   return noStoreJson({ location: { latitude: Number(data.latitude), longitude: Number(data.longitude), updatedAt: data.created_at } }, latest ? 200 : 201);
 }
 

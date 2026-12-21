@@ -1,0 +1,6 @@
+{
+  "version": 3,
+  "sources": [],
+  "sections": [
+    {"offset": {"line": 3, "column": 0}, "map": {"version":3,"sources":["file:///D:/Matjark/src/app/error.tsx"],"sourcesContent":["\"use client\";\n\nexport default function ErrorPage({ reset }: { error: Error & { digest?: string }; reset: () => void }) {\n  return <main dir=\"rtl\" className=\"mx-auto grid min-h-[60vh] max-w-xl place-items-center px-4 text-center\">\n    <div><div className=\"mx-auto grid h-14 w-14 place-items-center rounded-full bg-orange-50 text-2xl text-[var(--brand-orange)]\">!</div><h1 className=\"mt-4 text-2xl font-bold\">تعذر تحميل هذه الصفحة</h1><p className=\"mt-2 text-sm leading-7 text-[var(--muted)]\">حدث خطأ مؤقت. حاول مرة أخرى بعد قليل.</p><button onClick={reset} className=\"mt-5 rounded-xl bg-[var(--brand-orange)] px-5 py-3 font-bold text-white\">إعادة المحاولة</button></div>\n  </main>;\n}\n"],"names":["ErrorPage","reset","dir","className","onClick"],"mappings":";;;;;AAAA;;AAEe,SAASA,UAAU,EAAEC,KAAK,EAA6D;IACpG,qBAAO,6LAAC;QAAKC,KAAI;QAAMC,WAAU;kBAC/B,cAAA,6LAAC;;8BAAI,6LAAC;oBAAIA,WAAU;8BAA0G;;;;;;8BAAO,6LAAC;oBAAGA,WAAU;8BAA0B;;;;;;8BAA0B,6LAAC;oBAAEA,WAAU;8BAA6C;;;;;;8BAAyC,6LAAC;oBAAOC,SAASH;oBAAOE,WAAU;8BAA0E;;;;;;;;;;;;;;;;;AAE1Z;KAJwBH"}}]
+}

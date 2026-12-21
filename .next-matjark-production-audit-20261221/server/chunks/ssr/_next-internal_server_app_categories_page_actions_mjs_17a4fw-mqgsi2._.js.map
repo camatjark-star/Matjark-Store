@@ -1,0 +1,7 @@
+{
+  "version": 3,
+  "sources": [],
+  "sections": [
+    {"offset": {"line": 0, "column": 39}, "map": {"version":3,"sources":["../../../../.next-internal/server/app/categories/page/actions.mjs%20%28server%20actions%20loader%29"],"sourcesContent":["export {refreshCurrentPage as '40e2273211d9b47bd75e161c4c0d79789bdd880a38'} from 'ACTIONS_MODULE0'\n"],"names":[],"mappings":"AAAA,IAAA,EAAA,EAAA,CAAA,CAAA"}},
+    {"offset": {"line": 0, "column": 119}, "map": {"version":3,"sources":[],"names":[],"mappings":"A"}}]
+}

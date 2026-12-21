@@ -1,0 +1,9 @@
+{
+  "app": {
+    "[project]/src/app/login/page": [],
+    "[project]/src/app/store/page": []
+  },
+  "appUsingSizeAdjust": false,
+  "pages": {},
+  "pagesUsingSizeAdjust": false
+}

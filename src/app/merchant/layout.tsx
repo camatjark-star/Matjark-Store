@@ -6,6 +6,7 @@ import { AppearanceControl } from "@/components/theme/appearance-control";
 import { getThemePreference } from "@/lib/theme";
 import { getPublicPlatformSettings } from "@/lib/seo";
 import { logServerPerformance, monotonicNow } from "@/lib/performance-diagnostics";
+import { getMerchantDriverAssignmentSetting } from "@/lib/driver-management";
 
 export const metadata = { title: { template: "%s | لوحة التاجر", default: "لوحة التاجر" }, robots: { index: false, follow: false } };
 
@@ -22,11 +23,14 @@ export default async function MerchantLayout({ children }: { children: React.Rea
     }
   };
 
-  const [{ user, vendor }, theme, platform] = await Promise.all([
+  const [{ db, user, vendor }, theme, platform] = await Promise.all([
     timed("merchantContext", () => requireMerchant()),
     timed("themeCookie", () => getThemePreference()),
     timed("publicPlatformSettings", () => getPublicPlatformSettings()),
   ]);
+  const driverSetting = await timed("merchantDriverSetting", () => getMerchantDriverAssignmentSetting(db));
+  if (driverSetting.errorCode) console.error("Merchant driver setting read failed", { code: driverSetting.errorCode });
+  const merchantDriverManagement = driverSetting.enabled;
   logServerPerformance("matjark_merchant_layout", {
     requestId,
     pathname: "/merchant/*",
@@ -50,7 +54,7 @@ export default async function MerchantLayout({ children }: { children: React.Rea
       </div>
     </div>
     <div className="grid gap-3 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-6">
-      <DashboardSidebar kind="merchant" initialTheme={theme} appName={platform.app_name}/>
+      <DashboardSidebar kind="merchant" initialTheme={theme} appName={platform.app_name} merchantDriverManagement={merchantDriverManagement}/>
       <main className="min-w-0">{children}</main>
     </div>
   </div>;

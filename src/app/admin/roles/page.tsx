@@ -19,6 +19,7 @@ const permissions = [
   { key: "settlements.manage", label: "إدارة التسويات المالية" },
   { key: "system.manage", label: "إدارة إعدادات النظام" },
   { key: "used_listings.manage", label: "مراجعة سوق المستعمل والبلاغات" },
+  { key: "drivers.manage", label: "إدارة السائقين ومستنداتهم" },
 ] as const;
 
 export default async function AdminRolesPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
@@ -37,6 +38,7 @@ export default async function AdminRolesPage({ searchParams }: { searchParams: P
   return <>
     <h1 className="text-2xl font-black">الأدوار والصلاحيات</h1>
     <p className="mt-2 text-sm leading-6 text-[var(--muted)]">حدّد الصلاحيات التي يحتاجها كل موظف. يحتفظ مالك التطبيق بجميع الصلاحيات.</p>
+    <p className="mt-2 rounded-xl bg-[var(--surface)] p-3 text-xs leading-5 text-[var(--muted)]">صلاحية إدارة السائقين مستقلة دائمًا، ولا تُمنح تلقائيًا حتى لحساب الموظف ذي الوصول الإداري الكامل؛ اخترها صراحةً لمن يحتاج رؤية المستندات والمواقع.</p>
     {params.error ? <p role="alert" className="mt-4 rounded-xl bg-orange-50 p-3 text-sm">تعذّر حفظ الصلاحيات. تحقّق من الموظف المحدد ثم أعد المحاولة.</p> : null}
     {error ? <p role="alert" className="mt-4 rounded-xl bg-orange-50 p-3 text-sm">تعذّر تحميل حسابات الموظفين.</p> : staff?.length ? <div className="mt-5 grid gap-4">{staff.map((person) => {
       const selected = grantsByProfile.get(person.id) ?? new Set<string>();

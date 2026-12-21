@@ -1,0 +1,11 @@
+var R=require("../../../../../chunks/[turbopack]_runtime.js")("server/app/api/product-images/[id]/watermarked/route.js")
+R.c("server/chunks/[externals]__1ntw-nsgzfa1u._.js")
+R.c("server/chunks/_0jdrbobavb4tl._.js")
+R.c("server/chunks/src_lib_product-watermark_ts_0woo88zhsgy2p._.js")
+R.c("server/chunks/node_modules_0qn8y0pp5_ro9._.js")
+R.c("server/chunks/[root-of-the-server]__0_1r9dcz6349w._.js")
+R.c("server/chunks/node_modules_@supabase_supabase-js_dist_index_mjs_0u-n9p7vv2xad._.js")
+R.c("server/chunks/node_modules_0z0tmx1im70u9._.js")
+R.c("server/chunks/1oeh_server_app_api_product-images_[id]_watermarked_route_actions_mjs_1eea2j_a97f65._.js")
+R.m(80481)
+module.exports=R.m(80481).exports

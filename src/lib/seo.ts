@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseFetchTracker, logServerPerformance } from "@/lib/performance-diagnostics";
@@ -81,7 +82,7 @@ const readPublicPlatformSettings = unstable_cache(
   { revalidate: 3600, tags: ["public-platform-settings"] },
 );
 
-export async function getPublicPlatformSettings(): Promise<PublicPlatformSettings> {
+export const getPublicPlatformSettings = cache(async (): Promise<PublicPlatformSettings> => {
   try {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
     const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -120,7 +121,7 @@ export async function getPublicPlatformSettings(): Promise<PublicPlatformSetting
     });
     return DEFAULT_PUBLIC_PLATFORM;
   }
-}
+});
 
 export async function getPublicSeoSettings(): Promise<PublicSeoSettings> {
   return (await getPublicPlatformSettings()).seo;

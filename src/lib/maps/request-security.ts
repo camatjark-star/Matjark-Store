@@ -54,10 +54,15 @@ export async function getAuthorizedMapsOrder(orderId: string): Promise<
 > {
   const auth = await authenticateMapsRequest();
   if (!auth.ok) return auth;
-  let adminPermission = auth.context.profile.role === "super_admin";
+  let adminOrderPermission = auth.context.profile.role === "super_admin";
+  let adminDriverPermission = auth.context.profile.role === "super_admin";
   if (auth.context.profile.role === "admin") {
-    const { data, error } = await auth.context.db.rpc("has_staff_permission", { p_permission: "orders.manage" });
-    adminPermission = !error && data === true;
+    const [orderPermission, driverPermission] = await Promise.all([
+      auth.context.db.rpc("has_staff_permission", { p_permission: "orders.manage" }),
+      auth.context.db.rpc("has_staff_permission", { p_permission: "drivers.manage" }),
+    ]);
+    adminOrderPermission = !orderPermission.error && orderPermission.data === true;
+    adminDriverPermission = !driverPermission.error && driverPermission.data === true;
   }
   const { data: order, error } = await auth.context.db.from("orders")
     .select("id,customer_id,vendor_id,driver_id,address_id,status,admin_deleted_at")
@@ -75,7 +80,7 @@ export async function getAuthorizedMapsOrder(orderId: string): Promise<
     role: auth.context.profile.role,
     customerId: order.customer_id,
     driverId: order.driver_id,
-    adminPermission,
+    adminPermission: adminOrderPermission || (adminDriverPermission && Boolean(order.driver_id) && order.status === "out_for_delivery"),
   })) {
     return { ok: false, response: Response.json({ error: "ليست لديك صلاحية عرض تتبع هذا الطلب." }, { status: 404 }) };
   }

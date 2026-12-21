@@ -31,6 +31,7 @@ const adminItems: { label: string; href: string; Icon: LucideIcon; permission?: 
   { label: "أكواد الخصم", href: "/admin/coupons", Icon: Package, permission: "marketing.manage" },
   { label: "المخزون", href: "/admin/inventory", Icon: Boxes, permission: "inventory.manage" },
   { label: "مناطق التوصيل", href: "/admin/shipping", Icon: Store, permission: "shipping.manage" },
+  { label: "إدارة السائقين", href: "/admin/drivers", Icon: Users, permission: "drivers.manage" },
   { label: "الإشعارات", href: "/admin/notifications", Icon: Activity, permission: "notifications.manage" },
   { label: "الإعدادات", href: "/admin/settings", Icon: Settings, permission: "system.manage" },
   { label: "سجل النشاط", href: "/admin/activity-logs", Icon: Activity, permission: "activity.read" },
@@ -52,17 +53,18 @@ const merchantItems: { label: string; href: string; Icon: LucideIcon }[] = [
   { label: "التقارير", href: "/merchant/reports", Icon: Activity },
   { label: "إعدادات المتجر", href: "/merchant/store-settings", Icon: Settings },
   { label: t("printer.title"), href: "/merchant/settings/printers", Icon: Printer },
+  { label: "السائقون", href: "/merchant/drivers", Icon: Users },
 ];
 
-export function DashboardSidebar({ kind, permissions = ["*"], isOwner = false, initialTheme = "system", appName = "متجرك" }: { kind: "admin" | "merchant"; permissions?: string[]; isOwner?: boolean; initialTheme?: ThemePreference; appName?: string }) {
+export function DashboardSidebar({ kind, permissions = ["*"], isOwner = false, initialTheme = "system", appName = "متجرك", merchantDriverManagement = false }: { kind: "admin" | "merchant"; permissions?: string[]; isOwner?: boolean; initialTheme?: ThemePreference; appName?: string; merchantDriverManagement?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [openedOnPath, setOpenedOnPath] = useState(pathname);
   const drawerOpen = open && openedOnPath === pathname;
   const items = kind === "admin"
-    ? adminItems.filter((item) => item.ownerOnly ? isOwner : !item.permission || permissions.includes("*") || permissions.includes(item.permission))
-    : merchantItems;
+    ? adminItems.filter((item) => item.ownerOnly ? isOwner : item.permission === "drivers.manage" ? isOwner || permissions.includes("drivers.manage") : !item.permission || permissions.includes("*") || permissions.includes(item.permission))
+    : merchantItems.filter((item) => item.href !== "/merchant/drivers" || merchantDriverManagement);
   const title = kind === "admin" ? "قائمة الإدارة" : "قائمة التاجر";
 
   useEffect(() => {

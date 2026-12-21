@@ -1,0 +1,25 @@
+{
+  "node": {
+    "40e2273211d9b47bd75e161c4c0d79789bdd880a38": {
+      "workers": {
+        "app/admin/products/new/page": {
+          "moduleId": 86393,
+          "async": false
+        }
+      },
+      "exportedName": "refreshCurrentPage",
+      "filename": "src/app/actions.ts"
+    },
+    "4029ac59653f31c8901ef9963f3f29cb706df4a7b4": {
+      "workers": {
+        "app/admin/products/new/page": {
+          "moduleId": 86393,
+          "async": false
+        }
+      },
+      "exportedName": "saveAdminProduct",
+      "filename": "src/app/actions.ts"
+    }
+  },
+  "edge": {}
+}

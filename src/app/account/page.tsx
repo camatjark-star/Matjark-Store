@@ -20,6 +20,7 @@ export default async function AccountPage() {
     ["طلب التاجر", "/account/merchant-application", "تابع طلب انضمام متجرك"],
   ];
   if (data?.role === "driver") tiles.unshift(["توصيلاتي", "/driver", "الطلبات المسندة ومشاركة موقع التوصيل"]);
+  else tiles.push(["التقديم كسائق", "/driver/register", "افتح نموذج التقديم أو اعرف طريقة استخدام حساب عميل"]);
   return <section className="mx-auto max-w-5xl px-4 py-8">
     <p className="text-xs font-bold text-[#749a37]">حساب متجرك</p>
     <h1 className="mt-1 text-2xl font-black">أهلًا، {name}</h1>

@@ -4,12 +4,12 @@ import { WatermarkOverlay } from "@/components/media/watermark-overlay";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { applyCouponToCart, removeCouponFromCart, updateCartItem } from "@/app/actions";
+import { applyCouponToCart, removeCouponFromCart } from "@/app/actions";
 import { formatPrice, localized, productImage, type Localized } from "@/lib/marketplace";
 import { getEffectiveOptionPrice } from "@/lib/product-price-options";
 import { getSupabaseFetchSnapshot, logServerPerformance, monotonicNow, summarizeSupabaseFetches } from "@/lib/performance-diagnostics";
 import { CouponSubmitButton } from "@/components/cart/coupon-submit-button";
-import { RemoveCartItemButton } from "@/components/cart/remove-cart-item-button";
+import { CartItemActionForm } from "@/components/cart/cart-item-action-form";
 export const metadata: Metadata = { title: "سلة التسوق", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
 type Coupon = { id: string; code: string; discount_type: string; discount_value: number; min_order_amount: number; max_discount_amount: number | null; starts_at: string; ends_at: string | null; category_id: string | null; product_id: string | null };
@@ -154,20 +154,11 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
                     <Link href={productHref} className="line-clamp-2 break-words text-sm font-bold">{productName}</Link>
                     {variant ? <p className="mt-1 break-words text-xs font-bold text-[var(--muted)]">الخيار: {localized(variant.name)}</p> : null}
                     <p className="mt-1 text-sm font-extrabold">{formatPrice(price)}</p>
-                    <form action={updateCartItem} className="mt-2 flex flex-wrap items-center gap-2">
-                      <input type="hidden" name="item_id" value={item.id}/>
-                      <label className="sr-only" htmlFor={`qty-${item.id}`}>الكمية</label>
-                      <input id={`qty-${item.id}`} type="number" name="quantity" min="1" max="99" defaultValue={item.quantity} className="h-11 w-16 rounded-lg border border-[var(--line)] bg-white px-2 text-sm"/>
-                      <button type="submit" className="min-h-11 rounded-lg px-2 text-xs font-bold text-[var(--brand-orange)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-orange)]">تحديث الكمية</button>
-                    </form>
+                    <CartItemActionForm itemId={item.id} quantity={item.quantity} itemName={productName}/>
                     {needsOption ? <p className="mt-1 text-xs text-red-700"><Link href={productHref} className="font-bold underline">اختر خيار السعر من صفحة المنتج</Link>.</p> : null}
                     {!product.is_available || stockUnavailable || optionUnavailable ? <p className="mt-1 text-xs text-red-600">راجع توفر المنتج أو الخيار قبل إتمام الطلب.</p> : null}
                   </div>
-                  <form action={updateCartItem} className="justify-self-end">
-                    <input type="hidden" name="item_id" value={item.id}/>
-                    <input type="hidden" name="quantity" value="0"/>
-                    <RemoveCartItemButton itemName={productName}/>
-                  </form>
+                  <CartItemActionForm itemId={item.id} quantity={0} itemName={productName}/>
                 </article>;
               })}
               <div className="grid gap-2 rounded-xl border border-dashed border-[var(--line)] p-3">

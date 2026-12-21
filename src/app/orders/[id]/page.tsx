@@ -5,6 +5,8 @@ import { CustomerDeliveryTracking } from "@/components/maps/delivery-tracking-ma
 import { requireUser } from "@/lib/auth";
 import { formatPrice } from "@/lib/marketplace";
 import { paymentMethodLabel, statusLabel } from "@/lib/localization";
+import { DriverRatingForm } from "@/components/drivers/driver-rating-form";
+import { DriverPublicPhoto } from "@/components/drivers/driver-public-photo";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +17,13 @@ export default async function CustomerOrderDetailPage({ params }: { params: Prom
   if (error || !order) notFound();
   const customer = Array.isArray(order.customer) ? order.customer[0] : order.customer;
   const vendor = Array.isArray(order.vendor) ? order.vendor[0] : order.vendor;
-  const { data: history } = await db.from("order_status_history").select("old_status,new_status,created_at").eq("order_id", order.id).order("created_at", { ascending: true });
+  const [{ data: history }, driverResult, ratingResult] = await Promise.all([
+    db.from("order_status_history").select("old_status,new_status,created_at").eq("order_id", order.id).order("created_at", { ascending: true }),
+    order.status === "out_for_delivery" && order.driver_id ? db.rpc("get_order_driver_public_details", { p_order_id: order.id }) : Promise.resolve({ data: [], error: null }),
+    order.status === "delivered" && order.driver_id ? db.from("driver_ratings").select("id,rating").eq("order_id", order.id).eq("customer_id", user.id).maybeSingle() : Promise.resolve({ data: null, error: null }),
+  ]);
+  if (driverResult.error || ratingResult.error) throw driverResult.error || ratingResult.error;
+  const driverDetails = Array.isArray(driverResult.data) ? driverResult.data[0] : null;
   const items = order.items ?? [];
 
   return <section className="mx-auto max-w-4xl px-4 py-8">
@@ -26,7 +34,9 @@ export default async function CustomerOrderDetailPage({ params }: { params: Prom
       <article className="rounded-2xl border border-[var(--line)] p-4"><h2 className="font-extrabold">المتجر</h2><p className="mt-3 text-sm">{vendor?.business_name || "متجر"}</p>{vendor?.phone ? <p className="mt-1 text-sm">{vendor.phone}</p> : null}{vendor?.store_address ? <p className="mt-1 text-sm">{vendor.store_address}</p> : null}{order.notes ? <p className="mt-3 border-t pt-3 text-sm">ملاحظاتك: {order.notes}</p> : null}</article>
       <article className="rounded-2xl border border-[var(--line)] p-4"><h2 className="font-extrabold">الدفع والإجمالي</h2><dl className="mt-3 grid gap-2 text-sm"><Pair label="طريقة الدفع" value={paymentMethodLabel(order.payment_method)}/><Pair label="حالة الدفع" value={statusLabel(order.payment_status)}/><Pair label="المنتجات" value={formatPrice(Number(order.subtotal))}/><Pair label="الخصم" value={formatPrice(Number(order.discount_amount))}/><Pair label="الضريبة والتوصيل" value={formatPrice(Number(order.tax_amount) + Number(order.delivery_fee))}/><Pair label="الإجمالي" value={formatPrice(Number(order.total_amount))}/></dl></article>
     </div>
+    {driverDetails ? <article className="mt-5 rounded-2xl border border-[var(--line)] bg-white p-4"><h2 className="font-extrabold">سائق التوصيل</h2><div className="mt-3 flex flex-wrap items-center gap-3"><DriverPublicPhoto orderId={order.id} name={driverDetails.driver_name || "السائق المعيّن"}/><div><p className="font-bold">{driverDetails.driver_name || "السائق المعيّن"}</p><p className="mt-1 text-xs text-[var(--muted)]">{driverDetails.vehicle_type} {driverDetails.vehicle_model || ""}</p></div>{driverDetails.phone ? <a href={`tel:${driverDetails.phone}`} dir="ltr" className="mr-auto min-h-10 rounded-xl border border-[var(--line)] px-3 py-2 text-sm font-bold">اتصال بالسائق</a> : null}</div><p className="mt-2 text-xs text-[var(--muted)]">تظهر بيانات التواصل والصورة وموقع السائق أثناء التوصيل فقط.</p></article> : null}
     {order.status === "out_for_delivery" && order.driver_id ? <CustomerDeliveryTracking orderId={order.id} /> : null}
+    {order.status === "delivered" && order.driver_id ? <article className="mt-5 rounded-2xl border border-[var(--line)] bg-white p-4"><h2 className="font-extrabold">تقييم التوصيل</h2>{ratingResult.data ? <p className="mt-2 text-sm">تم تسجيل تقييمك: {ratingResult.data.rating} من 5.</p> : <DriverRatingForm orderId={order.id}/>}</article> : null}
     <article className="mt-5 rounded-2xl border border-[var(--line)] p-4"><h2 className="font-extrabold">المنتجات</h2>{items.length ? <ul className="mt-3 grid gap-2">{items.map((item) => <li key={item.id} className="flex flex-wrap justify-between gap-2 rounded-xl bg-[var(--surface)] p-3 text-sm"><span>{typeof item.product_name === "string" ? item.product_name : item.product_name.ar || item.product_name.en || "منتج"}{item.variant_name ? ` · ${item.variant_name}` : ""} × {item.quantity}</span><b>{formatPrice(Number(item.total_amount))}</b></li>)}</ul> : <p className="mt-3 text-sm text-[var(--muted)]">لا توجد تفاصيل منتجات محفوظة لهذا الطلب.</p>}<div className="mt-4"><InvoicePreviewButton orderId={order.id} orderNumber={order.order_number} amount={Number(order.total_amount)} subtotal={Number(order.subtotal)} taxAmount={Number(order.tax_amount)} deliveryFee={Number(order.delivery_fee)} discountAmount={Number(order.discount_amount)} couponCode={order.coupon_code} createdAt={order.created_at} items={items} paymentMethod={order.payment_method} paymentStatus={order.payment_status} orderStatus={order.status} serviceFee={Number(order.service_fee)} tipAmount={Number(order.tip_amount)} notes={order.notes} customerName={customer?.full_name} customerEmail={customer?.email} customerPhone={customer?.phone} storeName={vendor?.business_name} storePhone={vendor?.phone} storeAddress={vendor?.store_address} allowDownload /></div></article>
     {history?.length ? <article className="mt-5 rounded-2xl border border-[var(--line)] p-4"><h2 className="font-extrabold">تحديثات الطلب</h2><ol className="mt-3 grid gap-2">{history.map((event, index) => <li key={`${event.created_at}-${index}`} className="flex flex-wrap justify-between gap-2 text-sm"><span>{event.old_status ? `${statusLabel(event.old_status)} ← ` : ""}{statusLabel(event.new_status)}</span><time className="text-xs text-[var(--muted)]">{new Date(event.created_at).toLocaleString("ar-EG")}</time></li>)}</ol></article> : null}
   </section>;

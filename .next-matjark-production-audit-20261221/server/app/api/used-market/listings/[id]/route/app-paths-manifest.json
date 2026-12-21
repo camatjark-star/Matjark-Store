@@ -1,0 +1,3 @@
+{
+  "/api/used-market/listings/[id]/route": "app/api/used-market/listings/[id]/route.js"
+}

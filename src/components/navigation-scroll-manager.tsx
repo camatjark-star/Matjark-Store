@@ -21,7 +21,7 @@ export function NavigationScrollManager() {
     if (initialEffect.current) {
       initialEffect.current = false;
       if (!window.location.hash) {
-        window.scrollTo({ top: 0, left: window.scrollX, behavior: "auto" });
+        window.scrollTo({ top: 0, left: 0, behavior: "auto" });
         document.documentElement.scrollTop = 0;
         document.body.scrollTop = 0;
       }
@@ -40,7 +40,7 @@ export function NavigationScrollManager() {
 
     if (window.location.hash) return;
 
-    window.scrollTo({ top: 0, left: window.scrollX, behavior: "auto" });
+    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
     document.documentElement.scrollTop = 0;
     document.body.scrollTop = 0;
   }, [pathname]);

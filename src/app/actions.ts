@@ -3,7 +3,7 @@ import { refresh, revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { isValidCoordinates } from "@/lib/maps/contracts";
-import { requireAdminPermission, requireMerchant, requireSuperAdmin, requireUser } from "@/lib/auth";
+import { requireAdminPermission, requireDriver, requireMerchant, requireSuperAdmin, requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isInventoryMode } from "@/lib/inventory";
 import { normalizeBannerTarget } from "@/lib/banner-target";
@@ -12,6 +12,7 @@ import { isValidStorePhone, normalizeStorePhone } from "@/lib/phone";
 import { parseBannerDateTime, parseUpdatedBannerDateTime } from "@/lib/banner-datetime";
 import { getDefaultProductPrice, parseProductPriceOptions, priceOptionsFitDiscount } from "@/lib/product-price-options";
 import { getSupabaseFetchSnapshot, logServerPerformance, summarizeSupabaseFetches } from "@/lib/performance-diagnostics";
+import { fileTypeFromBuffer } from "file-type";
 
 function isProjectStorageUrl(value: string) { try { const configured = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL; return Boolean(configured && new URL(value).origin === new URL(configured).origin); } catch { return false; } }
 function isCompatibleImageUrl(value: string) { try { const parsed = new URL(value); return parsed.protocol === "https:" && !parsed.username && !parsed.password || isProjectStorageUrl(value); } catch { return false; } }
@@ -946,7 +947,7 @@ export async function saveStaffPermissions(form: FormData) {
   const profileId = String(form.get("profile_id") || "").trim();
   const fullAccess = String(form.get("access_mode") || "scoped") === "full";
   if (!/^[0-9a-f-]{36}$/i.test(profileId)) redirect("/admin/roles?error=invalid");
-  const permissions = fullAccess ? [] : ["catalog.manage", "orders.manage", "customers.manage", "inventory.manage", "marketing.manage", "shipping.manage", "reports.view", "payments.manage", "stores.manage", "support.manage", "commissions.manage", "settlements.manage", "system.manage", "used_listings.manage"].filter((permission) => form.get(permission) === "on");
+  const permissions = fullAccess ? [] : ["catalog.manage", "orders.manage", "customers.manage", "inventory.manage", "marketing.manage", "shipping.manage", "reports.view", "payments.manage", "stores.manage", "support.manage", "commissions.manage", "settlements.manage", "system.manage", "used_listings.manage", "drivers.manage"].filter((permission) => form.get(permission) === "on");
   const { error } = await db.rpc("set_staff_permissions", { p_profile_id: profileId, p_full_access: fullAccess, p_permission_keys: permissions });
   if (error) redirect("/admin/roles?error=save");
   revalidatePath("/admin/roles");
@@ -969,6 +970,7 @@ export async function saveAppSetting(form: FormData) {
   if (typeof value === "number" && /(?:\.fee|\.minimum|\.amount|\.rate|\.days|\.orders|\.sort_order)$/.test(key) && value < 0) redirect(`/admin/settings?tab=${tab}&error=save`);
   if (typeof value === "number" && key === "commissions.platform_rate" && value > 100) redirect(`/admin/settings?tab=${tab}&error=save`);
   if (key === "shipping.delivery_fee_mode" && (typeof value !== "string" || !["single_per_order", "per_store"].includes(value))) redirect(`/admin/settings?tab=${tab}&error=save`);
+  if (key === "delivery.merchant_driver_management_enabled" && typeof value !== "boolean") redirect(`/admin/settings?tab=shipping&error=save`);
   if (key === "shipping.paid_by" && (typeof value !== "string" || !["customer", "platform", "merchant"].includes(value))) redirect(`/admin/settings?tab=${tab}&error=save`);
   if (["shipping.eta_days_min", "shipping.eta_days_max", "shipping.max_orders_per_day"].includes(key)
     && (typeof value !== "number" || !Number.isInteger(value) || value < 0)) redirect(`/admin/settings?tab=${tab}&error=save`);
@@ -1209,9 +1211,9 @@ export async function deleteCategory(form: FormData) {
   if (!error) { updateTag("storefront-categories"); revalidatePath("/admin/categories"); revalidatePath("/categories"); }
 }
 
-export async function markNotificationRead(form: FormData) { const {db,user}=await requireUser();const id=String(form.get("notification_id")||"");if(!id)return;await db.from("notifications").update({is_read:true}).eq("id",id).eq("user_id",user.id);revalidatePath("/account/notifications");revalidatePath("/store"); }
+export async function markNotificationRead(form: FormData) { const {db,user}=await requireUser();const id=String(form.get("notification_id")||"");if(!id)return;await db.from("notifications").update({is_read:true}).eq("id",id).eq("user_id",user.id);revalidatePath("/account/notifications");revalidatePath("/driver/notifications");revalidatePath("/store"); }
 
-export async function markAllNotificationsRead() { const { db, user } = await requireUser(); await db.from("notifications").update({ is_read: true }).eq("user_id", user.id).eq("is_archived", false).eq("is_read", false); revalidatePath("/account/notifications"); revalidatePath("/store"); }
+export async function markAllNotificationsRead() { const { db, user } = await requireUser(); await db.from("notifications").update({ is_read: true }).eq("user_id", user.id).eq("is_archived", false).eq("is_read", false); revalidatePath("/account/notifications"); revalidatePath("/driver/notifications"); revalidatePath("/store"); }
 
 export async function archiveNotification(form: FormData) { const { db, user } = await requireUser(); const id = String(form.get("notification_id") || "").trim(); if (!id) return; await db.from("notifications").update({ is_archived: true }).eq("id", id).eq("user_id", user.id); revalidatePath("/account/notifications"); revalidatePath("/store"); }
 
@@ -1926,28 +1928,200 @@ export async function setAdminOrderStatus(form: FormData) {
 }
 
 export async function assignDriverToOrder(form: FormData) {
-  const { db } = await requireAdminPermission("orders.manage", "/admin");
+  const { db } = await requireAdminPermission("drivers.manage", "/admin");
   const orderId = String(form.get("order_id") || "").trim();
   const driverId = String(form.get("driver_id") || "").trim();
+  const returnTo = String(form.get("return_to") || "") === "/admin/drivers" ? "/admin/drivers" : `/admin/orders/${encodeURIComponent(orderId)}`;
   if (!/^[0-9a-f-]{36}$/i.test(orderId) || (driverId && !/^[0-9a-f-]{36}$/i.test(driverId))) {
-    redirect(`/admin/orders/${encodeURIComponent(orderId)}?driver_error=1`);
+    redirect(`${returnTo}?driver_error=1`);
   }
-  const { data: order } = await db.from("orders").select("id,status").eq("id", orderId).maybeSingle();
-  if (!order || !["ready", "out_for_delivery"].includes(order.status)) {
-    redirect(`/admin/orders/${encodeURIComponent(orderId)}?driver_error=1`);
-  }
-  if (driverId) {
-    const { data: driver, error } = await db.from("profiles").select("id").eq("id", driverId).eq("role", "driver").eq("is_active", true).maybeSingle();
-    if (error || !driver) redirect(`/admin/orders/${orderId}?driver_error=1`);
-  }
-  const { data: updated, error } = await db.from("orders").update({ driver_id: driverId || null }).eq("id", orderId).select("id").maybeSingle();
-  if (error || !updated) redirect(`/admin/orders/${orderId}?driver_error=1`);
+  const { error } = await db.rpc("assign_order_driver", { p_order_id: orderId, p_driver_id: driverId || null });
+  if (error) redirect(`${returnTo}?driver_error=1`);
   revalidatePath("/admin/orders");
   revalidatePath(`/admin/orders/${orderId}`);
   revalidatePath("/driver");
   revalidatePath(`/driver/orders/${orderId}`);
   revalidatePath(`/orders/${orderId}`);
-  redirect(`/admin/orders/${orderId}?driver_updated=1`);
+  redirect(`${returnTo}?driver_updated=1`);
+}
+
+export async function submitDriverApplication(form: FormData): Promise<{ ok: true } | { ok: false; reason: "invalid" | "documents" | "duplicate" | "submit" }> {
+  const { db, user } = await requireUser("/driver/register");
+  const applicationId = String(form.get("application_id") || "").trim();
+  const fullName = String(form.get("full_name") || "").trim();
+  const phone = String(form.get("phone") || "").trim();
+  const email = String(form.get("email") || "").trim().toLowerCase();
+  const governorate = String(form.get("governorate") || "").trim();
+  const district = String(form.get("district") || "").trim();
+  const homeAddress = String(form.get("home_address") || "").trim();
+  const vehicleType = String(form.get("vehicle_type") || "");
+  const vehicleModel = String(form.get("vehicle_model") || "").trim();
+  const plateNumber = String(form.get("plate_number") || "").trim();
+  const workAreas = String(form.get("work_areas") || "").split(/[\n,،]/).map((value) => value.trim()).filter(Boolean).slice(0, 20);
+  let documents: unknown;
+  try { documents = JSON.parse(String(form.get("documents") || "[]")); } catch { return { ok: false, reason: "documents" }; }
+  if (!/^[0-9a-f-]{36}$/i.test(applicationId) || fullName.length < 2 || phone.replace(/\D/g, "").length < 8 || !email || governorate.length < 2 || district.length < 2 || homeAddress.length < 5 || !["motorcycle", "car", "van", "bicycle", "other"].includes(vehicleType) || !vehicleModel || !plateNumber || !Array.isArray(documents)) {
+    return { ok: false, reason: "invalid" };
+  }
+  const uploadedDocuments = documents as Array<{ document_type?: unknown; storage_path?: unknown; content_type?: unknown; file_size_bytes?: unknown }>;
+  const requiredDocumentTypes = new Set(["profile_photo", "national_id", "driving_license"]);
+  const validatedDocuments: Array<{ storage_path: string; content_type: string; file_size_bytes: number }> = [];
+  if (uploadedDocuments.length !== 3) return { ok: false, reason: "documents" };
+  for (const document of uploadedDocuments) {
+    if (typeof document.document_type !== "string" || !requiredDocumentTypes.delete(document.document_type)
+      || typeof document.storage_path !== "string" || !document.storage_path.startsWith(`${user.id}/${applicationId}/`)
+      || typeof document.content_type !== "string" || !["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(document.content_type)
+      || !Number.isSafeInteger(document.file_size_bytes) || Number(document.file_size_bytes) < 1 || Number(document.file_size_bytes) > 8 * 1024 * 1024) {
+      return { ok: false, reason: "documents" };
+    }
+    validatedDocuments.push({ storage_path: document.storage_path, content_type: document.content_type, file_size_bytes: Number(document.file_size_bytes) });
+  }
+  if (requiredDocumentTypes.size > 0) return { ok: false, reason: "documents" };
+  const documentChecks = await Promise.all(validatedDocuments.map(async (document) => {
+    const { data: file, error: downloadError } = await db.storage.from("driver-documents").download(document.storage_path);
+    if (downloadError || !file || file.size !== document.file_size_bytes) return false;
+    const detected = await fileTypeFromBuffer(new Uint8Array(await file.arrayBuffer()));
+    return detected?.mime === document.content_type;
+  }));
+  if (documentChecks.some((isValid) => !isValid)) return { ok: false, reason: "documents" };
+  const previousDocuments = await db.from("driver_applications").select("id").eq("id", applicationId).eq("applicant_id", user.id).maybeSingle();
+  if (previousDocuments.error) return { ok: false, reason: "submit" };
+  const priorDocumentResult = previousDocuments.data?.id
+    ? await db.from("driver_documents").select("storage_path").eq("application_id", applicationId)
+    : { data: [], error: null };
+  if (priorDocumentResult.error) return { ok: false, reason: "submit" };
+  const oldDocumentPaths = (priorDocumentResult.data ?? []).map((document) => document.storage_path);
+  const { error } = await db.rpc("submit_driver_application", {
+    p_application_id: applicationId, p_full_name: fullName, p_phone: phone, p_email: email,
+    p_governorate: governorate, p_district: district, p_home_address: homeAddress,
+    p_vehicle_type: vehicleType, p_vehicle_model: vehicleModel, p_plate_number: plateNumber,
+    p_work_areas: workAreas, p_documents: documents, p_terms_accepted: form.get("terms") === "on",
+  });
+  if (error) return { ok: false, reason: error.code === "23505" ? "duplicate" : "submit" };
+  if (oldDocumentPaths.length) {
+    const { error: cleanupError } = await db.storage.from("driver-documents").remove(oldDocumentPaths);
+    if (cleanupError) console.error("Old private driver documents could not be removed after resubmission", { code: cleanupError.name });
+  }
+  revalidatePath("/driver/register");
+  revalidatePath("/admin/drivers");
+  revalidatePath("/admin");
+  return { ok: true };
+}
+
+export async function reviewDriverApplication(form: FormData) {
+  const { db } = await requireAdminPermission("drivers.manage", "/admin/drivers");
+  const applicationId = String(form.get("application_id") || "").trim();
+  const action = String(form.get("review_action") || "");
+  const note = String(form.get("review_note") || "").trim().slice(0, 1200);
+  if (!/^[0-9a-f-]{36}$/i.test(applicationId) || !["approve", "reject", "needs_info"].includes(action)) redirect("/admin/drivers?error=review");
+  const { error } = await db.rpc("review_driver_application", { p_application_id: applicationId, p_action: action, p_note: note || null });
+  if (error) redirect(`/admin/drivers/${applicationId}?error=review`);
+  revalidatePath("/admin/drivers"); revalidatePath(`/admin/drivers/${applicationId}`); revalidatePath("/driver"); revalidatePath("/driver/register");
+  redirect(`/admin/drivers/${applicationId}?reviewed=1`);
+}
+
+export async function setDriverAccountActive(form: FormData) {
+  const { db } = await requireAdminPermission("drivers.manage", "/admin/drivers");
+  const driverId = String(form.get("driver_id") || "").trim();
+  const active = String(form.get("is_active") || "") === "true";
+  const reason = String(form.get("reason") || "").trim().slice(0, 1000);
+  if (!/^[0-9a-f-]{36}$/i.test(driverId)) redirect("/admin/drivers?error=driver");
+  const { error } = await db.rpc("set_driver_account_active", { p_driver_id: driverId, p_is_active: active, p_reason: reason || null });
+  if (error) redirect(`/admin/drivers/${driverId}?error=status`);
+  revalidatePath("/admin/drivers"); revalidatePath(`/admin/drivers/${driverId}`); revalidatePath("/merchant/drivers");
+  redirect(`/admin/drivers/${driverId}?status_updated=1`);
+}
+
+export async function setDriverEarning(form: FormData) {
+  const { db } = await requireAdminPermission("drivers.manage", "/admin/drivers");
+  const orderId = String(form.get("order_id") || "").trim();
+  const amount = Number(form.get("amount"));
+  const status = String(form.get("earning_status") || "pending");
+  const note = String(form.get("admin_note") || "").trim().slice(0, 1000);
+  if (!/^[0-9a-f-]{36}$/i.test(orderId) || !Number.isFinite(amount) || amount < 0 || amount > 100000000 || !["pending", "paid"].includes(status)) redirect("/admin/drivers?error=earning");
+  const { error } = await db.rpc("set_driver_earning", { p_order_id: orderId, p_amount: amount, p_status: status, p_note: note || null });
+  if (error) redirect(`/admin/drivers?error=earning`);
+  revalidatePath("/admin/drivers"); revalidatePath("/driver/earnings");
+  redirect("/admin/drivers?earning_saved=1");
+}
+
+export async function setDriverPresence(form: FormData) {
+  const { db } = await requireDriver("/driver");
+  const available = String(form.get("available") || "") === "true";
+  const latitude = Number(form.get("latitude"));
+  const longitude = Number(form.get("longitude"));
+  if (available && (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 || !Number.isFinite(longitude) || longitude < -180 || longitude > 180)) redirect("/driver?location=required");
+  const { error } = await db.rpc("set_driver_presence", { p_available: available, p_latitude: available ? latitude : null, p_longitude: available ? longitude : null });
+  if (error) redirect("/driver?presence=error");
+  revalidatePath("/driver"); revalidatePath("/merchant/drivers"); revalidatePath("/admin/drivers");
+}
+
+export async function transitionDriverOrder(form: FormData) {
+  const { db } = await requireUser("/driver");
+  const orderId = String(form.get("order_id") || "").trim();
+  const status = String(form.get("status") || "");
+  if (!/^[0-9a-f-]{36}$/i.test(orderId) || !["out_for_delivery", "delivered"].includes(status)) redirect("/driver?order_error=1");
+  const { error } = await db.rpc("transition_order_status", { p_order_id: orderId, p_status: status });
+  if (error) redirect(`/driver/orders/${orderId}?error=status`);
+  revalidatePath("/driver"); revalidatePath(`/driver/orders/${orderId}`); revalidatePath(`/orders/${orderId}`); revalidatePath("/admin/drivers");
+  redirect(`/driver/orders/${orderId}?updated=1`);
+}
+
+export async function assignMerchantOrderDriver(form: FormData) {
+  const { db } = await requireMerchant("/merchant/orders");
+  const orderId = String(form.get("order_id") || "").trim();
+  const driverId = String(form.get("driver_id") || "").trim();
+  if (!/^[0-9a-f-]{36}$/i.test(orderId) || !/^[0-9a-f-]{36}$/i.test(driverId)) redirect("/merchant/drivers?error=driver");
+  const { error } = await db.rpc("assign_order_driver", { p_order_id: orderId, p_driver_id: driverId });
+  if (error) redirect("/merchant/drivers?error=driver");
+  revalidatePath("/merchant/drivers"); revalidatePath("/merchant/orders"); revalidatePath(`/merchant/orders/${orderId}`); revalidatePath("/driver");
+  redirect(`/merchant/orders/${orderId}?driver_updated=1`);
+}
+
+export async function rateDriverForOrder(form: FormData) {
+  const { db } = await requireUser("/orders");
+  const orderId = String(form.get("order_id") || "").trim();
+  const rating = Number(form.get("rating"));
+  const comment = String(form.get("comment") || "").trim().slice(0, 1000);
+  if (!/^[0-9a-f-]{36}$/i.test(orderId) || !Number.isInteger(rating) || rating < 1 || rating > 5) redirect("/orders?error=rating");
+  const { error } = await db.rpc("rate_driver_for_order", { p_order_id: orderId, p_rating: rating, p_comment: comment || null });
+  if (error) redirect(`/orders/${orderId}?rating_error=1`);
+  revalidatePath(`/orders/${orderId}`); revalidatePath("/admin/drivers");
+  redirect(`/orders/${orderId}?rated=1`);
+}
+
+export async function updateDriverProfile(form: FormData) {
+  const { db } = await requireUser("/driver/profile");
+  const phone = String(form.get("phone") || "").trim();
+  const governorate = String(form.get("governorate") || "").trim();
+  const district = String(form.get("district") || "").trim();
+  const homeAddress = String(form.get("home_address") || "").trim();
+  const vehicleType = String(form.get("vehicle_type") || "");
+  const vehicleModel = String(form.get("vehicle_model") || "").trim();
+  const plateNumber = String(form.get("plate_number") || "").trim();
+  const workAreas = String(form.get("work_areas") || "").split(/[\n,،]/).map((value) => value.trim()).filter(Boolean).slice(0, 20);
+  const { error } = await db.rpc("update_driver_profile", { p_phone: phone, p_governorate: governorate, p_district: district, p_home_address: homeAddress, p_vehicle_type: vehicleType, p_vehicle_model: vehicleModel, p_plate_number: plateNumber, p_work_areas: workAreas });
+  if (error) redirect("/driver/profile?error=save");
+  revalidatePath("/driver/profile"); revalidatePath("/admin/drivers"); revalidatePath("/merchant/drivers");
+  redirect("/driver/profile?saved=1");
+}
+
+export async function adminUpdateDriverProfile(form: FormData) {
+  const { db } = await requireAdminPermission("drivers.manage", "/admin/drivers");
+  const driverId = String(form.get("driver_id") || "").trim();
+  const phone = String(form.get("phone") || "").trim();
+  const governorate = String(form.get("governorate") || "").trim();
+  const district = String(form.get("district") || "").trim();
+  const homeAddress = String(form.get("home_address") || "").trim();
+  const vehicleType = String(form.get("vehicle_type") || "");
+  const vehicleModel = String(form.get("vehicle_model") || "").trim();
+  const plateNumber = String(form.get("plate_number") || "").trim();
+  const workAreas = String(form.get("work_areas") || "").split(/[\n,،]/).map((value) => value.trim()).filter(Boolean).slice(0, 20);
+  if (!/^[0-9a-f-]{36}$/i.test(driverId)) redirect("/admin/drivers?error=driver");
+  const { error } = await db.rpc("admin_update_driver_profile", { p_driver_id: driverId, p_phone: phone, p_governorate: governorate, p_district: district, p_home_address: homeAddress, p_vehicle_type: vehicleType, p_vehicle_model: vehicleModel, p_plate_number: plateNumber, p_work_areas: workAreas });
+  if (error) redirect(`/admin/drivers/${driverId}?error=edit`);
+  revalidatePath("/admin/drivers"); revalidatePath(`/admin/drivers/${driverId}`); revalidatePath("/merchant/drivers"); revalidatePath("/driver/profile");
+  redirect(`/admin/drivers/${driverId}?edited=1`);
 }
 
 export async function deleteAdminOrder(form: FormData): Promise<void> {
