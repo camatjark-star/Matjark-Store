@@ -21,7 +21,7 @@ type OrderItem = {
   total_amount: number;
 };
 
-export default async function MerchantOrderDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ updated?: string; error?: string }> }) {
+export default async function MerchantOrderDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ updated?: string; error?: string; driver_required?: string }> }) {
   const { db, vendor } = await requireMerchant();
   const [{ id }, query] = await Promise.all([params, searchParams]);
   const { data: order, error } = await db.from("orders")
@@ -42,6 +42,7 @@ export default async function MerchantOrderDetailPage({ params, searchParams }: 
 
   return <>
     {query.updated ? <p role="status" className="mb-3 rounded-xl bg-[#eef5df] p-3 text-sm">تم تحديث حالة الطلب.</p> : null}
+    {query.driver_required ? <p role="alert" className="mb-3 rounded-xl bg-orange-50 p-3 text-sm">يجب تعيين سائق نشط من لوحة الإدارة قبل بدء التوصيل.</p> : null}
     {query.error ? <p role="alert" className="mb-3 rounded-xl bg-orange-50 p-3 text-sm">تعذر تحديث الحالة. تحقق من تسلسل الحالة المسموح ثم حاول مجددًا.</p> : null}
     <Link href="/merchant/orders" className="text-sm font-bold text-[var(--brand-orange)]">العودة إلى الطلبات</Link>
     <div className="mt-4 flex flex-wrap items-start justify-between gap-3">

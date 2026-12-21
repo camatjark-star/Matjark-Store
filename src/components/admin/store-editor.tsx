@@ -8,6 +8,7 @@ import { displayText } from "@/lib/localization";
 import { safeRemoteImage, type Category } from "@/lib/marketplace";
 import { uploadImageFile } from "@/lib/media/upload-image-client";
 import { StoreOwnerPicker, type StoreOwner } from "@/components/admin/store-owner-picker";
+import { StoreLocationFields } from "@/components/maps/store-location-fields";
 
 type Store = {
   id: string;
@@ -169,6 +170,7 @@ export function StoreEditor({ store, categories, selected, owner, canTransfer = 
         <input name="store_address" defaultValue={store.store_address} maxLength={240}
           className="rounded-xl border border-[var(--line)] bg-[var(--surface-raised)] px-3 py-3 font-normal text-[var(--ink)]"/>
       </label>
+      <StoreLocationFields latitude={store.latitude} longitude={store.longitude}/>
       <fieldset className="grid gap-2 sm:col-span-2">
         <legend className="text-sm font-bold">تصنيف المتجر</legend>
         <p className="text-xs font-normal text-[var(--muted)]">عند نقل المتجر من قسم، تنتقل المنتجات المرتبطة بالقسم المستبعد إلى القسم الجديد؛ وتبقى بيانات المنتجات والطلبات كما هي.</p>

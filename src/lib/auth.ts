@@ -170,3 +170,10 @@ export async function requireMerchant(next = "/merchant") {
   };
 }
 
+export async function requireDriver(next = "/driver") {
+  const { db, user, profile } = await getRequestAuthContext();
+  if (!user) redirect(`/login?next=${encodeURIComponent(next)}`);
+  if (!profile?.is_active || profile.role !== "driver") redirect("/account?denied=driver");
+  return { db, user, profile };
+}
+

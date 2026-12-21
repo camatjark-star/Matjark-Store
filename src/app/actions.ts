@@ -2,6 +2,7 @@
 import { refresh, revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { isValidCoordinates } from "@/lib/maps/contracts";
 import { requireAdminPermission, requireMerchant, requireSuperAdmin, requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isInventoryMode } from "@/lib/inventory";
@@ -293,11 +294,15 @@ export async function createAddress(form: FormData) {
   const line1 = String(form.get("line1") || "").trim().slice(0, 200);
   const line2 = String(form.get("line2") || "").trim().slice(0, 200);
   const city = String(form.get("city") || "").trim().slice(0, 100);
+  const latitudeValue = String(form.get("latitude") || "").trim();
+  const longitudeValue = String(form.get("longitude") || "").trim();
+  const hasCoordinates = latitudeValue !== "" && longitudeValue !== "";
+  const coordinates = hasCoordinates ? { latitude: Number(latitudeValue), longitude: Number(longitudeValue) } : null;
   const phone = normalizeCustomerPhone(String(form.get("phone") || ""));
-  if (!line1 || !city) redirect(`${returnTo}?error=address`);
+  if (!line1 || !city || ((latitudeValue !== "" || longitudeValue !== "") && (!coordinates || !isValidCoordinates(coordinates)))) redirect(`${returnTo}?error=address`);
   if (!isValidCustomerPhone(phone)) redirect(`${returnTo}?error=phone`);
   const { count } = await db.from("addresses").select("id", { count: "exact", head: true }).eq("user_id", user.id);
-  const { error } = await db.from("addresses").insert({ user_id: user.id, label, line1, line2: line2 || null, city, phone, country: "EG", is_default: (count ?? 0) === 0 });
+  const { error } = await db.from("addresses").insert({ user_id: user.id, label, line1, line2: line2 || null, city, phone, country: "EG", latitude: coordinates?.latitude ?? null, longitude: coordinates?.longitude ?? null, is_default: (count ?? 0) === 0 });
   if (error) redirect(`${returnTo}?error=address`);
   revalidatePath(returnTo);
   revalidatePath("/account/profile");
@@ -306,7 +311,7 @@ export async function createAddress(form: FormData) {
 
 export async function updateProfile(form: FormData) { const db = await createClient(); const { data: { user } } = await db.auth.getUser(); if (!user) redirect("/login"); const fullName = String(form.get("full_name") || "").trim().slice(0, 100); const phone = String(form.get("phone") || "").trim().slice(0, 30); const { error } = await db.from("profiles").update({ full_name: fullName || null, phone: phone || null }).eq("id", user.id); if (error) redirect("/account/profile?error=save"); revalidatePath("/account/profile"); revalidatePath("/account"); redirect("/account/profile?saved=1"); }
 
-function orderStatusRedirect(form: FormData, role: "admin" | "merchant", orderId: string, result: "updated" | "error") {
+function orderStatusRedirect(form: FormData, role: "admin" | "merchant", orderId: string, result: "updated" | "error" | "driver_required") {
   const base = `/${role}/orders`;
   const requested = String(form.get("return_to") || base);
   const isList = requested === base || requested.startsWith(`${base}?`);
@@ -316,12 +321,20 @@ function orderStatusRedirect(form: FormData, role: "admin" | "merchant", orderId
   return `${target.pathname}${target.search}`;
 }
 
+async function orderHasAssignedDriver(db: Awaited<ReturnType<typeof createClient>>, orderId: string) {
+  const { data, error } = await db.from("orders").select("driver_id").eq("id", orderId).maybeSingle();
+  return !error && Boolean(data?.driver_id);
+}
+
 export async function updateMerchantOrderStatus(form: FormData) {
   const { db } = await requireMerchant();
   const id = String(form.get("order_id") || "");
   const status = String(form.get("status") || "");
   if (!/^[0-9a-f-]{36}$/i.test(id) || !EDITABLE_ORDER_STATUSES.some((value) => value === status)) {
     redirect(orderStatusRedirect(form, "merchant", id, "error"));
+  }
+  if (status === "out_for_delivery" && !(await orderHasAssignedDriver(db, id))) {
+    redirect(orderStatusRedirect(form, "merchant", id, "driver_required"));
   }
   const { error } = await db.rpc("transition_order_status", { p_order_id: id, p_status: status });
   if (error) redirect(orderStatusRedirect(form, "merchant", id, "error"));
@@ -1508,6 +1521,8 @@ function storeValuesFromForm(form: FormData, creating = false) {
   const rawPhone = read("phone", 60);
   const phone = rawPhone === undefined ? undefined : normalizeStorePhone(rawPhone);
   const store_address = read("store_address", 240);
+  const latitudeText = read("latitude", 32);
+  const longitudeText = read("longitude", 32);
   const descriptionText = read("description", 2000);
   const logo_url = read("logo_url", 2048);
   const banner_url = read("banner_url", 2048);
@@ -1518,6 +1533,19 @@ function storeValuesFromForm(form: FormData, creating = false) {
   if (email !== undefined && email) values.email = email;
   if (phone !== undefined && phone) values.phone = phone;
   if (store_address !== undefined && store_address) values.store_address = store_address;
+  if (latitudeText !== undefined || longitudeText !== undefined) {
+    const latitude = latitudeText?.trim() ? Number(latitudeText) : null;
+    const longitude = longitudeText?.trim() ? Number(longitudeText) : null;
+    if (latitude === null && longitude === null) {
+      values.latitude = null;
+      values.longitude = null;
+    } else if (latitude !== null && longitude !== null && isValidCoordinates({ latitude, longitude })) {
+      values.latitude = latitude;
+      values.longitude = longitude;
+    } else {
+      throw new Error("invalid");
+    }
+  }
   if (descriptionText !== undefined) values.description = { ar: descriptionText, en: descriptionText };
 
   if (form.has("slug")) {
@@ -1884,6 +1912,9 @@ export async function setAdminOrderStatus(form: FormData) {
   if (!/^[0-9a-f-]{36}$/i.test(id) || !EDITABLE_ORDER_STATUSES.some((value) => value === status)) {
     redirect(orderStatusRedirect(form, "admin", id, "error"));
   }
+  if (status === "out_for_delivery" && !(await orderHasAssignedDriver(db, id))) {
+    redirect(orderStatusRedirect(form, "admin", id, "driver_required"));
+  }
   const { error } = await db.rpc("transition_order_status", { p_order_id: id, p_status: status });
   if (error) redirect(orderStatusRedirect(form, "admin", id, "error"));
   updateTag("storefront-best-selling");
@@ -1892,6 +1923,31 @@ export async function setAdminOrderStatus(form: FormData) {
   revalidatePath("/account/orders");
   revalidatePath(`/orders/${id}`);
   redirect(orderStatusRedirect(form, "admin", id, "updated"));
+}
+
+export async function assignDriverToOrder(form: FormData) {
+  const { db } = await requireAdminPermission("orders.manage", "/admin");
+  const orderId = String(form.get("order_id") || "").trim();
+  const driverId = String(form.get("driver_id") || "").trim();
+  if (!/^[0-9a-f-]{36}$/i.test(orderId) || (driverId && !/^[0-9a-f-]{36}$/i.test(driverId))) {
+    redirect(`/admin/orders/${encodeURIComponent(orderId)}?driver_error=1`);
+  }
+  const { data: order } = await db.from("orders").select("id,status").eq("id", orderId).maybeSingle();
+  if (!order || !["ready", "out_for_delivery"].includes(order.status)) {
+    redirect(`/admin/orders/${encodeURIComponent(orderId)}?driver_error=1`);
+  }
+  if (driverId) {
+    const { data: driver, error } = await db.from("profiles").select("id").eq("id", driverId).eq("role", "driver").eq("is_active", true).maybeSingle();
+    if (error || !driver) redirect(`/admin/orders/${orderId}?driver_error=1`);
+  }
+  const { data: updated, error } = await db.from("orders").update({ driver_id: driverId || null }).eq("id", orderId).select("id").maybeSingle();
+  if (error || !updated) redirect(`/admin/orders/${orderId}?driver_error=1`);
+  revalidatePath("/admin/orders");
+  revalidatePath(`/admin/orders/${orderId}`);
+  revalidatePath("/driver");
+  revalidatePath(`/driver/orders/${orderId}`);
+  revalidatePath(`/orders/${orderId}`);
+  redirect(`/admin/orders/${orderId}?driver_updated=1`);
 }
 
 export async function deleteAdminOrder(form: FormData): Promise<void> {

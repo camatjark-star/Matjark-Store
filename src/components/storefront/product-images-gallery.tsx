@@ -214,7 +214,7 @@ export function ProductImagesGallery({ productId, title, photos }: { productId: 
     <button type="button" onClick={(event) => openViewer(event.currentTarget)} aria-label={t("productGallery.openViewer")} className="group relative block aspect-square overflow-hidden rounded-3xl bg-[var(--surface)] text-start outline-none focus-visible:ring-4 focus-visible:ring-[var(--brand-orange)]">
       {failedImageIndexes.has(current.index)
         ? <span role="img" aria-label={t("productGallery.imageUnavailable")} className="grid h-full place-items-center p-6 text-center text-sm text-[var(--muted)]">{t("productGallery.imageUnavailable")}</span>
-        : <Image src={currentImageUrl} alt={title} fill preload sizes="(max-width:768px) 100vw,50vw" className="object-cover transition-transform duration-300 group-hover:scale-[1.02]" onError={() => markImageFailed(current.index)} />}
+        : <Image src={currentImageUrl} alt={title} fill preload unoptimized sizes="(max-width:768px) 100vw,50vw" className="object-cover transition-transform duration-300 group-hover:scale-[1.02]" onError={() => markImageFailed(current.index)} />}
       <span className="absolute bottom-3 end-3 rounded-full bg-black/65 px-3 py-1.5 text-xs font-bold text-white">{t("productGallery.viewImage")}</span>
     </button>
     <a href={currentDownloadUrl} download className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[var(--line)] bg-white px-4 text-sm font-bold text-[var(--ink)] transition hover:border-[var(--brand-orange)] hover:text-[var(--brand-orange)]"><Download size={17} />{t("common.downloadImage")}</a>
@@ -225,7 +225,7 @@ export function ProductImagesGallery({ productId, title, photos }: { productId: 
       return <button type="button" key={`${photo.index}-${photo.src}`} aria-label={`${t("usedMarket.photos")} ${position + 1}`} aria-pressed={selected} onClick={(event) => { moveTo(position); openViewer(event.currentTarget); }} className={`relative aspect-square overflow-hidden rounded-xl border-2 ${selected ? "border-[var(--brand-orange)]" : "border-transparent"}`}>
         {failedImageIndexes.has(photo.index)
           ? <span className="grid h-full place-items-center px-1 text-center text-[9px] leading-3 text-[var(--muted)]">{t("productGallery.imageUnavailable")}</span>
-          : <Image src={thumbnailSource} alt="" fill sizes="(max-width:640px) 18vw,80px" className="object-cover" onError={() => markImageFailed(photo.index)} />}
+          : <Image src={thumbnailSource} alt="" fill unoptimized={!directPublicImage} sizes="(max-width:640px) 18vw,80px" className="object-cover" onError={() => markImageFailed(photo.index)} />}
         {directPublicImage && !failedImageIndexes.has(photo.index) ? <WatermarkOverlay seed={`product-${productId}-${photo.index}`} compact /> : null}
       </button>;
     })}</div> : null}
@@ -257,7 +257,7 @@ export function ProductImagesGallery({ productId, title, photos }: { productId: 
             const directPublicImage = isPublicProductMediaUrl(photo.src);
             const thumbnailSource = directPublicImage ? photo.src : imageEndpoint(productId, photo.index);
             return <button type="button" key={`${photo.index}-${photo.src}-viewer`} onClick={() => moveTo(position)} aria-label={`${t("usedMarket.photos")} ${position + 1}`} aria-pressed={position === activeIndex} className={`relative size-14 shrink-0 overflow-hidden rounded-lg border-2 ${position === activeIndex ? "border-[var(--brand-orange)]" : "border-white/20"}`}>
-              {failedImageIndexes.has(photo.index) ? <span className="grid h-full place-items-center px-1 text-center text-[9px] leading-3 text-white/75">{t("productGallery.imageUnavailable")}</span> : <Image src={thumbnailSource} alt="" fill sizes="56px" className="object-cover" onError={() => markImageFailed(photo.index)} />}
+              {failedImageIndexes.has(photo.index) ? <span className="grid h-full place-items-center px-1 text-center text-[9px] leading-3 text-white/75">{t("productGallery.imageUnavailable")}</span> : <Image src={thumbnailSource} alt="" fill unoptimized={!directPublicImage} sizes="56px" className="object-cover" onError={() => markImageFailed(photo.index)} />}
               {directPublicImage ? <WatermarkOverlay seed={`product-${productId}-${photo.index}`} compact /> : null}
             </button>;
           })}</div> : null}
