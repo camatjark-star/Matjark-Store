@@ -8,6 +8,7 @@ import { formatPrice } from "@/lib/marketplace";
 import { getEffectiveOptionPrice } from "@/lib/product-price-options";
 import { calculateDeliveryFeeQuote, type DeliveryFeeQuote, type DeliveryFeeZone } from "@/lib/delivery-fees";
 import { getSupabaseFetchSnapshot, logServerPerformance, monotonicNow, summarizeSupabaseFetches } from "@/lib/performance-diagnostics";
+import { createCheckoutOperationKey } from "@/lib/checkout-idempotency";
 
 export const metadata: Metadata = { title: "إتمام الطلب", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
@@ -17,7 +18,7 @@ type Config = { minimum_order_amount: number; shipping_enabled: boolean; default
 type Coupon = { discount_type: string; discount_value: number; min_order_amount: number; max_discount_amount: number | null; category_id: string | null; product_id: string | null };
 type CheckoutVariant = { id: string; name: unknown; price_delta: number; is_available: boolean };
 type CheckoutProduct = { id: string; category_id: string | null; price: number; discount_price: number | null; tax_rate: number; variants?: CheckoutVariant[] };
-type CheckoutItem = { variant_id: string | null; quantity: number; variant: CheckoutVariant | CheckoutVariant[] | null; product: CheckoutProduct | CheckoutProduct[] | null; cart: { vendor_id: string; coupon: Coupon | Coupon[] | null } | { vendor_id: string; coupon: Coupon | Coupon[] | null }[] };
+type CheckoutItem = { id: string; variant_id: string | null; quantity: number; variant: CheckoutVariant | CheckoutVariant[] | null; product: CheckoutProduct | CheckoutProduct[] | null; cart: { id: string; vendor_id: string; coupon_id: string | null; coupon: (Coupon & { id: string }) | ((Coupon & { id: string })[]) | null } | { id: string; vendor_id: string; coupon_id: string | null; coupon: (Coupon & { id: string }) | ((Coupon & { id: string })[]) | null }[] };
 
 function one<T>(value: T | T[] | null) { return Array.isArray(value) ? value[0] : value; }
 function currentUnitPrice(item: CheckoutItem, product: CheckoutProduct) {
@@ -78,7 +79,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   const dataReadsStartedAt = monotonicNow();
   const [{ data: addresses }, { data: rows }, { data: profile }, configResult] = await Promise.all([
     timedQuery("addresses", () => db.from("addresses").select("id,label,line1,city,phone,is_default").eq("user_id", user.id).order("is_default", { ascending: false })),
-    timedQuery("cartItemsWithProductsVariantsAndCoupons", () => db.from("cart_items").select("variant_id,quantity,variant:product_variants!cart_items_variant_id_fkey(id,name,price_delta,is_available),product:products(id,category_id,price,discount_price,tax_rate,variants:product_variants!product_variants_product_id_fkey(id,name,price_delta,is_available)),cart:carts!inner(vendor_id,coupon:coupons(discount_type,discount_value,min_order_amount,max_discount_amount,category_id,product_id))").eq("cart.user_id", user.id)),
+    timedQuery("cartItemsWithProductsVariantsAndCoupons", () => db.from("cart_items").select("id,variant_id,quantity,variant:product_variants!cart_items_variant_id_fkey(id,name,price_delta,is_available),product:products(id,category_id,price,discount_price,tax_rate,variants:product_variants!product_variants_product_id_fkey(id,name,price_delta,is_available)),cart:carts!inner(id,vendor_id,coupon_id,coupon:coupons(id,discount_type,discount_value,min_order_amount,max_discount_amount,category_id,product_id))").eq("cart.user_id", user.id)),
     timedQuery("profilePhone", () => db.from("profiles").select("phone").eq("id", user.id).maybeSingle()),
     timedQuery("checkoutConfigPaymentMethodsAndZones", () => db.rpc("get_public_checkout_details")),
   ]);
@@ -100,6 +101,17 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   }
   const config = configResult.data as unknown as Config | null;
   const items = rows as unknown as CheckoutItem[];
+  const checkoutIdempotencyKey = createCheckoutOperationKey(user.id, items.map((item) => {
+    const cart = one(item.cart);
+    if (!cart) throw new Error("Checkout cart relationship is missing.");
+    return {
+      cartId: cart.id,
+      cartItemId: item.id,
+      variantId: item.variant_id,
+      quantity: item.quantity,
+      couponId: cart.coupon_id,
+    };
+  }));
   const validationStartedAt = monotonicNow();
   const itemsNeedOptions = items.some(itemRequiresOption);
   const validationMs = Number((monotonicNow() - validationStartedAt).toFixed(1));
@@ -201,6 +213,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
       fallbackPhone={profile?.phone || user.phone || ""}
       methods={methods}
       userId={user.id}
+      checkoutIdempotencyKey={checkoutIdempotencyKey}
       deliveryPreview={{
         quotesByAddressId: deliveryQuotesByAddressId,
         orderSubtotal: productSubtotal,

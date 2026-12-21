@@ -8,13 +8,16 @@ import { localized } from "@/lib/marketplace";
 import { conditionLabel, listingCategory, listingStatus, signUsedListingImages, type UsedListing } from "@/lib/used-market";
 import { ListingGallery } from "@/components/used-market/listing-gallery";
 import { InquiryForm, ReportForm } from "@/components/used-market/inquiry-form";
+import { SITE_ORIGIN } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
   const db = await createClient();
   const { data } = await db.from("used_listings").select("title,description").eq("id", id).eq("status", "published").maybeSingle();
-  return data ? { title: data.title, description: data.description.slice(0, 160) } : { title: t("usedMarket.title") };
+  return data
+    ? { title: data.title, description: data.description.slice(0, 160), alternates: { canonical: `/used-market/${encodeURIComponent(id)}` }, openGraph: { type: "website", title: data.title, description: data.description.slice(0, 160) } }
+    : { title: t("usedMarket.title"), robots: { index: false, follow: false } };
 }
 
 export default async function UsedListingDetailsPage({ params }: { params: Promise<{ id: string }> }) {
@@ -47,6 +50,16 @@ export default async function UsedListingDetailsPage({ params }: { params: Promi
   } as unknown as UsedListing;
   const owner = user?.id === listing.owner_id;
   const displayStatus = listingStatus(listing as UsedListing);
+  const structuredListing = listing.status === "published" && displayStatus !== "expired" ? {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    name: listing.title,
+    description: listing.description,
+    category: listingCategory(listing as UsedListing)?.name ? localized(listingCategory(listing as UsedListing)!.name) : undefined,
+    brand: listing.brand || undefined,
+    model: listing.model || undefined,
+    offers: { "@type": "Offer", url: `${SITE_ORIGIN}/used-market/${encodeURIComponent(listing.id)}`, priceCurrency: "EGP", price: Number(listing.price), availability: "https://schema.org/InStock" },
+  } : null;
   if (listing.status === "published" && !owner) await db.rpc("record_used_listing_view", { p_listing_id: id });
   const images = await signUsedListingImages(db, (listing.images ?? []) as UsedListing["images"]);
   let sellerName: string | null = null;
@@ -56,6 +69,7 @@ export default async function UsedListingDetailsPage({ params }: { params: Promi
   }
   const canContact = Boolean(user && !owner && listing.status === "published" && displayStatus !== "expired");
   return <main dir="rtl" className="mx-auto max-w-6xl px-4 py-7 sm:px-6 lg:px-8">
+    {structuredListing ? <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredListing).replace(/</g, "\\u003c") }} /> : null}
     <Link href="/used-market" className="inline-flex items-center gap-2 text-sm font-bold text-[var(--brand-orange)]"><ArrowRight size={17} />{t("usedMarket.title")}</Link>
     {owner && displayStatus !== "published" ? <p className="mt-4 rounded-2xl bg-[#fff7ec] p-4 text-sm font-bold">{t(`usedMarket.status${displayStatus[0]?.toUpperCase()}${displayStatus.slice(1)}`)}</p> : null}
     {listing.status === "sold" ? <p className="mt-4 rounded-2xl bg-[var(--surface)] p-4 text-sm font-bold text-[var(--muted)]">{t("usedMarket.soldNotice")}</p> : null}

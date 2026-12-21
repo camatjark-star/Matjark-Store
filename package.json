@@ -13,6 +13,7 @@
     "test:storage-audit": "node --test tests/storage-audit.test.mjs",
     "test:realtime": "tsx --test tests/realtime-key.test.ts tests/best-selling-invalidation.test.ts",
     "test:browser:baseline": "node scripts/production-browser-baseline.cjs",
+    "audit:performance": "node scripts/matjark-performance-audit.mjs",
     "test:e2e:finance-support": "node scripts/test-e2e-finance-support.mjs",
     "test:e2e:browser": "playwright test",
     "test:e2e:realtime": "playwright test e2e/realtime-validation.spec.ts",

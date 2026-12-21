@@ -3,7 +3,7 @@ import Script from "next/script";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import "./globals.css";
 import { StorefrontShell } from "@/components/storefront/storefront-shell";
-import { getPublicPlatformSettings, getPublicSeoSettings } from "@/lib/seo";
+import { getPublicPlatformSettings, getPublicSeoSettings, SITE_ORIGIN } from "@/lib/seo";
 import { DEFAULT_LOCALE, directionFor } from "@/i18n";
 import { getThemePreference } from "@/lib/theme";
 import { NavigationScrollManager } from "@/components/navigation-scroll-manager";
@@ -24,7 +24,7 @@ export async function generateMetadata(): Promise<Metadata> {
     title: { default: seo.title, template: `%s | ${seo.title.split("|")[0].trim() || "متجرك"}` },
     description: seo.description,
     keywords: seo.keywords.split(/[،,]/).map((word) => word.trim()).filter(Boolean),
-    metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || "https://matjark.store"),
+    metadataBase: new URL(SITE_ORIGIN),
     verification: process.env.GOOGLE_SITE_VERIFICATION ? { google: process.env.GOOGLE_SITE_VERIFICATION } : undefined,
     robots: { index: seo.indexing, follow: seo.indexing },
     openGraph: { siteName: seo.title, locale: "ar_EG", type: "website", title: seo.title, description: seo.description, images: [{ url: image, width: 1200, height: 630, alt: seo.title }] },
@@ -40,7 +40,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const locale = DEFAULT_LOCALE;
   const theme = await getThemePreference();
   const platform = await getPublicPlatformSettings();
-  const siteUrl = process.env.NEXT_PUBLIC_APP_URL || "https://matjark.store";
+  const siteUrl = SITE_ORIGIN;
   const structuredData = siteUrl ? { "@context": "https://schema.org", "@graph": [
     { "@type": "Organization", "@id": `${siteUrl}/#organization`, name: platform.app_name, description: platform.description, url: siteUrl, logo: `${siteUrl}${platform.logo_url.startsWith("/") ? platform.logo_url : "/brand/logo-full.png"}` },
     { "@type": "WebSite", "@id": `${siteUrl}/#website`, name: platform.app_name, description: platform.description, url: siteUrl, inLanguage: "ar-EG", potentialAction: { "@type": "SearchAction", target: `${siteUrl}/search?q={search_term_string}`, "query-input": "required name=search_term_string" } },

@@ -1,5 +1,5 @@
 begin;
-select plan(82);
+select plan(83);
 select has_column('public','merchant_ledger_entries','order_value','ledger report snapshot column exists');
 
 insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,raw_user_meta_data,created_at,updated_at) values
@@ -98,6 +98,7 @@ select set_config('request.jwt.claim.sub','41000000-0000-0000-0000-000000000004'
 select lives_ok($$select public.create_merchant_settlement('41000000-0000-0000-0000-000000000012',100,'bank_transfer','Payout','41000000-0000-0000-0000-000000000051')$$,'settlement can reserve an available merchant balance');
 select is((select count(*)::int from public.merchant_settlements where idempotency_key='41000000-0000-0000-0000-000000000051'),1,'settlement creation is idempotent by request key');
 select lives_ok($$select public.create_merchant_settlement('41000000-0000-0000-0000-000000000012',100,'bank_transfer','Payout','41000000-0000-0000-0000-000000000051')$$,'repeated settlement request returns the original reservation');
+select throws_ok($$select public.create_merchant_settlement('41000000-0000-0000-0000-000000000012',100,'bank_transfer','Changed payout note','41000000-0000-0000-0000-000000000051')$$,'22023',null,'a settlement key cannot be replayed with a changed payload');
 select lives_ok($$select public.confirm_merchant_settlement((select id from public.merchant_settlements where idempotency_key='41000000-0000-0000-0000-000000000051'),'PAYOUT-REF-001')$$,'settlement records a payout with an external reference');
 select lives_ok($$select public.confirm_merchant_settlement((select id from public.merchant_settlements where idempotency_key='41000000-0000-0000-0000-000000000051'),'PAYOUT-REF-001')$$,'repeating settlement confirmation is idempotent');
 select is((select count(*)::int from public.merchant_ledger_entries where settlement_id=(select id from public.merchant_settlements where idempotency_key='41000000-0000-0000-0000-000000000051') and entry_type='payout'),1,'only one payout entry exists for the settlement');

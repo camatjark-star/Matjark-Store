@@ -2,6 +2,8 @@ import "server-only";
 import { unstable_cache } from "next/cache";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseFetchTracker, logServerPerformance } from "@/lib/performance-diagnostics";
+import { SITE_ORIGIN } from "@/lib/site";
+export { SITE_ORIGIN };
 
 export type PublicSeoSettings = {
   title: string;

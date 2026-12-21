@@ -8,7 +8,7 @@ import type { UsedListing } from "@/lib/used-market";
 import { UsedListingCard } from "@/components/used-market/listing-card";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "سوق المستعمل", description: "اشترِ وبع المنتجات الشخصية المستعملة بأمان بين مستخدمي متجرك." };
+export const metadata: Metadata = { title: "سوق المستعمل", description: "اشترِ وبع المنتجات الشخصية المستعملة بأمان بين مستخدمي متجرك.", alternates: { canonical: "/used-market" } };
 
 type SearchParams = Promise<{ q?: string; category?: string; condition?: string; min?: string; max?: string; sort?: string }>;
 

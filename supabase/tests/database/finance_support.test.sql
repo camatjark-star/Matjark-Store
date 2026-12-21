@@ -1,5 +1,5 @@
 begin;
-select plan(24);
+select plan(25);
 
 select has_table('public','commission_rules','commission configuration table exists');
 select has_table('public','merchant_ledger_entries','merchant ledger exists');
@@ -21,13 +21,14 @@ select ok((select relrowsecurity from pg_class where oid='public.support_message
 select ok(exists(select 1 from pg_trigger where tgrelid='public.orders'::regclass and tgname='accrue_merchant_order' and not tgisinternal),'delivered orders accrue once through a trigger');
 select ok(exists(select 1 from pg_trigger where tgrelid='public.merchant_ledger_entries'::regclass and tgname='merchant_ledger_immutable' and not tgisinternal),'ledger entries are immutable');
 select ok(exists(select 1 from pg_policies where schemaname='public' and tablename='support_messages' and policyname='support_message_participant_read' and coalesce(qual,'') like '%is_internal%'),'internal support notes are restricted');
-select ok(position('has_staff_permission' in pg_get_functiondef('public.create_merchant_settlement(uuid,numeric,text,text)'::regprocedure))>0,'settlement RPC checks finance permission');
+select ok(position('has_staff_permission' in pg_get_functiondef('public.create_merchant_settlement(uuid,numeric,text,text,uuid)'::regprocedure))>0,'settlement RPC checks finance permission and requires an operation key');
 select ok(position('on conflict(order_id,entry_type) do nothing' in lower(pg_get_functiondef('public.accrue_merchant_order()'::regprocedure)))>0,'order accrual is idempotent');
-select ok(to_regprocedure('public.create_support_ticket(text,uuid,uuid,text,text,text)') is not null,'ticket and opening message use a transactional RPC');
-select ok(to_regprocedure('public.admin_support_reply(uuid,text,boolean,text,text,uuid)') is not null,'staff reply and ticket state use a transactional RPC');
+select ok(to_regprocedure('public.create_support_ticket(text,uuid,uuid,text,text,text,text)') is not null,'ticket and opening message require a server idempotency key');
+select ok(to_regprocedure('public.admin_support_reply(uuid,text,boolean,text,text,uuid,text,text)') is not null,'staff reply, state, and attachments require a server idempotency key');
 select ok(not has_table_privilege('authenticated','public.support_messages','INSERT'),'participants cannot bypass the atomic support RPC');
-select ok(has_function_privilege('authenticated','public.create_support_ticket(text,uuid,uuid,text,text,text)','EXECUTE'),'authenticated users can create scoped support tickets');
-select ok(to_regprocedure('public.reply_support_ticket(uuid,text)') is not null,'participant replies use a ticket-scoped RPC');
+select ok(has_function_privilege('authenticated','public.create_support_ticket(text,uuid,uuid,text,text,text,text)','EXECUTE'),'authenticated users can create scoped support tickets');
+select ok(to_regprocedure('public.reply_support_ticket(uuid,text,text)') is not null,'participant replies require an operation key in a ticket-scoped RPC');
+select ok(not has_function_privilege('authenticated','public.reply_support_ticket(uuid,text)','EXECUTE'),'legacy unkeyed participant reply RPC is disabled');
 
 select * from finish();
 rollback;

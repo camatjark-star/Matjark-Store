@@ -118,19 +118,21 @@ select ok(
 
 select ok(
   not has_function_privilege('anon', 'public.create_parent_order(uuid,text)', 'EXECUTE')
-    and has_function_privilege('authenticated', 'public.create_parent_order(uuid,text)', 'EXECUTE')
-    and position('create_parent_order_with_options' in pg_get_functiondef('public.create_parent_order(uuid,text)'::regprocedure)) > 0,
-  'legacy checkout signature remains compatible but delegates to the authoritative settings-aware checkout'
+    and not has_function_privilege('authenticated', 'public.create_parent_order(uuid,text)', 'EXECUTE'),
+  'legacy checkout without an operation key is disabled for authenticated clients'
 );
 
 select ok(
-  has_function_privilege('authenticated', 'public.create_parent_order_with_options(uuid,text,text)', 'EXECUTE'),
-  'authenticated checkout still uses the settings-aware RPC'
+  to_regprocedure('public.create_parent_order_with_options(uuid,text,text)') is null
+    and has_function_privilege('authenticated', 'public.create_parent_order_with_options(uuid,text,text,text)', 'EXECUTE')
+    and has_function_privilege('authenticated', 'public.create_parent_order(uuid,text,text,text)', 'EXECUTE'),
+  'authenticated checkout uses a required server idempotency key'
 );
 
 select ok(
-  not has_function_privilege('anon', 'public.create_parent_order_with_options(uuid,text,text)', 'EXECUTE'),
-  'settings-aware checkout cannot be invoked anonymously'
+  not has_function_privilege('anon', 'public.create_parent_order_with_options(uuid,text,text,text)', 'EXECUTE')
+    and not has_function_privilege('anon', 'public.create_parent_order(uuid,text,text,text)', 'EXECUTE'),
+  'keyed checkout RPCs cannot be invoked anonymously'
 );
 
 select ok(
@@ -145,8 +147,8 @@ select ok(
 );
 
 select ok(
-  position('v_parent_tax:=v_parent_tax+v_vendor.tax' in pg_get_functiondef('public.create_parent_order_with_options(uuid,text,text)'::regprocedure)) > 0
-    and position('as allocated_tax' in pg_get_functiondef('public.create_parent_order_with_options(uuid,text,text)'::regprocedure)) > 0,
+  position('v_parent_tax:=v_parent_tax+v_vendor.tax' in pg_get_functiondef('public.create_parent_order_with_options_unkeyed(uuid,text,text)'::regprocedure)) > 0
+    and position('as allocated_tax' in pg_get_functiondef('public.create_parent_order_with_options_unkeyed(uuid,text,text)'::regprocedure)) > 0,
   'checkout reconciles invoice-line tax rounding with vendor and parent order totals'
 );
 

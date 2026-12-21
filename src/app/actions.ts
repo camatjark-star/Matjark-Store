@@ -43,10 +43,12 @@ export async function createParentOrder(form: FormData) {
   const paymentMethod = String(form.get("payment_method") || "cash");
   const phone = normalizeCustomerPhone(String(form.get("customer_phone") || ""));
   const stagedReceiptPath = String(form.get("staged_receipt_path") || "");
+  const idempotencyKey = String(form.get("checkout_idempotency_key") || "").trim().toLowerCase();
   const db = await createClient();
   const { data: { user } } = await db.auth.getUser();
   if (!user) redirect("/login?next=/checkout");
   if (!addressId) return { status: "error" as const, error: "address" };
+  if (!/^[0-9a-f]{32}$/.test(idempotencyKey)) return { status: "error" as const, error: "order" };
   if (!isValidCustomerPhone(phone)) return { status: "error" as const, error: "phone" };
   if (!["cash", "vodafone_cash", "instapay"].includes(paymentMethod)) return { status: "error" as const, error: "payment" };
   if (paymentMethod !== "cash") {
@@ -63,9 +65,17 @@ export async function createParentOrder(form: FormData) {
   if (!address) return { status: "error" as const, error: "address" };
   const { data: profile, error: profileError } = await db.from("profiles").update({ phone }).eq("id", user.id).select("id").maybeSingle();
   if (profileError || !profile) return { status: "error" as const, error: "phone" };
-  const { data, error } = await db.rpc("create_parent_order_with_options", { p_address_id: addressId, p_notes: notes || null, p_payment_method: paymentMethod });
+  const { data, error } = await db.rpc("create_parent_order_with_options", {
+    p_address_id: addressId,
+    p_notes: notes || null,
+    p_payment_method: paymentMethod,
+    p_idempotency_key: idempotencyKey,
+  });
   if (error || !data?.length) {
     console.error("Checkout order creation failed", { code: error?.code, message: error?.message });
+    if (error?.code === "22023" && /idempotency key was reused with different checkout details/i.test(error.message)) {
+      return { status: "error" as const, error: "order-conflict" };
+    }
     const message = (error?.message ?? "").toLocaleLowerCase();
     const orderError = message.includes("delivery zone minimum")
       ? "shipping_minimum"
@@ -988,7 +998,7 @@ export async function createSupportTicket(form: FormData) {
   const category = String(form.get("category") || "other");
   const orderId = String(form.get("order_id") || "").trim() || null;
   const idempotencyKey = String(form.get("idempotency_key") || "").trim();
-  if (!/^[0-9a-f-]{36}$/i.test(idempotencyKey)) redirect("/account/support?error=invalid");
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idempotencyKey)) redirect("/account/support?error=invalid");
   if (subject.length < 3 || !body || !["orders","products","account","payments","settlements","shipping","other"].includes(category)) redirect("/account/support?error=invalid");
   const { error } = await db.rpc("create_support_ticket",{p_requester_role:vendorRole?"vendor":"customer",p_vendor_id:vendor?.vendor.id||null,p_order_id:orderId,p_subject:subject,p_category:category,p_body:body,p_idempotency_key:idempotencyKey});
   if (error) redirect("/account/support?error=save");
@@ -999,8 +1009,9 @@ export async function createSupportTicket(form: FormData) {
 export async function replySupportTicket(form: FormData) {
   const { db } = await requireUser("/account/support");
   const ticketId=String(form.get("ticket_id")||""); const body=String(form.get("message")||"").trim().slice(0,5000);
-  if(!ticketId||!body) redirect("/account/support?error=invalid");
-  const { error }=await db.rpc("reply_support_ticket",{p_ticket_id:ticketId,p_body:body});
+  const idempotencyKey=String(form.get("idempotency_key")||"").trim();
+  if(!ticketId||!body||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idempotencyKey)) redirect("/account/support?error=invalid");
+  const { error }=await db.rpc("reply_support_ticket",{p_ticket_id:ticketId,p_body:body,p_idempotency_key:idempotencyKey});
   if(error) redirect("/account/support?error=save");
   revalidatePath("/account/support"); revalidatePath("/admin/support"); redirect("/account/support?replied=1");
 }
@@ -1008,10 +1019,11 @@ export async function replySupportTicket(form: FormData) {
 export async function adminSupportReply(form: FormData) {
   const { db }=await requireAdminPermission("support.manage","/admin/support");
   const id=String(form.get("ticket_id")||""); const body=String(form.get("message")||"").trim().slice(0,5000);
+  const idempotencyKey=String(form.get("idempotency_key")||"").trim();
   const status=String(form.get("status")||""); const priority=String(form.get("priority")||""); const internal=form.get("internal_note")==="on";
   const assignee=String(form.get("assigned_to")||"")||null;
-  if(!id||!body||!(["new","open","in_progress","waiting_customer","resolved","closed"].includes(status))||!(["low","normal","high","urgent"].includes(priority))) redirect("/admin/support?error=invalid");
-  const { error }=await db.rpc("admin_support_reply",{p_ticket_id:id,p_body:body,p_internal:internal,p_status:status,p_priority:priority,p_assigned_to:assignee});
+  if(!id||!body||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idempotencyKey)||!(["new","open","in_progress","waiting_customer","resolved","closed"].includes(status))||!(["low","normal","high","urgent"].includes(priority))) redirect("/admin/support?error=invalid");
+  const { error }=await db.rpc("admin_support_reply",{p_ticket_id:id,p_body:body,p_internal:internal,p_status:status,p_priority:priority,p_assigned_to:assignee,p_attachment_path:null,p_idempotency_key:idempotencyKey});
   if(error) redirect("/admin/support?error=reply");
   revalidatePath("/admin/support"); revalidatePath("/account/support"); redirect("/admin/support?saved=1");
 }

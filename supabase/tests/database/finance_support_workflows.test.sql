@@ -1,5 +1,5 @@
 begin;
-select plan(21);
+select plan(38);
 
 insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,raw_user_meta_data,created_at,updated_at) values
  ('10000000-0000-0000-0000-000000000001','authenticated','authenticated','finance-customer@example.test','test',now(),'{"full_name":"Test Customer"}',now(),now()),
@@ -37,21 +37,41 @@ end $do$ $$,'merchant can complete the normal order status workflow');
 select is((select count(*)::int from public.merchant_ledger_entries where order_id='10000000-0000-0000-0000-000000000021'),2,'delivery and confirmed payment each create one idempotent ledger event');
 select is((select commission_amount from public.merchant_ledger_entries where order_id='10000000-0000-0000-0000-000000000021' and entry_type='order_accrual'),90::numeric,'commission applies once to the discounted product subtotal');
 select is((select net_amount from public.merchant_ledger_entries where order_id='10000000-0000-0000-0000-000000000021' and entry_type='order_accrual'),810::numeric,'merchant balance accrues net sales after commission');
-select lives_ok($$select public.create_support_ticket('vendor','10000000-0000-0000-0000-000000000011',null,'Merchant account help','account','Please help with my store')$$,'merchant can create a merchant-scoped support ticket');
+select lives_ok($$select public.create_support_ticket('vendor','10000000-0000-0000-0000-000000000011',null,'Merchant account help','account','Please help with my store','10000000-0000-0000-0000-000000000101')$$,'merchant can create a merchant-scoped support ticket');
 select is((select count(*)::int from public.merchant_ledger_entries where vendor_id='10000000-0000-0000-0000-000000000011'),2,'merchant can read its own financial ledger');
 select throws_ok($$insert into public.merchant_ledger_entries(vendor_id,entry_type,net_amount) values('10000000-0000-0000-0000-000000000011','adjustment',1)$$,'42501',null,'merchant cannot insert or alter ledger entries directly');
 
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',true);
-select lives_ok($$select public.create_support_ticket('customer',null,'10000000-0000-0000-0000-000000000021','Order help','orders','Please help with this order')$$,'customer can create an order-scoped support ticket');
+select throws_ok($$insert into public.support_tickets(requester_id,requester_role,subject,category) values(auth.uid(),'customer','Direct ticket write','other')$$,'42501',null,'authenticated users cannot bypass idempotency with direct ticket inserts');
+select throws_ok($$insert into public.support_messages(ticket_id,author_id,body) values('10000000-0000-0000-0000-000000000021',auth.uid(),'Direct message write')$$,'42501',null,'authenticated users cannot bypass idempotency with direct message inserts');
+select lives_ok($$select public.create_support_ticket('customer',null,'10000000-0000-0000-0000-000000000021','Order help','orders','Please help with this order','10000000-0000-0000-0000-000000000102')$$,'customer can create an order-scoped support ticket');
+select set_config('test.support.customer_ticket', (select id::text from public.support_tickets where subject='Order help'), true);
+select is(public.create_support_ticket('customer',null,'10000000-0000-0000-0000-000000000021','Order help','orders','Please help with this order','10000000-0000-0000-0000-000000000102')::text,current_setting('test.support.customer_ticket'),'replaying a ticket creation key returns the original ticket');
+select is((select count(*)::int from public.support_tickets where requester_id='10000000-0000-0000-0000-000000000001' and idempotency_key='10000000-0000-0000-0000-000000000102'),1,'same-key ticket retries create one ticket');
+select throws_ok($$select public.create_support_ticket('customer',null,'10000000-0000-0000-0000-000000000021','Changed subject','orders','Please help with this order','10000000-0000-0000-0000-000000000102')$$,'22023',null,'reusing a ticket key with changed content is rejected');
+select lives_ok($$select public.create_support_ticket('customer',null,'10000000-0000-0000-0000-000000000021','Order help again','orders','Please help with this order','10000000-0000-0000-0000-000000000103')$$,'identical ticket text with a new operation key remains a separate request');
+select is((select count(*)::int from public.support_messages where body='Please help with this order'),2,'different ticket operation keys preserve intentionally repeated text');
 select is((select count(*)::int from public.support_tickets where subject='Order help'),1,'customer can read its own support ticket');
-select lives_ok($$select public.reply_support_ticket((select id from public.support_tickets where subject='Order help'),'Here is more information')$$,'customer can reply to its open support ticket');
+select set_config('test.support.reply_key','10000000-0000-0000-0000-000000000104',true);
+select set_config('test.support.reply_id',public.reply_support_ticket(current_setting('test.support.customer_ticket')::uuid,'Here is more information',current_setting('test.support.reply_key'))::text,true);
+select is(public.reply_support_ticket(current_setting('test.support.customer_ticket')::uuid,'Here is more information',current_setting('test.support.reply_key'))::text,current_setting('test.support.reply_id'),'replaying a participant reply key returns the original message');
+select throws_ok($$select public.reply_support_ticket(current_setting('test.support.customer_ticket')::uuid,'Changed reply',current_setting('test.support.reply_key'))$$,'22023',null,'reusing a reply key with changed content is rejected');
+select is((select count(*)::int from public.support_messages where author_id='10000000-0000-0000-0000-000000000001' and idempotency_key=current_setting('test.support.reply_key')),1,'same-key participant retries create one message');
+select is((select count(*)::int from public.notifications where ticket_id=current_setting('test.support.customer_ticket')::uuid and user_id='10000000-0000-0000-0000-000000000003' and category='admin_support'),2,'ticket creation and one reply create two support notifications despite a reply retry');
+select lives_ok($$select public.reply_support_ticket((select id from public.support_tickets where subject='Order help'),'Here is more information','10000000-0000-0000-0000-000000000105')$$,'same message text with a different operation key is a separate reply');
+select is((select count(*)::int from public.support_messages where ticket_id=current_setting('test.support.customer_ticket')::uuid and body='Here is more information'),2,'different reply keys preserve intentionally repeated message text');
 select is((select count(*)::int from public.merchant_ledger_entries where vendor_id='10000000-0000-0000-0000-000000000011'),0,'customer cannot read merchant ledger entries');
 select is((select count(*)::int from public.support_tickets where subject='Merchant account help'),0,'customer cannot read merchant support tickets');
 
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000003',true);
-select lives_ok($$select public.admin_support_reply((select id from public.support_tickets where subject='Order help'),'We are reviewing this',true,'in_progress','high',null)$$,'support staff can update ticket state and add an internal note');
+select lives_ok($$select public.admin_support_reply((select id from public.support_tickets where subject='Order help'),'We are reviewing this',true,'in_progress','high',null,null,'10000000-0000-0000-0000-000000000106')$$,'support staff can update ticket state and add an internal note');
+select is(public.admin_support_reply((select id from public.support_tickets where subject='Order help'),'We are reviewing this',true,'in_progress','high',null,null,'10000000-0000-0000-0000-000000000106'),true,'replaying a staff reply does not repeat the operation');
+select throws_ok($$select public.admin_support_reply((select id from public.support_tickets where subject='Order help'),'Changed internal note',true,'in_progress','high',null,null,'10000000-0000-0000-0000-000000000106')$$,'22023',null,'reusing a staff key with changed content is rejected');
 select is((select count(*)::int from public.support_messages where is_internal and body='We are reviewing this'),1,'staff internal note is saved separately from customer replies');
-select lives_ok($$select public.create_merchant_settlement('10000000-0000-0000-0000-000000000011',300,'bank_transfer','Monthly payout')$$,'settlement staff can reserve an available amount');
+select is((select count(*)::int from public.audit_logs where action='support_ticket_updated' and entity_id=current_setting('test.support.customer_ticket')::uuid),1,'replaying a staff operation creates no duplicate audit event');
+select lives_ok($$select public.create_merchant_settlement('10000000-0000-0000-0000-000000000011',300,'bank_transfer','Monthly payout','10000000-0000-0000-0000-000000000107')$$,'settlement staff can reserve an available amount with an operation key');
+select lives_ok($$select public.create_merchant_settlement('10000000-0000-0000-0000-000000000011',300,'bank_transfer','Monthly payout','10000000-0000-0000-0000-000000000107')$$,'replaying the same settlement request returns its original reservation');
+select is((select count(*)::int from public.notifications where data->>'settlement_id'=(select id::text from public.merchant_settlements where idempotency_key='10000000-0000-0000-0000-000000000107')),1,'replaying a settlement operation does not duplicate its notification');
 select lives_ok($$select public.confirm_merchant_settlement((select id from public.merchant_settlements where vendor_id='10000000-0000-0000-0000-000000000011' and status='pending'),'TEST-TRANSFER-REF')$$,'settlement staff can record a completed transfer with its reference');
 select is((select status from public.merchant_settlements where vendor_id='10000000-0000-0000-0000-000000000011'),'paid','settlement reaches paid state');
 

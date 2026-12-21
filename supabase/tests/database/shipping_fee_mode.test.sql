@@ -1,5 +1,5 @@
 begin;
-select plan(13);
+select plan(17);
 
 insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,raw_user_meta_data,created_at,updated_at) values
  ('96000000-0000-4000-8000-000000000001','authenticated','authenticated','shipping-fee-customer@example.test','test',now(),'{}',now(),now()),
@@ -42,8 +42,17 @@ insert into public.carts(id,user_id,vendor_id) values
 insert into public.cart_items(id,cart_id,product_id,quantity,unit_price) values
  ('96000000-0000-4000-8000-000000000061','96000000-0000-4000-8000-000000000051','96000000-0000-4000-8000-000000000021',1,100),
  ('96000000-0000-4000-8000-000000000062','96000000-0000-4000-8000-000000000052','96000000-0000-4000-8000-000000000022',1,100);
+select set_config('test.shipping.single_key',md5('96000000-0000-4000-8000-000000000001:'||string_agg(c.id::text||'/'||ci.id::text||'/'||coalesce(ci.variant_id::text,'')||'/'||ci.quantity::text||'/'||coalesce(c.coupon_id::text,''),'|' order by c.id,ci.id)),true)
+from public.carts c join public.cart_items ci on ci.cart_id=c.id
+where c.user_id='96000000-0000-4000-8000-000000000001';
 select set_config('test.shipping.single_parent',parent_order_id::text,true)
-from public.create_parent_order_with_options('96000000-0000-4000-8000-000000000031',null,'cash');
+from public.create_parent_order_with_options('96000000-0000-4000-8000-000000000031',null,'cash',current_setting('test.shipping.single_key'));
+select set_config('test.shipping.single_replay',parent_order_id::text,true)
+from public.create_parent_order_with_options('96000000-0000-4000-8000-000000000031',null,'cash',current_setting('test.shipping.single_key'));
+select is(current_setting('test.shipping.single_replay')::uuid,current_setting('test.shipping.single_parent')::uuid,'replaying one checkout key returns the original parent order');
+select throws_ok($$select * from public.create_parent_order_with_options('96000000-0000-4000-8000-000000000031','changed checkout notes','cash',current_setting('test.shipping.single_key'))$$,'22023',null,'reusing one checkout key with changed order details is rejected');
+select is((select count(*)::integer from public.parent_orders where customer_id='96000000-0000-4000-8000-000000000001' and idempotency_key=current_setting('test.shipping.single_key')),1,'a repeated checkout key creates exactly one parent order');
+select is((select count(*)::integer from public.orders where parent_order_id=current_setting('test.shipping.single_parent')::uuid),2,'a repeated checkout key does not create another set of child orders');
 select is((select delivery_fee from public.parent_orders where id=current_setting('test.shipping.single_parent')::uuid),15::numeric,'single mode applies the general-zone fee once to the parent');
 select is((select sum(delivery_fee) from public.orders where parent_order_id=current_setting('test.shipping.single_parent')::uuid),15::numeric,'single mode records one delivery fee across child orders');
 select is((select count(*)::integer from public.orders where parent_order_id=current_setting('test.shipping.single_parent')::uuid and delivery_fee>0),1,'only one child order carries the shared delivery amount');
@@ -61,8 +70,11 @@ insert into public.carts(id,user_id,vendor_id) values
 insert into public.cart_items(id,cart_id,product_id,quantity,unit_price) values
  ('96000000-0000-4000-8000-000000000063','96000000-0000-4000-8000-000000000053','96000000-0000-4000-8000-000000000021',1,100),
  ('96000000-0000-4000-8000-000000000064','96000000-0000-4000-8000-000000000054','96000000-0000-4000-8000-000000000022',1,100);
+select set_config('test.shipping.per_store_key',md5('96000000-0000-4000-8000-000000000001:'||string_agg(c.id::text||'/'||ci.id::text||'/'||coalesce(ci.variant_id::text,'')||'/'||ci.quantity::text||'/'||coalesce(c.coupon_id::text,''),'|' order by c.id,ci.id)),true)
+from public.carts c join public.cart_items ci on ci.cart_id=c.id
+where c.user_id='96000000-0000-4000-8000-000000000001';
 select set_config('test.shipping.per_store_parent',parent_order_id::text,true)
-from public.create_parent_order_with_options('96000000-0000-4000-8000-000000000031',null,'cash');
+from public.create_parent_order_with_options('96000000-0000-4000-8000-000000000031',null,'cash',current_setting('test.shipping.per_store_key'));
 select is((select delivery_fee from public.parent_orders where id=current_setting('test.shipping.per_store_parent')::uuid),90::numeric,'per-store mode preserves each store zone fee');
 select is((select sum(delivery_fee) from public.orders where parent_order_id=current_setting('test.shipping.per_store_parent')::uuid),90::numeric,'per-store child fees reconcile to the parent delivery fee');
 select is((select sum(total_amount) from public.orders where parent_order_id=current_setting('test.shipping.per_store_parent')::uuid),(select total_amount from public.parent_orders where id=current_setting('test.shipping.per_store_parent')::uuid),'child totals reconcile to the parent total in per-store mode');
@@ -77,7 +89,10 @@ insert into public.carts(id,user_id,vendor_id) values
  ('96000000-0000-4000-8000-000000000055','96000000-0000-4000-8000-000000000001','96000000-0000-4000-8000-000000000011');
 insert into public.cart_items(id,cart_id,product_id,quantity,unit_price)
 values('96000000-0000-4000-8000-000000000065','96000000-0000-4000-8000-000000000055','96000000-0000-4000-8000-000000000021',1,100);
-select throws_ok($$select * from public.create_parent_order_with_options('96000000-0000-4000-8000-000000000031',null,'cash')$$,'P0001',null,'global daily delivery limit blocks further orders on the server');
+select set_config('test.shipping.limit_key',md5('96000000-0000-4000-8000-000000000001:'||string_agg(c.id::text||'/'||ci.id::text||'/'||coalesce(ci.variant_id::text,'')||'/'||ci.quantity::text||'/'||coalesce(c.coupon_id::text,''),'|' order by c.id,ci.id)),true)
+from public.carts c join public.cart_items ci on ci.cart_id=c.id
+where c.user_id='96000000-0000-4000-8000-000000000001';
+select throws_ok($$select * from public.create_parent_order_with_options('96000000-0000-4000-8000-000000000031',null,'cash',current_setting('test.shipping.limit_key'))$$,'P0001',null,'global daily delivery limit blocks further orders on the server');
 
 select * from finish();
 rollback;

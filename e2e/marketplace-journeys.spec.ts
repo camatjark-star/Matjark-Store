@@ -137,8 +137,10 @@ test("customer signs in, manages orders, opens support, uploads a file, and down
   const create=page.locator("form").filter({has:page.locator('input[name="subject"]')});
   await create.locator('input[name="subject"]').fill(`Browser support ${fixtures.prefix}`);
   await create.locator('textarea[name="message"]').fill("Please help with this browser test order.");
-  await create.locator("button").click();
+  await create.evaluate((form:HTMLFormElement)=>{form.requestSubmit();form.requestSubmit();});
   await expect(page.getByText(`Browser support ${fixtures.prefix}`)).toBeVisible();
+  const createdTickets=await admin.from("support_tickets").select("id",{count:"exact",head:true}).eq("requester_id",fixtures.customer.id).eq("subject",`Browser support ${fixtures.prefix}`);
+  noError(createdTickets.error,"count rapid duplicate support submissions");expect(createdTickets.count).toBe(1);
   const customerTicket=page.locator("article").filter({hasText:`Browser support ${fixtures.prefix}`});
   const reply=customerTicket.locator("form").filter({has:page.locator('input[type="file"]')});
   await reply.locator('textarea[name="message"]').fill("Attached supporting detail.");
@@ -149,6 +151,29 @@ test("customer signs in, manages orders, opens support, uploads a file, and down
   if(!attachmentHref)throw new Error("Signed customer attachment link was not rendered.");
   const attachmentDownload=await page.request.get(attachmentHref);expect(attachmentDownload.status()).toBe(200);
   expect(attachmentDownload.headers()["content-type"]).toContain("text/plain");
+  const ticketRow=await admin.from("support_tickets").select("id").eq("requester_id",fixtures.customer.id).eq("subject",`Browser support ${fixtures.prefix}`).single();
+  noError(ticketRow.error,"find support idempotency fixture");if(!ticketRow.data)throw new Error("Created support ticket was not found.");
+  const messageOperationKey=randomUUID();
+  const sendSameSupportOperation=()=>page.request.post(`${baseURL}/api/support/attachments`,{multipart:{
+    ticket_id:ticketRow.data.id,
+    message:"Same text with a retried attachment.",
+    idempotency_key:messageOperationKey,
+    file:{name:"retry-proof.txt",mimeType:"text/plain",buffer:Buffer.from("one deterministic storage object")},
+  }});
+  const [messageFirst,messageConcurrentRetry]=await Promise.all([sendSameSupportOperation(),sendSameSupportOperation()]);
+  expect(messageFirst.status()).toBe(201);expect(messageConcurrentRetry.status()).toBe(201);
+  const savedRetry=await admin.from("support_messages").select("id,attachment_path").eq("ticket_id",ticketRow.data.id).eq("author_id",fixtures.customer.id).eq("idempotency_key",messageOperationKey).single();
+  noError(savedRetry.error,"verify concurrent support message replay");if(!savedRetry.data)throw new Error("Support retry message was not stored.");
+  expect(savedRetry.data.attachment_path).toBe(`${ticketRow.data.id}/${fixtures.customer.id}/${messageOperationKey}.attachment`);
+  const fileReplay=await admin.storage.from("support-attachments").download(savedRetry.data.attachment_path!);noError(fileReplay.error,"read one idempotent support attachment");
+  const notificationReplay=await admin.from("notifications").select("id",{count:"exact",head:true}).eq("dedupe_key",`support-request:${savedRetry.data.id}`);
+  noError(notificationReplay.error,"count support replay notification");expect(notificationReplay.count).toBe(1);
+  const conflictingRetry=await page.request.post(`${baseURL}/api/support/attachments`,{multipart:{ticket_id:ticketRow.data.id,message:"Changed content",idempotency_key:messageOperationKey}});
+  expect(conflictingRetry.status()).toBe(409);
+  const intentionalRepeat=await page.request.post(`${baseURL}/api/support/attachments`,{multipart:{ticket_id:ticketRow.data.id,message:"Same text with a retried attachment.",idempotency_key:randomUUID()}});
+  expect(intentionalRepeat.status()).toBe(201);
+  const intentionalMessages=await admin.from("support_messages").select("id",{count:"exact",head:true}).eq("ticket_id",ticketRow.data.id).eq("author_id",fixtures.customer.id).eq("body","Same text with a retried attachment.");
+  noError(intentionalMessages.error,"count intentional same-text support messages");expect(intentionalMessages.count).toBe(2);
   await page.goto("/account/notifications");await expect(page.getByText(`Browser support ${fixtures.prefix}`)).toHaveCount(0);
   await page.goto(`/account/orders/${fixtures.orderId}/invoice`);
   await expect(page.getByText(/رقم الفاتورة|Invoice number/).first()).toBeVisible();

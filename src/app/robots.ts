@@ -1,10 +1,16 @@
 import type { MetadataRoute } from "next";
-import { getPublicSeoSettings } from "@/lib/seo";
+import { getPublicSeoSettings, SITE_ORIGIN } from "@/lib/seo";
 
 export default async function robots(): Promise<MetadataRoute.Robots> {
-  const base = process.env.NEXT_PUBLIC_APP_URL || "https://matjark.store";
   const { indexing } = await getPublicSeoSettings();
   if (!indexing) return { rules: [{ userAgent: "*", disallow: "/" }] };
-  return { rules: [{ userAgent: "*", allow: "/", disallow: ["/account/", "/merchant/", "/admin/", "/login", "/register", "/reset-password"] }], sitemap: `${base}/sitemap.xml` };
+  return {
+    rules: [{
+      userAgent: "*",
+      allow: "/",
+      disallow: ["/account", "/merchant", "/admin", "/cart", "/checkout", "/login", "/register", "/forgot-password", "/reset-password", "/notifications", "/orders", "/favorites", "/search", "/used-market/my-listings", "/used-market/inquiries", "/used-market/new"],
+    }],
+    sitemap: `${SITE_ORIGIN}/sitemap.xml`,
+  };
 }
 

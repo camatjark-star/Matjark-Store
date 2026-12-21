@@ -106,15 +106,27 @@ requireNoError(accrualError, "Merchant reads its ledger via authenticated PostgR
 assert(accruals?.length === 1 && Number(accruals[0].commission_amount) === 90 && Number(accruals[0].net_amount) === 810, "Delivery accrues one discounted-net ledger entry");
 assert(Number(accruals[0].commission_rate) === 10, "Ledger snapshots the active commission rate");
 
-const { data: customerTicketId, error: customerTicketError } = await customer.client.rpc("create_support_ticket", {
+const customerTicketKey = randomUUID();
+const customerTicketInput = {
   p_requester_role: "customer",
   p_vendor_id: null,
   p_order_id: orderId,
   p_subject: "E2E customer order support",
   p_category: "orders",
   p_body: "Please help with my order.",
-});
-requireNoError(customerTicketError, "Customer opens an order-scoped support ticket");
+  p_idempotency_key: customerTicketKey,
+};
+const [customerTicketFirst, customerTicketRetry] = await Promise.all([
+  customer.client.rpc("create_support_ticket", customerTicketInput),
+  customer.client.rpc("create_support_ticket", customerTicketInput),
+]);
+requireNoError(customerTicketFirst.error, "Customer opens an order-scoped support ticket");
+requireNoError(customerTicketRetry.error, "Concurrent retry of the same ticket operation succeeds");
+assert(customerTicketFirst.data === customerTicketRetry.data, "Concurrent ticket requests with one key return the same ticket");
+const customerTicketId = customerTicketFirst.data;
+const customerTicketRows = await admin.from("support_tickets").select("id").eq("requester_id", customer.userId).eq("idempotency_key", customerTicketKey);
+requireNoError(customerTicketRows.error, "Count idempotent ticket rows");
+assert(customerTicketRows.data?.length === 1, "Concurrent ticket requests create one database row");
 const { data: merchantTicketId, error: merchantTicketError } = await merchant.client.rpc("create_support_ticket", {
   p_requester_role: "vendor",
   p_vendor_id: vendorId,
@@ -122,17 +134,32 @@ const { data: merchantTicketId, error: merchantTicketError } = await merchant.cl
   p_subject: "E2E merchant support",
   p_category: "account",
   p_body: "Please help with my store.",
+  p_idempotency_key: randomUUID(),
 });
 requireNoError(merchantTicketError, "Merchant opens a store-scoped support ticket");
-const { error: replyError } = await staff.client.rpc("admin_support_reply", {
+const staffReplyKey = randomUUID();
+const staffReplyInput = {
   p_ticket_id: customerTicketId,
   p_body: "Internal review note.",
   p_internal: true,
   p_status: "in_progress",
   p_priority: "high",
   p_assigned_to: null,
-});
-requireNoError(replyError, "Scoped support staff adds an internal note and updates ticket state");
+  p_attachment_path: null,
+  p_idempotency_key: staffReplyKey,
+};
+const [staffReplyFirst, staffReplyRetry] = await Promise.all([
+  staff.client.rpc("admin_support_reply", staffReplyInput),
+  staff.client.rpc("admin_support_reply", staffReplyInput),
+]);
+requireNoError(staffReplyFirst.error, "Scoped support staff adds an internal note and updates ticket state");
+requireNoError(staffReplyRetry.error, "Concurrent retry of the staff operation succeeds");
+const staffMessages = await admin.from("support_messages").select("id").eq("ticket_id", customerTicketId).eq("author_id", staff.userId).eq("idempotency_key", staffReplyKey);
+requireNoError(staffMessages.error, "Count idempotent staff messages");
+assert(staffMessages.data?.length === 1, "Concurrent staff retries create one internal note");
+const staffAudits = await admin.from("audit_logs").select("id").eq("entity_id", customerTicketId).eq("action", "support_ticket_updated");
+requireNoError(staffAudits.error, "Count staff support audit events");
+assert(staffAudits.data?.length === 1, "A retried staff operation creates one audit event");
 const { data: internalAsCustomer, error: internalReadError } = await customer.client.from("support_messages")
   .select("id")
   .eq("ticket_id", customerTicketId)

@@ -9,11 +9,15 @@ import { PRODUCT_CARD_SELECT } from "@/lib/supabase/queries";
 import { StoreProductFilter } from "@/components/storefront/store-product-filter";
 import type { Product } from "@/lib/marketplace";
 import { PUBLISHED_VENDOR_STATUS } from "@/lib/storefront-visibility";
+import { SITE_ORIGIN } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 const routePattern = /^[a-zA-Z0-9-]{1,100}$/;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type StoreCategory = { id: string; name: unknown };
+function publicStoreRouteId(store: { id: string; slug: string | null }) {
+  return store.slug && routePattern.test(store.slug) ? store.slug : store.id;
+}
 const loadStore = cache(async (id: string) => {
   const db = await createClient();
   const query = db.from("vendors")
@@ -41,7 +45,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return {
     title,
     description,
-    alternates: { canonical: `/stores/${encodeURIComponent(id)}` },
+    alternates: { canonical: `/stores/${encodeURIComponent(data ? publicStoreRouteId(data) : id)}` },
     openGraph: { type: "website", title, description, images: data?.logo_url ? [data.logo_url] : undefined },
   };
 }
@@ -89,8 +93,21 @@ export default async function StorePage({ params, searchParams }: {
   const storeDescription = localizedStoreValue(store.description);
   const banner = safeRemoteImage(store.banner_url);
   const logo = safeRemoteImage(store.logo_url);
+  const publicStoreUrl = `${SITE_ORIGIN}/stores/${encodeURIComponent(publicStoreRouteId(store))}`;
+  const structuredStore = {
+    "@context": "https://schema.org",
+    "@type": "Store",
+    "@id": `${publicStoreUrl}#store`,
+    name: localizedStoreValue(store.business_name),
+    description: storeDescription || undefined,
+    url: publicStoreUrl,
+    image: logo || undefined,
+    telephone: store.phone || undefined,
+    address: store.store_address ? { "@type": "PostalAddress", streetAddress: store.store_address, addressCountry: "EG" } : undefined,
+  };
 
   return <section className="mx-auto max-w-7xl px-4 py-8 lg:px-8">
+    <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredStore).replace(/</g, "\\u003c") }} />
     <header className="relative overflow-hidden rounded-3xl border border-[var(--line)] bg-[#eef5df] p-5 sm:p-8">
       {banner ? (
         <div className="relative -mx-5 -mt-5 mb-4 h-40 overflow-hidden sm:-mx-8 sm:-mt-8 sm:mb-6 sm:h-52 lg:h-60">

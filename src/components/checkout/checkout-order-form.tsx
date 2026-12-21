@@ -60,6 +60,7 @@ function getOrderErrorMessage(error: string) {
     receipt: "تعذر التحقق من صورة الإيصال. أعد اختيارها ثم حاول مجدداً.",
     shipping_minimum: "قيمة المنتجات أقل من الحد الأدنى المطلوب لمنطقة التوصيل المحددة.",
     delivery_limit: "اكتمل الحد اليومي للتوصيل. حاول مرة أخرى في يوم آخر.",
+    "order-conflict": "تغيّرت بيانات هذا الإرسال بعد بدء الطلب. راجع طلباتك قبل إعادة المحاولة.",
     order: "تعذر إنشاء الطلب. تحقق من المخزون والحد الأدنى ومنطقة التوصيل ثم حاول مجدداً.",
   };
   return messages[error] ?? messages.order;
@@ -70,6 +71,7 @@ export function CheckoutOrderForm({
   fallbackPhone,
   methods,
   userId,
+  checkoutIdempotencyKey,
   summary,
   deliveryPreview,
 }: {
@@ -77,6 +79,7 @@ export function CheckoutOrderForm({
   fallbackPhone: string;
   methods: Method[];
   userId: string;
+  checkoutIdempotencyKey: string;
   summary: ReactNode;
   deliveryPreview: DeliveryPreview;
 }) {
@@ -249,6 +252,7 @@ export function CheckoutOrderForm({
   const displayedTotal = Math.max(0, deliveryPreview.orderSubtotal + deliveryPreview.tax + deliveryAmount - deliveryPreview.discount);
 
   return <form action={formAction} onSubmit={(event) => { if (submissionGuard.current) { event.preventDefault(); return; } submissionGuard.current = true; setSubmissionLocked(true); }} className="mt-6 grid gap-5 rounded-2xl border border-[var(--line)] p-5">
+    <input type="hidden" name="checkout_idempotency_key" value={checkoutIdempotencyKey} />
     <input type="hidden" name="staged_receipt_path" value={stagedReceiptPath} />
     <section>
       <h2 className="font-extrabold">عنوان التوصيل</h2>
