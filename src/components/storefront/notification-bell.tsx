@@ -46,7 +46,9 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
   const [loadFailed, setLoadFailed] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
   const [retrying, setRetrying] = useState(false);
+  const [realtimeHealthy, setRealtimeHealthy] = useState(false);
   const refreshInFlight = useRef<Promise<boolean> | null>(null);
+  const initialRefreshUser = useRef<string | null>(null);
   const failureLogged = useRef(false);
   const itemsRef = useRef<InboxNotification[]>([]);
   const markingRead = useRef(new Set<string>());
@@ -138,17 +140,22 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
         filter: `user_id=eq.${userId}`,
         identity: `user:${userId}`,
         callback: () => { void refresh(); },
+        onStatus: (status) => setRealtimeHealthy(status === "SUBSCRIBED"),
       });
     } catch (error) {
       console.warn("Notification Realtime subscription unavailable; polling fallback remains active.", error);
     }
     return () => {
+      setRealtimeHealthy(false);
       unsubscribeRealtime?.();
     };
   }, [userId, refresh]);
 
   useEffect(() => {
-    if (!userId) return;
+    if (!userId) {
+      initialRefreshUser.current = null;
+      return;
+    }
     let stopped = false;
     let pollTimer: number | null = null;
     let pollFailures = 0;
@@ -158,16 +165,19 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
     };
     const schedulePoll = (delay = 30000) => {
       stopPoll();
-      if (stopped || !navigator.onLine || document.visibilityState === "hidden") return;
+      if (stopped || realtimeHealthy || !navigator.onLine || document.visibilityState === "hidden") return;
       pollTimer = window.setTimeout(async () => {
         pollTimer = null;
-        if (stopped) return;
+        if (stopped || realtimeHealthy) return;
         const succeeded = await refresh();
         pollFailures = succeeded ? 0 : Math.min(pollFailures + 1, 4);
         schedulePoll(Math.min(30000 * (2 ** pollFailures), 120000));
       }, delay);
     };
-    queueMicrotask(() => { void refresh(); });
+    if (initialRefreshUser.current !== userId) {
+      initialRefreshUser.current = userId;
+      queueMicrotask(() => { void refresh(); });
+    }
     schedulePoll();
     const onOnline = () => {
       pollFailures = 0;
@@ -193,7 +203,7 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
       document.removeEventListener("visibilitychange", onVisibilityChange);
       stopPoll();
     };
-  }, [userId, refresh]);
+  }, [userId, refresh, realtimeHealthy]);
 
   if (!userId) return null;
 

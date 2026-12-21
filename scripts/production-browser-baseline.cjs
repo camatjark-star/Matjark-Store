@@ -10,21 +10,6 @@ const modes = [
   { name: "mobile", viewport: { width: 390, height: 844 } },
 ];
 
-function percentile(values, fraction) {
-  const sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
-  if (!sorted.length) return null;
-  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * fraction) - 1))];
-}
-
-function summaryFor(values) {
-  return {
-    p50: percentile(values, 0.50),
-    p75: percentile(values, 0.75),
-    p95: percentile(values, 0.95),
-    values,
-  };
-}
-
 async function waitForVisible(page, selector, timeoutMs) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {

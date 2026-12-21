@@ -64,7 +64,7 @@ export default async function StorePage({ params, searchParams }: {
     .select("id,name").eq("vendor_id", store.id).eq("is_active", true).order("sort_order").order("created_at");
   let productQuery = db.from("products").select(PRODUCT_CARD_SELECT)
     .eq("vendor_id", store.id).eq("is_available", true).order("created_at", { ascending: false }).range(0, 23);
-  if (q) productQuery = productQuery.ilike("name->>ar", `%${q}%`);
+  if (q) productQuery = productQuery.or(`name->>ar.ilike.%${q}%,name->>en.ilike.%${q}%`);
 
   let categoriesError;
   let categories: StoreCategory[];

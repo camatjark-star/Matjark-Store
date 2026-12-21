@@ -6,14 +6,14 @@ import { CheckoutOrderForm } from "@/components/checkout/checkout-order-form";
 import { createClient } from "@/lib/supabase/server";
 import { formatPrice } from "@/lib/marketplace";
 import { getEffectiveOptionPrice } from "@/lib/product-price-options";
+import { calculateDeliveryFeeQuote, type DeliveryFeeQuote, type DeliveryFeeZone } from "@/lib/delivery-fees";
 import { getSupabaseFetchSnapshot, logServerPerformance, monotonicNow, summarizeSupabaseFetches } from "@/lib/performance-diagnostics";
 
 export const metadata: Metadata = { title: "إتمام الطلب", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
 
 type Method = { id: "cash" | "vodafone_cash" | "instapay"; label: string; description: string; account: string; account_name: string; instructions: string; qr_url: string; sort_order: number };
-type Zone = { name: string; vendor_id: string | null; fee: number; min_order_amount: number; free_shipping_minimum: number | null; eta_days_min: number | null; eta_days_max: number | null };
-type Config = { minimum_order_amount: number; shipping_enabled: boolean; default_delivery_fee: number; free_shipping_enabled: boolean; free_shipping_minimum: number; methods: Method[]; zones: Zone[] };
+type Config = { minimum_order_amount: number; shipping_enabled: boolean; default_delivery_fee: number; free_shipping_enabled: boolean; free_shipping_minimum: number; delivery_fee_mode?: string; shipping_paid_by?: string; eta_days_min?: number; eta_days_max?: number; methods: Method[]; zones: DeliveryFeeZone[] };
 type Coupon = { discount_type: string; discount_value: number; min_order_amount: number; max_discount_amount: number | null; category_id: string | null; product_id: string | null };
 type CheckoutVariant = { id: string; name: unknown; price_delta: number; is_available: boolean };
 type CheckoutProduct = { id: string; category_id: string | null; price: number; discount_price: number | null; tax_rate: number; variants?: CheckoutVariant[] };
@@ -137,21 +137,29 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   const discount = [...groups.values()].reduce((sum, group) => sum + couponDiscount(group.eligibleSubtotal, group.coupon), 0);
   const tax = [...groups.values()].reduce((sum, group) => sum + group.tax, 0);
   const priceCalculationMs = Number((monotonicNow() - priceCalculationStartedAt).toFixed(1));
-  const address = (addresses ?? []).find((item) => item.is_default) ?? addresses?.[0];
   const shippingCalculationStartedAt = monotonicNow();
   const zones = config?.zones ?? [];
-  let delivery = 0;
-  for (const [vendorId, group] of groups) {
-    const matches = address ? zones.filter((zone) => zone.name.trim().toLocaleLowerCase() === address.city.trim().toLocaleLowerCase() && (!zone.vendor_id || zone.vendor_id === vendorId)) : [];
-    const zone = matches.sort((a, b) => Number(Boolean(b.vendor_id)) - Number(Boolean(a.vendor_id)))[0];
-    let fee = config?.shipping_enabled ? Number(zone?.fee ?? config.default_delivery_fee ?? 0) : 0;
-    if ((zone?.free_shipping_minimum !== null && zone?.free_shipping_minimum !== undefined && group.subtotal >= Number(zone.free_shipping_minimum)) || (config?.free_shipping_enabled && group.subtotal >= Number(config.free_shipping_minimum))) fee = 0;
-    if (config && !config.shipping_enabled) fee = 0;
-    delivery += Math.max(0, fee);
-  }
-  if (config?.shipping_enabled && !config.methods?.length) delivery = 0;
+  const deliverySettings = {
+      shipping_enabled: config?.shipping_enabled ?? false,
+      default_delivery_fee: config?.default_delivery_fee ?? 0,
+      free_shipping_enabled: config?.free_shipping_enabled ?? false,
+      free_shipping_minimum: config?.free_shipping_minimum ?? 0,
+      delivery_fee_mode: config?.delivery_fee_mode === "per_store" ? "per_store" : "single_per_order",
+      shipping_paid_by: config?.shipping_paid_by === "platform" || config?.shipping_paid_by === "merchant" ? config.shipping_paid_by : "customer",
+      eta_days_min: config?.eta_days_min ?? 0,
+      eta_days_max: config?.eta_days_max ?? 0,
+      zones,
+  } as const;
+  const deliveryGroups = [...groups].map(([vendorId, group]) => ({ vendorId, subtotal: group.subtotal }));
+  const quoteForCity = (city: string | null) => calculateDeliveryFeeQuote({
+    settings: deliverySettings,
+    city,
+    groups: deliveryGroups,
+    orderSubtotal: productSubtotal,
+  });
+  const deliveryQuotesByAddressId = Object.fromEntries((addresses ?? []).map((savedAddress) => [savedAddress.id, quoteForCity(savedAddress.city)])) as Record<string, DeliveryFeeQuote>;
+  const chargeDelivery = Boolean(config?.shipping_enabled && config.methods?.length);
   const shippingCalculationMs = Number((monotonicNow() - shippingCalculationStartedAt).toFixed(1));
-  const total = Math.max(0, productSubtotal + tax + delivery - discount);
   const methods = config?.methods ?? [];
   logServerPerformance("matjark_checkout_page", () => {
     const snapshot = getSupabaseFetchSnapshot(db);
@@ -193,7 +201,15 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
       fallbackPhone={profile?.phone || user.phone || ""}
       methods={methods}
       userId={user.id}
-      summary={<section className="grid gap-2 rounded-xl bg-[var(--surface)] p-4 text-sm"><h2 className="font-extrabold">ملخص الفاتورة التقديري</h2><p className="flex justify-between"><span>المنتجات</span><b>{formatPrice(productSubtotal)}</b></p><p className="flex justify-between"><span>الضريبة</span><b>{formatPrice(tax)}</b></p><p className="flex justify-between"><span>الخصم</span><b>−{formatPrice(discount)}</b></p><p className="flex justify-between"><span>التوصيل التقديري</span><b>{formatPrice(delivery)}</b></p><p className="flex justify-between border-t border-[var(--line)] pt-2 text-base"><span className="font-extrabold">الإجمالي التقديري</span><b>{formatPrice(total)}</b></p><p className="text-xs text-[var(--muted)]">قد تتغير رسوم التوصيل عند اختيار عنوان مختلف. المبلغ النهائي يحسبه الخادم.</p></section>}
+      deliveryPreview={{
+        quotesByAddressId: deliveryQuotesByAddressId,
+        orderSubtotal: productSubtotal,
+        tax,
+        discount,
+        mode: deliverySettings.delivery_fee_mode,
+        chargeDelivery,
+      }}
+      summary={<section className="grid gap-2 rounded-xl bg-[var(--surface)] p-4 text-sm"><h2 className="font-extrabold">ملخص الفاتورة التقديري</h2><p className="flex justify-between"><span>المنتجات</span><b>{formatPrice(productSubtotal)}</b></p><p className="flex justify-between"><span>الضريبة</span><b>{formatPrice(tax)}</b></p><p className="flex justify-between"><span>الخصم</span><b>−{formatPrice(discount)}</b></p></section>}
     />
     <details className="mt-4 rounded-2xl border border-[var(--line)] p-5"><summary className="cursor-pointer font-extrabold">إضافة عنوان جديد</summary><form action={createAddress} className="mt-4 grid gap-3 sm:grid-cols-2"><input type="hidden" name="return_to" value="/checkout"/><input name="label" defaultValue="المنزل" required aria-label="اسم العنوان" className="rounded-xl border border-[var(--line)] px-3 py-3" /><input name="city" required placeholder="المحافظة أو المدينة" aria-label="المحافظة أو المدينة" className="rounded-xl border border-[var(--line)] px-3 py-3" /><input name="line1" required placeholder="العنوان بالتفصيل" aria-label="العنوان بالتفصيل" className="rounded-xl border border-[var(--line)] px-3 py-3 sm:col-span-2" /><input name="line2" placeholder="علامة مميزة (اختياري)" aria-label="علامة مميزة" className="rounded-xl border border-[var(--line)] px-3 py-3 sm:col-span-2" /><input name="phone" type="tel" inputMode="tel" autoComplete="tel" dir="ltr" defaultValue={profile?.phone || user.phone || ""} placeholder="رقم الهاتف للتواصل على هذا العنوان" aria-label="رقم الهاتف للتواصل على هذا العنوان" required minLength={7} maxLength={24} className="rounded-xl border border-[var(--line)] px-3 py-3 text-left sm:col-span-2" /><button className="rounded-xl border border-[var(--line)] px-4 py-3 text-sm font-bold sm:col-span-2">حفظ العنوان</button></form></details>
     <Link href="/cart" className="mt-5 inline-block text-sm font-bold text-[var(--brand-orange)]">العودة إلى السلة</Link>

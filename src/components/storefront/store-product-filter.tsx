@@ -38,11 +38,16 @@ export function StoreProductFilter({
   const [hasMore, setHasMore] = useState(initialProducts.length === 24);
   const [loadingMore, setLoadingMore] = useState(false);
   const latestRequest = useRef(0);
+  const paginationRequest = useRef(0);
+  const paginationPending = useRef(false);
   const activeFilterController = useRef<AbortController | null>(null);
   const pageSize = 24;
 
   const applyFilters = useCallback(async (categoryId: string, searchTerm: string, updateHistory = true) => {
     activeFilterController.current?.abort();
+    paginationRequest.current += 1;
+    paginationPending.current = false;
+    setLoadingMore(false);
     const controller = new AbortController();
     activeFilterController.current = controller;
     const requestId = ++latestRequest.current;
@@ -70,7 +75,7 @@ export function StoreProductFilter({
         .order("created_at", { ascending: false })
         .range(0, pageSize - 1);
       if (categoryId) productQuery = productQuery.eq("vendor_product_category_id", categoryId);
-      if (normalizedQuery) productQuery = productQuery.ilike("name->>ar", `%${normalizedQuery}%`);
+      if (normalizedQuery) productQuery = productQuery.or(`name->>ar.ilike.%${normalizedQuery}%,name->>en.ilike.%${normalizedQuery}%`);
 
       const { data, error } = await productQuery;
       if (error) throw error;
@@ -104,7 +109,10 @@ export function StoreProductFilter({
   }
 
   async function loadMore() {
-    if (loadingMore || !hasMore) return;
+    if (paginationPending.current || pending || !hasMore) return;
+    const filterRequestId = latestRequest.current;
+    const pageRequestId = ++paginationRequest.current;
+    paginationPending.current = true;
     setLoadingMore(true);
     try {
       const db = createClient();
@@ -116,9 +124,10 @@ export function StoreProductFilter({
         .order("created_at", { ascending: false })
         .range(from, from + pageSize - 1);
       if (selectedCategoryId) productQuery = productQuery.eq("vendor_product_category_id", selectedCategoryId);
-      if (query.trim()) productQuery = productQuery.ilike("name->>ar", `%${normalizeQuery(query)}%`);
+      if (query.trim()) productQuery = productQuery.or(`name->>ar.ilike.%${normalizeQuery(query)}%,name->>en.ilike.%${normalizeQuery(query)}%`);
       const { data, error } = await productQuery;
       if (error) throw error;
+      if (filterRequestId !== latestRequest.current || pageRequestId !== paginationRequest.current) return;
       const nextProducts = (data ?? []) as unknown as Product[];
       setProducts((current) => {
         const ids = new Set(current.map((product) => product.id));
@@ -126,10 +135,14 @@ export function StoreProductFilter({
       });
       setHasMore(nextProducts.length === pageSize);
     } catch (error) {
+      if (filterRequestId !== latestRequest.current || pageRequestId !== paginationRequest.current) return;
       console.error("Could not load more store products", error);
       setFilterError(true);
     } finally {
-      setLoadingMore(false);
+      if (filterRequestId === latestRequest.current && pageRequestId === paginationRequest.current) {
+        paginationPending.current = false;
+        setLoadingMore(false);
+      }
     }
   }
 
@@ -147,17 +160,13 @@ export function StoreProductFilter({
 
     <h2 className="mt-8 text-xl font-black">{selectedCategory ? `منتجات ${selectedCategory.label}` : "منتجات المتجر"}</h2>
     <form onSubmit={submitSearch} className="mt-3 flex gap-2">
-      <input name="q" value={query} onChange={(event) => {
-        const nextQuery = event.target.value;
-        setQuery(nextQuery);
-        void applyFilters(selectedCategoryId, nextQuery);
-      }} placeholder="ابحث في منتجات المتجر" className="min-w-0 flex-1 rounded-xl border border-[var(--line)] px-3 py-3 text-sm"/>
+      <input name="q" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="ابحث في منتجات المتجر" className="min-w-0 flex-1 rounded-xl border border-[var(--line)] px-3 py-3 text-sm"/>
       <button className="rounded-xl bg-[var(--brand-orange)] px-4 py-3 text-sm font-bold text-white">{pending ? "جارٍ البحث..." : "بحث"}</button>
     </form>
     {pending ? <p role="status" className="mt-3 text-sm text-[var(--muted)]">جارٍ تطبيق الفلتر...</p> : null}
     {filterError ? <p role="alert" className="mt-4 text-sm text-[var(--muted)]">تعذر تحميل المنتجات.</p> : products.length ? <>
       <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-5">{products.map((product) => <ProductCard key={product.id} product={product}/>)}</div>
-      {hasMore ? <button type="button" onClick={() => void loadMore()} disabled={loadingMore} className="mx-auto mt-8 block min-h-11 rounded-xl border border-[var(--line)] px-5 py-3 text-sm font-bold disabled:opacity-60">{loadingMore ? "جارٍ تحميل المزيد..." : "عرض المزيد"}</button> : null}
+      {hasMore ? <button type="button" onClick={() => void loadMore()} disabled={loadingMore || pending} className="mx-auto mt-8 block min-h-11 rounded-xl border border-[var(--line)] px-5 py-3 text-sm font-bold disabled:opacity-60">{loadingMore ? "جارٍ تحميل المزيد..." : "عرض المزيد"}</button> : null}
     </> : <p className="mt-4 rounded-2xl border border-dashed border-[var(--line)] p-8 text-center text-sm text-[var(--muted)]">{selectedCategory ? "لا توجد منتجات في هذا القسم حالياً." : "لا توجد منتجات في هذا المتجر حالياً."}</p>}
   </>;
 }

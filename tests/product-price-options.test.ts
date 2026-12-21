@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getEffectiveOptionPrice, parseProductPriceOptions, requiresPriceSelection } from "../src/lib/product-price-options";
+import { getEffectiveOptionPrice, hasPurchasablePriceOption, parseProductPriceOptions, requiresPriceSelection } from "../src/lib/product-price-options";
 
 test("validates a single price and named multiple-price options", () => {
   const single = parseProductPriceOptions([]);
@@ -31,4 +31,11 @@ test("requires selection only for multiple active price variants", () => {
   assert.equal(requiresPriceSelection(0), false);
   assert.equal(requiresPriceSelection(1), false);
   assert.equal(requiresPriceSelection(2), true);
+});
+
+test("only products with no options or at least one available option can be purchased", () => {
+  assert.equal(hasPurchasablePriceOption(undefined), true);
+  assert.equal(hasPurchasablePriceOption([]), true);
+  assert.equal(hasPurchasablePriceOption([{ is_available: true }, { is_available: false }]), true);
+  assert.equal(hasPurchasablePriceOption([{ is_available: false }, { is_available: false }]), false);
 });

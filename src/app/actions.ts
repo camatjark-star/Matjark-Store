@@ -66,7 +66,13 @@ export async function createParentOrder(form: FormData) {
   const { data, error } = await db.rpc("create_parent_order_with_options", { p_address_id: addressId, p_notes: notes || null, p_payment_method: paymentMethod });
   if (error || !data?.length) {
     console.error("Checkout order creation failed", { code: error?.code, message: error?.message });
-    return { status: "error" as const, error: "order" };
+    const message = (error?.message ?? "").toLocaleLowerCase();
+    const orderError = message.includes("delivery zone minimum")
+      ? "shipping_minimum"
+      : message.includes("delivery order limit") || message.includes("delivery zone has reached its daily order limit")
+        ? "delivery_limit"
+        : "order";
+    return { status: "error" as const, error: orderError };
   }
 
   const orderNumber = data[0].order_number as string;
@@ -939,9 +945,21 @@ export async function saveAppSetting(form: FormData) {
   if (typeof value === "number" && (!Number.isFinite(value) || Math.abs(value) > 1_000_000_000)) return;
   if (typeof value === "number" && /(?:\.fee|\.minimum|\.amount|\.rate|\.days|\.orders|\.sort_order)$/.test(key) && value < 0) redirect(`/admin/settings?tab=${tab}&error=save`);
   if (typeof value === "number" && key === "commissions.platform_rate" && value > 100) redirect(`/admin/settings?tab=${tab}&error=save`);
+  if (key === "shipping.delivery_fee_mode" && (typeof value !== "string" || !["single_per_order", "per_store"].includes(value))) redirect(`/admin/settings?tab=${tab}&error=save`);
+  if (key === "shipping.paid_by" && (typeof value !== "string" || !["customer", "platform", "merchant"].includes(value))) redirect(`/admin/settings?tab=${tab}&error=save`);
+  if (["shipping.eta_days_min", "shipping.eta_days_max", "shipping.max_orders_per_day"].includes(key)
+    && (typeof value !== "number" || !Number.isInteger(value) || value < 0)) redirect(`/admin/settings?tab=${tab}&error=save`);
   if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") return;
   const { data: existing, error: readError } = await db.from("app_settings").select("key").eq("key", key).maybeSingle();
   if (readError || !existing) redirect(`/admin/settings?tab=${tab}&error=save`);
+  if (key === "shipping.eta_days_min" || key === "shipping.eta_days_max") {
+    const siblingKey = key === "shipping.eta_days_min" ? "shipping.eta_days_max" : "shipping.eta_days_min";
+    const { data: sibling, error: siblingError } = await db.from("app_settings").select("value").eq("key", siblingKey).maybeSingle();
+    if (siblingError || !sibling) redirect(`/admin/settings?tab=${tab}&error=save`);
+    const minimum = key === "shipping.eta_days_min" ? Number(value) : Number(sibling.value);
+    const maximum = key === "shipping.eta_days_max" ? Number(value) : Number(sibling.value);
+    if (!Number.isInteger(minimum) || !Number.isInteger(maximum) || maximum < minimum) redirect(`/admin/settings?tab=${tab}&error=save`);
+  }
   const { error } = await db.from("app_settings").update({ value, updated_by: user.id, updated_at: new Date().toISOString() }).eq("key", key);
   if (!error) {
     await db.from("audit_logs").insert({ actor_id: user.id, action: "app_setting_updated", entity_type: "app_setting", metadata: { key } });

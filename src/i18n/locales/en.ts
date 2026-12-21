@@ -146,6 +146,26 @@ export const en = {
     whatsappSeller: "WhatsApp",
     title: "Pre-loved market", tagline: "Sell what you no longer need. Find what suits you.", description: "Personal listings from Matjark members, with secure in-platform contact.", homePromoTitle: "Pre-loved market", homePromoText: "Sell what you no longer need. Find what suits you.", homePromoLink: "Explore listings", contactBlocked: "Remove phone numbers or email from the description; contact is available in the platform.", browse: "Browse the market", createListing: "List an item", myListings: "My listings", inquiries: "My inquiries", latest: "Latest listings", featured: "Featured listings", searchPlaceholder: "Search pre-loved items…", search: "Search", category: "Category", allCategories: "All categories", allConditions: "All conditions", condition: "Condition", priceFrom: "Price from", priceTo: "Price to", sort: "Sort by", newest: "Newest", priceLow: "Price: low to high", priceHigh: "Price: high to low", noListings: "No matching listings yet.", addFirst: "Be the first to list an item here.", details: "Item details", descriptionLabel: "Description", seller: "Seller", buyer: "Buyer", you: "You", sellerPrivate: "Seller details appear in the conversation after you send an inquiry.", safeContact: "Contact through Matjark", sendInquiry: "Ask the seller", startInquiry: "Start inquiry", inquiryMessage: "Write a message to the seller", inquiryHelp: "Ask about the item, its condition, or pickup. Your message starts a private chat with the seller.", inquiryPlaceholder: "For example: Is this item still available? Can I see it?", inquiryTooShort: "Write a message with at least 5 characters.", inquiryRateLimited: "You have reached the daily inquiry limit. Please try again later.", inquiryUnavailable: "This listing is no longer available for inquiries.", inquiryFailed: "Your inquiry could not be sent. Check your connection and try again.", sendingInquiry: "Sending inquiry…", sendMessage: "Send message", messageSent: "Your inquiry was sent securely.", report: "Report listing", reportSent: "Your report was received for review.", reportReason: "Report reason", reportDetails: "More details (optional)", requiredFields: "Fields marked with an asterisk are required.", productName: "Item name", productDescription: "Detailed description", price: "Asking price in EGP", conditionLikeNew: "Pre-loved, like new", conditionVeryGood: "Pre-loved, very good", conditionGood: "Pre-loved, good", conditionNeedsRepair: "Pre-loved, needs repair", conditionNew: "New, unused", brand: "Brand (optional)", model: "Model (optional)", location: "Area (optional)", photos: "Item photos", photosHelp: "Up to 8 clear photos, maximum 5 MB each.", primaryPhoto: "Main photo", makePrimary: "Make main photo", removePhoto: "Remove photo", reorderHelp: "Drag photos to change their order.", preview: "Listing preview", publishForReview: "Submit for review", saveChanges: "Save changes", edit: "Edit listing", delete: "Delete listing", pause: "Pause listing", resume: "Resubmit for review", markSold: "Mark as sold", statusPending: "Under review", statusPublished: "Published", statusRejected: "Rejected", statusPaused: "Paused", statusSold: "Sold", statusExpired: "Expired", statusSuspended: "Suspended by staff", rejectionReason: "Rejection reason", views: "views", adminTitle: "Used market management", review: "Listing review", reports: "Reports", categories: "Categories", duration: "Listing duration in days", saveSettings: "Save settings", approve: "Approve and publish", reject: "Reject listing", suspend: "Suspend listing", feature: "Featured listing", ownerId: "Listing owner ID", noReports: "There are no open reports.", noInquiries: "No inquiries yet.", reportMisleading: "Misleading information", reportProhibited: "Prohibited item", reportScam: "Suspected scam", reportDuplicate: "Duplicate listing", reportOther: "Other", secureConversation: "Private chat between the buyer and seller", soldNotice: "This listing was closed after the sale.", failedUpload: "Could not upload the photos. Check their type and size, then try again.", failedSave: "Could not save the listing. Check the details and try again.", loading: "Saving the listing and photos…", sellerNameUnavailable: "Matjark seller",
   },
+  productGallery: {
+    imageUnavailable: "Image could not be loaded",
+    openViewer: "Open image viewer",
+    viewImage: "View image",
+    closeViewer: "Close image viewer",
+    imageViewer: "Product image viewer",
+    zoomIn: "Zoom in",
+    zoomOut: "Zoom out",
+    resetZoom: "Reset zoom",
+    previousImage: "Previous image",
+    nextImage: "Next image",
+    zoomLevel: "Zoom level {percent} percent",
+  },
+  productSuggestions: {
+    sameStore: "More from this store",
+    sameCategory: "Suggested in this category",
+    loading: "Loading suggested products",
+    loadFailed: "Suggested products could not load. You can keep viewing this product.",
+    partialLoadFailed: "Some suggested products could not load.",
+  },
   errors: { permission: "You are not allowed to perform this action.", invalidInput: "Check the entered information and try again.", operationFailed: "The operation could not be completed. Try again.", notFound: "The requested information was not found.", unsupportedCurrency: "This currency is not currently available for financial transactions." },
 } as const;
 

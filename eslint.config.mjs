@@ -1,8 +1,26 @@
 import nextCoreWebVitals from "eslint-config-next/core-web-vitals";
 import nextTypeScript from "eslint-config-next/typescript";
+import { globalIgnores } from "eslint/config";
 const config = [
   ...nextCoreWebVitals,
   ...nextTypeScript,
-  { ignores: [".next/**", ".next-local-audit/**", "node_modules/**", "mobile-app/**"] },
+  {
+    files: ["**/*.cjs"],
+    rules: { "@typescript-eslint/no-require-imports": "off" },
+  },
+  globalIgnores([
+    ".next/**",
+    ".next-local-audit/**",
+    ".next-perf-diagnosis-*/**",
+    ".next-final-audit-*/**",
+    "out/**",
+    "build/**",
+    "next-env.d.ts",
+    ".agents/**",
+    ".claude/**",
+    ".codex/**",
+    "node_modules/**",
+    "mobile-app/**",
+  ]),
 ];
 export default config;

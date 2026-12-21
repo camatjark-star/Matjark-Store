@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Product } from "@/lib/marketplace";
 import { formatPrice, localized } from "@/lib/marketplace";
 import { canPurchaseProduct } from "@/lib/inventory";
 import { vendorAcceptsOrders } from "@/lib/storefront-visibility";
-import { getEffectiveOptionPrice, requiresPriceSelection } from "@/lib/product-price-options";
+import { getEffectiveOptionPrice, hasPurchasablePriceOption, requiresPriceSelection } from "@/lib/product-price-options";
 import { createClient } from "@/lib/supabase/browser";
 
 export function ProductPurchase({ product }: { product: Product }) {
@@ -14,15 +14,15 @@ export function ProductPurchase({ product }: { product: Product }) {
   const [selectedVariantId, setSelectedVariantId] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const addRequestInFlight = useRef(false);
   const vendor = Array.isArray(product.vendor) ? product.vendor[0] : product.vendor;
   const variants = (product.variants ?? []).filter((variant) => variant.is_available)
     .sort((left, right) => left.sort_order - right.sort_order);
-  const hasActiveVariantCatalog = variants.length > 0;
   const requiresSelection = requiresPriceSelection(variants.length);
   const selectedVariant = variants.find((variant) => variant.id === selectedVariantId)
     ?? (variants.length === 1 ? variants[0] : undefined);
   const available = canPurchaseProduct(vendor?.inventory_mode ?? "tracked", true, product.in_stock)
-    && (!hasActiveVariantCatalog || variants.length > 0);
+    && hasPurchasablePriceOption(product.variants);
   const canOrder = vendorAcceptsOrders(vendor?.status, vendor?.is_open);
   const selectedPrice = selectedVariant
     ? getEffectiveOptionPrice(Number(product.price), product.discount_price === null ? null : Number(product.discount_price), Number(selectedVariant.price_delta))
@@ -32,29 +32,26 @@ export function ProductPurchase({ product }: { product: Product }) {
     : selectedPrice;
 
   async function addToCart() {
+    if (addRequestInFlight.current) return;
     if (requiresSelection && !selectedVariantId) {
       setMessage("اختر خيار السعر أولاً.");
       return;
     }
     if (!available || !canOrder) return;
+    addRequestInFlight.current = true;
     setBusy(true);
     setMessage("");
     try {
       const db = createClient();
       const href = `/products/${encodeURIComponent(product.slug || product.id)}`;
-      const { data: { session } } = await db.auth.getSession();
+      const { data: { session }, error: sessionError } = await db.auth.getSession();
+      if (sessionError) throw sessionError;
       if (!session) {
         router.push(`/login?next=${encodeURIComponent(href)}`);
         return;
       }
-      const { data: { user }, error: userError } = await db.auth.getUser();
-      if (userError) throw userError;
-      if (!user) {
-        router.push(`/login?next=${encodeURIComponent(href)}`);
-        return;
-      }
       const { data: cart, error: cartError } = await db.from("carts")
-        .upsert({ user_id: user.id, vendor_id: product.vendor_id }, { onConflict: "user_id,vendor_id" })
+        .upsert({ user_id: session.user.id, vendor_id: product.vendor_id }, { onConflict: "user_id,vendor_id" })
         .select("id").single();
       if (cartError || !cart) throw cartError ?? new Error("cart_unavailable");
       const { error } = await db.from("cart_items").insert({
@@ -75,6 +72,7 @@ export function ProductPurchase({ product }: { product: Product }) {
         setMessage("تعذر إضافة المنتج. تحقق من توفره وخيار السعر ثم حاول مجدداً.");
       }
     } finally {
+      addRequestInFlight.current = false;
       setBusy(false);
     }
   }
@@ -95,7 +93,7 @@ export function ProductPurchase({ product }: { product: Product }) {
         ? <p className="text-sm font-bold text-[var(--muted)]">ابدأ باختيار السعر · يبدأ من {formatPrice(minimumPrice)}</p>
         : <><strong className="text-xl">{formatPrice(selectedPrice)}</strong>{product.discount_price && product.discount_price < product.price && selectedVariant ? <del className="text-sm text-[var(--muted)]">{formatPrice(Number(product.price) + Number(selectedVariant.price_delta))}</del> : null}</>}
     </div>
-    {!available ? <p className="text-sm text-red-700">نفد المخزون حالياً.</p> : null}
+    {!hasPurchasablePriceOption(product.variants) ? <p className="text-sm text-red-700">لا توجد خيارات متاحة حالياً.</p> : !available ? <p className="text-sm text-red-700">نفد المخزون حالياً.</p> : null}
     {!canOrder ? <p className="text-sm text-[var(--muted)]">المتجر مغلق مؤقتاً عن استقبال الطلبات.</p> : null}
     <button type="button" onClick={() => void addToCart()} disabled={busy || !available || !canOrder || (requiresSelection && !selectedVariantId)} className="min-h-11 rounded-xl bg-[var(--brand-orange)] px-4 py-2 text-sm font-extrabold text-white disabled:opacity-50">
       {busy ? "جارٍ الإضافة..." : requiresSelection ? "أضف الخيار المحدد إلى السلة" : "أضف إلى السلة"}

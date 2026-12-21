@@ -59,3 +59,7 @@ export function getEffectiveOptionPrice(basePrice: number, discountPrice: number
 export function requiresPriceSelection(activeVariantCount: number) {
   return activeVariantCount > 1;
 }
+
+export function hasPurchasablePriceOption(options: readonly { is_available: boolean }[] | null | undefined) {
+  return !options?.length || options.some((option) => option.is_available);
+}

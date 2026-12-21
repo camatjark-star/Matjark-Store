@@ -15,7 +15,7 @@ export default async function ShippingPage({ searchParams }: { searchParams: Pro
   const { data: zones, error } = zonesQuery;
   return <>
     <h1 className="text-2xl font-black">مناطق التوصيل</h1>
-    <p className="mt-2 text-sm text-[var(--muted)]">أضف منطقة باسم المحافظة أو المدينة. اترك المحل فارغاً لتكون المنطقة عامة، أو اربطها بمحل لتطبيق سعر خاص به.</p>
+    <p className="mt-2 text-sm text-[var(--muted)]">أضف منطقة باسم المحافظة أو المدينة. اترك المحل فارغاً لتكون المنطقة عامة، أو اربطها بمحل لتطبيق سعر خاص به. عند اختيار رسم واحد للطلب، تُستخدم المنطقة العامة فقط؛ مناطق المتاجر تُستخدم عند اختيار رسم لكل متجر من إعدادات التوصيل.</p>
     {params.saved ? <p role="status" className="mt-3 rounded-xl bg-[#eef5df] p-3 text-sm">تم حفظ منطقة التوصيل.</p> : null}
     {params.deleted ? <p role="status" className="mt-3 rounded-xl bg-[#eef5df] p-3 text-sm">تم حذف المنطقة.</p> : null}
     {params.error ? <p role="alert" className="mt-3 rounded-xl bg-orange-50 p-3 text-sm">تعذر حفظ المنطقة أو حذفها. تحقق من القيم والارتباطات.</p> : null}

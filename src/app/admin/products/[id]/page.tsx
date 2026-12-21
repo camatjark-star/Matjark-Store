@@ -24,21 +24,27 @@ export default async function EditAdminProductPage({ params, searchParams }: { p
     }
   };
   const queryFanoutStartedAt = monotonicNow();
-  const [{ data: product }, { data: categories }, { data: rows }, { data: variants, error: variantsError }] = await Promise.all([
-    timedQuery("product", () => db.from("products").select("id,name,description,vendor_id,category_id,vendor_product_category_id,price,discount_price,sku,barcode,images,specifications,is_available,is_featured").eq("id", id).maybeSingle()),
+  const productQuery = timedQuery("product", () => db.from("products").select("id,name,description,vendor_id,category_id,vendor_product_category_id,price,discount_price,sku,barcode,images,specifications,is_available,is_featured").eq("id", id).maybeSingle());
+  const inventoryQuery = productQuery.then(({ data: loadedProduct }) => loadedProduct
+    ? timedQuery("authorizedInventory", () => db.rpc("get_authorized_product_inventory", {
+      p_vendor_id: loadedProduct.vendor_id,
+      p_product_ids: [id],
+      p_stock_filter: null,
+    }))
+    : null);
+  const [{ data: product }, { data: categories }, { data: rows }, { data: variants, error: variantsError }, inventoryResult] = await Promise.all([
+    productQuery,
     timedQuery("categories", () => db.from("categories").select("id,name,slug,image_url").eq("is_active", true).order("sort_order")),
     timedQuery("approvedStoreCategoryOptions", () => db.from("vendor_categories").select("vendor_id,category_id,vendor:vendors!inner(business_name,status,inventory_mode)").eq("vendor.status", "approved")),
     timedQuery("priceOptions", () => db.from("product_variants").select("id,name,price_delta,is_available,is_default,sort_order").eq("product_id", id).order("sort_order")),
+    inventoryQuery,
   ]);
   const queryFanoutMs = Number((monotonicNow() - queryFanoutStartedAt).toFixed(1));
   if (variantsError) throw variantsError;
   if (!product) notFound();
-  const { data: inventory, error: inventoryError } = await timedQuery("authorizedInventory", () => db.rpc("get_authorized_product_inventory", {
-    p_vendor_id: product.vendor_id,
-    p_product_ids: [id],
-    p_stock_filter: null,
-  }));
-  if (inventoryError) throw inventoryError;
+  if (!inventoryResult) throw new Error("Inventory lookup was skipped for a loaded product.");
+  if (inventoryResult.error) throw inventoryResult.error;
+  const inventory = inventoryResult.data;
   logServerPerformance("matjark_admin_product_edit", () => {
     const snapshot = getSupabaseFetchSnapshot(db);
     return {

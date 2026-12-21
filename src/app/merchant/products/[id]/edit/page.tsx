@@ -26,14 +26,23 @@ export default async function EditProductPage({ params }: { params: Promise<{ id
     }
   };
 
-  const initialReadsStartedAt = monotonicNow();
-  const [productResult, assignmentsResult, internalCategoriesResult, variantsResult] = await Promise.all([
-    timedQuery("product", () => db.from("products").select("id,name,description,price,discount_price,category_id,vendor_product_category_id,images,is_available,sku,barcode,specifications").eq("id", id).eq("vendor_id", vendor.id).maybeSingle()),
+  const dataFanoutStartedAt = monotonicNow();
+  const productQuery = timedQuery("product", () => db.from("products").select("id,name,description,price,discount_price,category_id,vendor_product_category_id,images,is_available,sku,barcode,specifications").eq("id", id).eq("vendor_id", vendor.id).maybeSingle());
+  const inventoryQuery = productQuery.then(({ data: loadedProduct }) => loadedProduct
+    ? timedQuery("authorizedInventoryRpc", () => db.rpc("get_authorized_product_inventory", {
+      p_vendor_id: vendor.id,
+      p_product_ids: [id],
+      p_stock_filter: null,
+    }))
+    : null);
+  const [productResult, assignmentsResult, internalCategoriesResult, variantsResult, inventoryResult] = await Promise.all([
+    productQuery,
     timedQuery("assignedPlatformCategories", () => db.from("vendor_categories").select("category_id,category:categories!inner(id,name,slug,image_url,sort_order)").eq("vendor_id", vendor.id).eq("category.is_active", true)),
     timedQuery("internalCategories", () => db.from("vendor_product_categories").select("id,name").eq("vendor_id", vendor.id).eq("is_active", true).order("sort_order")),
     timedQuery("priceOptions", () => db.from("product_variants").select("id,name,price_delta,is_available,is_default,sort_order").eq("product_id", id).order("sort_order")),
+    inventoryQuery,
   ]);
-  const initialReadsWallMs = Number((monotonicNow() - initialReadsStartedAt).toFixed(1));
+  const dataFanoutWallMs = Number((monotonicNow() - dataFanoutStartedAt).toFixed(1));
   if (variantsResult.error) throw variantsResult.error;
   const product = productResult.data;
   if (!product) {
@@ -45,18 +54,14 @@ export default async function EditProductPage({ params }: { params: Promise<{ id
       outcome: "not-found",
       merchantContextMs,
       queryDurations,
-      initialReadsWallMs,
+      dataFanoutWallMs,
       ...summarizeSupabaseFetches(getSupabaseFetchSnapshot(db)),
       serverComponentPreReturnMs: Number((monotonicNow() - pageStartedAt).toFixed(1)),
     }));
     notFound();
   }
 
-  const inventoryResult = await timedQuery("authorizedInventoryRpc", () => db.rpc("get_authorized_product_inventory", {
-    p_vendor_id: vendor.id,
-    p_product_ids: [id],
-    p_stock_filter: null,
-  }));
+  if (!inventoryResult) throw new Error("Inventory lookup was skipped for a loaded product.");
   if (inventoryResult.error) throw inventoryResult.error;
 
   const productWithStock = { ...product, stock_quantity: inventoryResult.data?.[0]?.stock_quantity ?? 0 };
@@ -72,7 +77,7 @@ export default async function EditProductPage({ params }: { params: Promise<{ id
     const category = Array.isArray(assignment.category) ? assignment.category[0] : assignment.category;
     return category ? [category] : [];
   }).sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0));
-  const componentPreparationMs = Number((monotonicNow() - pageStartedAt - merchantContextMs - initialReadsWallMs - queryDurations.authorizedInventoryRpc).toFixed(1));
+  const componentPreparationMs = Number((monotonicNow() - pageStartedAt - merchantContextMs - dataFanoutWallMs).toFixed(1));
 
   logServerPerformance("matjark_merchant_product_edit", () => {
     const snapshot = getSupabaseFetchSnapshot(db);
@@ -85,7 +90,7 @@ export default async function EditProductPage({ params }: { params: Promise<{ id
       errorCategory: snapshot.requests.some((request) => request.errorCategory) ? "supabase_request" : null,
       merchantContextMs,
       queryDurations,
-      initialReadsWallMs,
+      dataFanoutWallMs,
       productFound: true,
       rowCounts: {
         assignedCategories: categories.length,

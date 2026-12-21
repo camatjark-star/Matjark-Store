@@ -7,7 +7,8 @@ import { useActionState, useRef, useState, type ReactNode } from "react";
 import { createParentOrder } from "@/app/actions";
 import { CheckoutAddressSelector } from "@/components/checkout/checkout-address-selector";
 import { uploadPaymentReceiptFile } from "@/components/account/payment-receipt-upload";
-import { safeRemoteImage } from "@/lib/marketplace";
+import { formatPrice, safeRemoteImage } from "@/lib/marketplace";
+import type { DeliveryFeeQuote } from "@/lib/delivery-fees";
 import { createClient } from "@/lib/supabase/browser";
 
 type Method = {
@@ -31,6 +32,14 @@ type Address = {
 };
 
 type ReceiptTarget = { orderId: string; paymentId: string };
+type DeliveryPreview = {
+  quotesByAddressId: Record<string, DeliveryFeeQuote>;
+  orderSubtotal: number;
+  tax: number;
+  discount: number;
+  mode: "single_per_order" | "per_store";
+  chargeDelivery: boolean;
+};
 type FormState =
   | { kind: "idle" }
   | { kind: "error"; message: string }
@@ -49,6 +58,8 @@ function getOrderErrorMessage(error: string) {
     phone: "أدخل رقم هاتف صحيحاً لإتمام الطلب.",
     payment: "اختر وسيلة دفع مفعّلة.",
     receipt: "تعذر التحقق من صورة الإيصال. أعد اختيارها ثم حاول مجدداً.",
+    shipping_minimum: "قيمة المنتجات أقل من الحد الأدنى المطلوب لمنطقة التوصيل المحددة.",
+    delivery_limit: "اكتمل الحد اليومي للتوصيل. حاول مرة أخرى في يوم آخر.",
     order: "تعذر إنشاء الطلب. تحقق من المخزون والحد الأدنى ومنطقة التوصيل ثم حاول مجدداً.",
   };
   return messages[error] ?? messages.order;
@@ -60,17 +71,21 @@ export function CheckoutOrderForm({
   methods,
   userId,
   summary,
+  deliveryPreview,
 }: {
   addresses: Address[];
   fallbackPhone: string;
   methods: Method[];
   userId: string;
   summary: ReactNode;
+  deliveryPreview: DeliveryPreview;
 }) {
   const router = useRouter();
   const receiptFile = useRef<File | null>(null);
   const stagePathRef = useRef<string | null>(null);
   const [selectedMethod, setSelectedMethod] = useState<Method["id"]>(methods[0]?.id ?? "cash");
+  const initialAddress = addresses.find((address) => address.is_default) ?? addresses[0];
+  const [selectedAddressId, setSelectedAddressId] = useState(initialAddress?.id ?? "");
   const [stagedReceiptPath, setStagedReceiptPath] = useState("");
   const [stagingReceipt, setStagingReceipt] = useState(false);
   const [localMessage, setLocalMessage] = useState("");
@@ -225,12 +240,19 @@ export function CheckoutOrderForm({
   const isTransfer = transferMethods.has(selectedMethod);
   const isRetryingReceipt = state.kind === "receipt_failed";
   const orderAlreadyCreated = state.kind === "receipt_failed" || state.kind === "receipt_unavailable" || state.kind === "receipt_cleanup_failed" || state.kind === "order_unknown";
+  const activeAddress = addresses.find((address) => address.id === selectedAddressId)
+    ?? addresses.find((address) => address.is_default)
+    ?? addresses[0];
+  const activeAddressId = activeAddress?.id ?? selectedAddressId;
+  const selectedQuote = deliveryPreview.quotesByAddressId[activeAddressId];
+  const deliveryAmount = deliveryPreview.chargeDelivery ? selectedQuote?.fee ?? 0 : 0;
+  const displayedTotal = Math.max(0, deliveryPreview.orderSubtotal + deliveryPreview.tax + deliveryAmount - deliveryPreview.discount);
 
   return <form action={formAction} onSubmit={(event) => { if (submissionGuard.current) { event.preventDefault(); return; } submissionGuard.current = true; setSubmissionLocked(true); }} className="mt-6 grid gap-5 rounded-2xl border border-[var(--line)] p-5">
     <input type="hidden" name="staged_receipt_path" value={stagedReceiptPath} />
     <section>
       <h2 className="font-extrabold">عنوان التوصيل</h2>
-      <CheckoutAddressSelector key={addresses.map((item) => item.id).join(":")} addresses={addresses} fallbackPhone={fallbackPhone} />
+      <CheckoutAddressSelector key={addresses.map((item) => item.id).join(":")} addresses={addresses} fallbackPhone={fallbackPhone} selectedAddressId={activeAddressId} onAddressChange={setSelectedAddressId} />
     </section>
 
     <section>
@@ -258,6 +280,14 @@ export function CheckoutOrderForm({
     {summary}
 
     {localMessage ? <p role="status" className="rounded-xl bg-orange-50 p-3 text-sm text-orange-900">{localMessage}</p> : null}
+    <section aria-live="polite" className="grid gap-2 rounded-xl border border-[var(--line)] p-4 text-sm">
+      <h2 className="font-extrabold">إجمالي الطلب التقديري</h2>
+      <p className="flex justify-between"><span>رسوم التوصيل</span><b>{formatPrice(deliveryAmount)}</b></p>
+      <p className="text-xs text-[var(--muted)]">{deliveryPreview.mode === "single_per_order" ? "تُحتسب رسوم توصيل واحدة للطلب بالكامل." : "تُحتسب رسوم التوصيل حسب المتاجر المشاركة."}</p>
+      {selectedQuote?.etaDaysMin && selectedQuote.etaDaysMax ? <p className="text-xs text-[var(--muted)]">المدة التقديرية: {selectedQuote.etaDaysMin}–{selectedQuote.etaDaysMax} يوم</p> : null}
+      {selectedQuote && !selectedQuote.minimumMet ? <p role="alert" className="rounded-lg bg-orange-50 p-2 text-orange-900">الحد الأدنى للتوصيل لهذا العنوان {formatPrice(selectedQuote.minimumOrderAmount ?? 0)}. أضف منتجات أو اختر عنوانًا آخر.</p> : null}
+      <p className="flex justify-between border-t border-[var(--line)] pt-2 text-base"><span>الإجمالي التقديري</span><b>{formatPrice(displayedTotal)}</b></p>
+    </section>
     {state.kind !== "idle" ? <div role="alert" className="rounded-xl bg-orange-50 p-3 text-sm text-orange-900">
       <p>{state.message}</p>
       {state.kind === "receipt_unavailable" ? <Link href={`/checkout/success?order=${encodeURIComponent(state.orderNumber)}`} className="mt-2 inline-block font-bold underline">فتح الطلب ورفع الإيصال</Link> : null}
@@ -265,7 +295,7 @@ export function CheckoutOrderForm({
       {state.kind === "order_unknown" ? <Link href="/orders" className="mt-2 inline-block font-bold underline">مراجعة طلباتي</Link> : null}
     </div> : null}
 
-    {addresses.length && methods.length && state.kind !== "receipt_unavailable" && state.kind !== "receipt_cleanup_failed" && state.kind !== "order_unknown" ? <button type="submit" disabled={pending || submissionLocked} className="min-h-12 w-full rounded-xl bg-[var(--brand-orange)] px-5 py-3 font-extrabold text-white disabled:cursor-wait disabled:opacity-60">
+    {addresses.length && methods.length && state.kind !== "receipt_unavailable" && state.kind !== "receipt_cleanup_failed" && state.kind !== "order_unknown" ? <button type="submit" disabled={pending || submissionLocked || Boolean(selectedQuote && !selectedQuote.minimumMet)} className="min-h-12 w-full rounded-xl bg-[var(--brand-orange)] px-5 py-3 font-extrabold text-white disabled:cursor-wait disabled:opacity-60">
       {pending || submissionLocked ? (stagingReceipt ? "جارٍ رفع صورة الإيصال…" : isTransfer ? "جارٍ تأكيد الطلب وإرسال الإيصال…" : "جارٍ تأكيد الطلب…") : isRetryingReceipt ? "إعادة محاولة إرسال الإيصال" : isTransfer ? "رفع الإيصال وإتمام الطلب" : "تأكيد الطلب"}
     </button> : null}
   </form>;

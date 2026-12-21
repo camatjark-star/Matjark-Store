@@ -14,18 +14,21 @@ type CheckoutAddress = {
 export function CheckoutAddressSelector({
   addresses,
   fallbackPhone,
+  selectedAddressId,
+  onAddressChange,
 }: {
   addresses: CheckoutAddress[];
   fallbackPhone: string;
+  selectedAddressId: string;
+  onAddressChange: (addressId: string) => void;
 }) {
   const initialAddress = addresses.find((address) => address.is_default) ?? addresses[0];
-  const [selectedAddressId, setSelectedAddressId] = useState(initialAddress?.id ?? "");
   const [phone, setPhone] = useState(initialAddress?.phone || fallbackPhone);
 
   return <>
     {addresses.length ? <div className="mt-3 grid gap-2">{addresses.map((address) => <label key={address.id} className="flex cursor-pointer items-start gap-3 rounded-xl border border-[var(--line)] p-3">
       <input required type="radio" name="address_id" value={address.id} checked={selectedAddressId === address.id} onChange={() => {
-        setSelectedAddressId(address.id);
+        onAddressChange(address.id);
         setPhone(address.phone || fallbackPhone);
       }} className="mt-1 accent-[#f7941d]" />
       <span><b>{address.label}</b><span className="block text-sm text-[var(--muted)]">{address.line1}، {address.city}</span><span className="mt-1 block text-sm" dir="ltr">{address.phone || fallbackPhone || "لا يوجد رقم هاتف محفوظ"}</span></span>

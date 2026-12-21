@@ -2,9 +2,12 @@ import { test, expect, type Page } from "@playwright/test";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { createHmac, randomUUID } from "node:crypto";
 import { PDFDocument, StandardFonts } from "pdf-lib";
+import sharp from "sharp";
 
 let admin:SupabaseClient;
-let fixtures:{prefix:string;password:string;customer:{id:string;email:string};merchant:{id:string;email:string};staff:{id:string;email:string};vendorId:string;otherVendorId:string;categoryId:string;otherProductName:string;orderId:string;invoiceId:string;retryOrderId:string;retryPaymentId:string;backfillOrderId:string;adminTicketSubject:string};
+let viewerProductFixtureId:string|null=null;
+const viewerImageFixturePaths:string[]=[];
+let fixtures:{prefix:string;password:string;customer:{id:string;email:string};merchant:{id:string;email:string};staff:{id:string;email:string};vendorId:string;otherVendorId:string;categoryId:string;otherProductName:string;viewerProductName:string;viewerProductSlug:string;orderId:string;invoiceId:string;retryOrderId:string;retryPaymentId:string;backfillOrderId:string;adminTicketSubject:string};
 
 async function noError(error:{message:string}|null, label:string){if(error)throw new Error(`${label}: ${error.message}`);}
 async function user(role:"customer"|"vendor"|"admin",prefix:string,password:string){
@@ -70,6 +73,15 @@ test.beforeAll(async()=>{
   const categoryId=randomUUID();noError((await admin.from("categories").insert({id:categoryId,name:{ar:"Product tests",en:"Product tests"},slug:`e2e-${randomUUID()}`,is_active:true})).error,"create browser category");
   noError((await admin.from("vendor_categories").insert([{vendor_id:vendorId,category_id:categoryId},{vendor_id:otherVendorId,category_id:categoryId}])).error,"assign category to isolated stores");
   const otherProductName=`Other Store Product ${prefix}`;noError((await admin.from("products").insert({vendor_id:otherVendorId,category_id:categoryId,name:{ar:otherProductName,en:otherProductName},description:{ar:"",en:""},price:9,stock_quantity:2,sku:`OTHER-${prefix}`,barcode:`OTHER${randomUUID().slice(0,8)}`,slug:`other-${randomUUID()}`})).error,"seed second-store product");
+  const viewerProductName=`Gallery Product ${prefix}`;const viewerProductSlug=`gallery-${randomUUID()}`;const galleryImages:string[]=[];
+  for(const [index,color] of [[0,{r:245,g:148,b:29,alpha:1}],[1,{r:48,g:88,b:130,alpha:1}]] as const){
+    const path=`${prefix}/viewer-${index}.png`;const bytes=await sharp({create:{width:96,height:72,channels:4,background:color}}).png().toBuffer();
+    noError((await admin.storage.from("product-media").upload(path,bytes,{contentType:"image/png",cacheControl:"300",upsert:false})).error,`upload viewer image ${index+1}`);
+    viewerImageFixturePaths.push(path);
+    galleryImages.push(admin.storage.from("product-media").getPublicUrl(path).data.publicUrl);
+  }
+  const viewerProduct=await admin.from("products").insert({vendor_id:vendorId,category_id:categoryId,name:{ar:viewerProductName,en:viewerProductName},description:{ar:"",en:""},price:29,stock_quantity:2,sku:`GALLERY-${prefix}`,barcode:`GALLERY${randomUUID().slice(0,8)}`,slug:viewerProductSlug,images:galleryImages}).select("id").single();
+  noError(viewerProduct.error,"seed product image viewer fixture");if(!viewerProduct.data)throw new Error("Image viewer product fixture was not created.");viewerProductFixtureId=viewerProduct.data.id;
   noError((await admin.from("staff_permission_grants").insert(["catalog.manage","commissions.manage","support.manage","settlements.manage","payments.manage","orders.manage","notifications.manage"].map(permission_key=>({profile_id:staff.id,permission_key})))).error,"grant scoped staff permissions");
   noError((await admin.from("notification_preferences").upsert({user_id:customer.id,category:"marketing_offers",push_enabled:true,marketing_consent:true},{onConflict:"user_id,category"})).error,"opt in the customer to marketing notifications");
   const order=await makeOrder(customer.id,vendorId);const retryOrder=await makeOrder(customer.id,vendorId);
@@ -80,10 +92,43 @@ test.beforeAll(async()=>{
   const adminTicket=await admin.from("support_tickets").insert({requester_id:customer.id,requester_role:"customer",subject:adminTicketSubject,category:"orders"}).select("id").single();noError(adminTicket.error,"seed admin support review ticket");
   if(!adminTicket.data)throw new Error("Support review ticket was not created.");
   noError((await admin.from("support_messages").insert({ticket_id:adminTicket.data.id,author_id:customer.id,body:"Please review this seeded support request."})).error,"seed support message");
-  fixtures={prefix,password,customer,merchant,staff,vendorId,otherVendorId,categoryId,otherProductName,orderId:order.id,invoiceId:order.invoiceId,retryOrderId:retryOrder.id,retryPaymentId:retryOrder.paymentId,backfillOrderId,adminTicketSubject};
+  fixtures={prefix,password,customer,merchant,staff,vendorId,otherVendorId,categoryId,otherProductName,viewerProductName,viewerProductSlug,orderId:order.id,invoiceId:order.invoiceId,retryOrderId:retryOrder.id,retryPaymentId:retryOrder.paymentId,backfillOrderId,adminTicketSubject};
+});
+
+test.afterAll(async()=>{
+  if(!admin)return;
+  if(viewerProductFixtureId)noError((await admin.from("products").delete().eq("id",viewerProductFixtureId)).error,"remove product image viewer fixture");
+  if(viewerImageFixturePaths.length)noError((await admin.storage.from("product-media").remove(viewerImageFixturePaths)).error,"remove product image viewer storage fixtures");
 });
 
 test.beforeEach(async({page})=>{await page.emulateMedia({reducedMotion:"reduce"});});
+
+test("customer opens, navigates, zooms, and closes the watermarked product image viewer",async({page})=>{
+  await page.goto(`/products/${fixtures.viewerProductSlug}`);
+  const opener=page.getByRole("button",{name:"فتح الصورة بحجم كبير"});
+  await expect(opener).toBeVisible();
+  await opener.click();
+  const dialog=page.getByRole("dialog",{name:/عارض صور المنتج/});
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(dialog.locator("img")).toHaveAttribute("alt",`${fixtures.viewerProductName} · 2 / 2`);
+  await page.keyboard.press("Shift+=");
+  await expect(dialog.locator('[aria-live="polite"].sr-only')).toHaveText("مستوى التكبير 150 بالمئة");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(opener).toBeFocused();
+});
+
+test("product image viewer remains usable when its image request fails",async({page})=>{
+  await page.route("**/api/product-images/**",(route)=>route.abort());
+  await page.goto(`/products/${fixtures.viewerProductSlug}`);
+  const opener=page.getByRole("button",{name:"فتح الصورة بحجم كبير"});
+  await expect(opener).toBeVisible();
+  await opener.click();
+  await expect(page.getByRole("dialog").getByRole("img",{name:"تعذر تحميل الصورة"})).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+});
 
 test("customer signs in, manages orders, opens support, uploads a file, and downloads an archived invoice",async({page,baseURL})=>{
   await login(page,fixtures.customer.email,fixtures.password);
