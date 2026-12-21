@@ -9,7 +9,6 @@ import { getThemePreference } from "@/lib/theme";
 import { NavigationScrollManager } from "@/components/navigation-scroll-manager";
 
 const googleTagManagerId = "GTM-NBQTG8ZQ";
-const googleSiteVerification = process.env.GOOGLE_SITE_VERIFICATION || "3hbSzkVckMTl7icKq0uh8BE_YjgfEM_YHbteszl5KtY";
 
 export async function generateMetadata(): Promise<Metadata> {
   const platform = await getPublicPlatformSettings();

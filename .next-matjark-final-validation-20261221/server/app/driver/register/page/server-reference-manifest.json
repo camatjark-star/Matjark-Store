@@ -1,0 +1,25 @@
+{
+  "node": {
+    "4078e9a3c1938c48ca8cc2c1cd548516ee7eb7bc04": {
+      "workers": {
+        "app/driver/register/page": {
+          "moduleId": 46340,
+          "async": false
+        }
+      },
+      "exportedName": "refreshCurrentPage",
+      "filename": "src/app/actions.ts"
+    },
+    "403cfc0b9f44ae4934eb1e3a78c9fa995bcdf43175": {
+      "workers": {
+        "app/driver/register/page": {
+          "moduleId": 46340,
+          "async": false
+        }
+      },
+      "exportedName": "submitDriverApplication",
+      "filename": "src/app/actions.ts"
+    }
+  },
+  "edge": {}
+}

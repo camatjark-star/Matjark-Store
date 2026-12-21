@@ -1,0 +1,15 @@
+{
+  "node": {
+    "4078e9a3c1938c48ca8cc2c1cd548516ee7eb7bc04": {
+      "workers": {
+        "app/driver/(portal)/history/page": {
+          "moduleId": 25151,
+          "async": false
+        }
+      },
+      "exportedName": "refreshCurrentPage",
+      "filename": "src/app/actions.ts"
+    }
+  },
+  "edge": {}
+}

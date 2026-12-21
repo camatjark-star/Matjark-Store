@@ -1,0 +1,55 @@
+{
+  "node": {
+    "4078e9a3c1938c48ca8cc2c1cd548516ee7eb7bc04": {
+      "workers": {
+        "app/admin/categories/page": {
+          "moduleId": 58973,
+          "async": false
+        }
+      },
+      "exportedName": "refreshCurrentPage",
+      "filename": "src/app/actions.ts"
+    },
+    "4098c44a2890514866ede774802e26e1a9c280a1f5": {
+      "workers": {
+        "app/admin/categories/page": {
+          "moduleId": 58973,
+          "async": false
+        }
+      },
+      "exportedName": "deleteCategory",
+      "filename": "src/app/actions.ts"
+    },
+    "403be603e9f8808cea1d21ab898fca58ba7dd43293": {
+      "workers": {
+        "app/admin/categories/page": {
+          "moduleId": 58973,
+          "async": false
+        }
+      },
+      "exportedName": "saveCategory",
+      "filename": "src/app/actions.ts"
+    },
+    "40fc0813683274ab54012563b39985259201c2010a": {
+      "workers": {
+        "app/admin/categories/page": {
+          "moduleId": 58973,
+          "async": false
+        }
+      },
+      "exportedName": "setCategoryStatus",
+      "filename": "src/app/actions.ts"
+    },
+    "40debc19c6b86403fcb6f17615d72dc4bacea9628a": {
+      "workers": {
+        "app/admin/categories/page": {
+          "moduleId": 58973,
+          "async": false
+        }
+      },
+      "exportedName": "updateCategory",
+      "filename": "src/app/actions.ts"
+    }
+  },
+  "edge": {}
+}

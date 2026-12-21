@@ -1,0 +1,20 @@
+User-Agent: *
+Allow: /
+Disallow: /account
+Disallow: /merchant
+Disallow: /admin
+Disallow: /cart
+Disallow: /checkout
+Disallow: /login
+Disallow: /register
+Disallow: /forgot-password
+Disallow: /reset-password
+Disallow: /notifications
+Disallow: /orders
+Disallow: /favorites
+Disallow: /search
+Disallow: /used-market/my-listings
+Disallow: /used-market/inquiries
+Disallow: /used-market/new
+
+Sitemap: https://matjark.store/sitemap.xml

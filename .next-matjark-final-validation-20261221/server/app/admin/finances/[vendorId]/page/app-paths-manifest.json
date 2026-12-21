@@ -1,0 +1,3 @@
+{
+  "/admin/finances/[vendorId]/page": "app/admin/finances/[vendorId]/page.js"
+}

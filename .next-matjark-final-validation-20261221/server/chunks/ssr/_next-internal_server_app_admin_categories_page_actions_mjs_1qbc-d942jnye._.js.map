@@ -1,0 +1,7 @@
+{
+  "version": 3,
+  "sources": [],
+  "sections": [
+    {"offset": {"line": 0, "column": 39}, "map": {"version":3,"sources":["../../../../.next-internal/server/app/admin/categories/page/actions.mjs%20%28server%20actions%20loader%29"],"sourcesContent":["export {refreshCurrentPage as '4078e9a3c1938c48ca8cc2c1cd548516ee7eb7bc04'} from 'ACTIONS_MODULE0'\nexport {deleteCategory as '4098c44a2890514866ede774802e26e1a9c280a1f5'} from 'ACTIONS_MODULE0'\nexport {saveCategory as '403be603e9f8808cea1d21ab898fca58ba7dd43293'} from 'ACTIONS_MODULE0'\nexport {setCategoryStatus as '40fc0813683274ab54012563b39985259201c2010a'} from 'ACTIONS_MODULE0'\nexport {updateCategory as '40debc19c6b86403fcb6f17615d72dc4bacea9628a'} from 'ACTIONS_MODULE0'\n"],"names":[],"mappings":"AAAA,IAAA,EAAA,EAAA,CAAA,CAAA"}},
+    {"offset": {"line": 0, "column": 303}, "map": {"version":3,"sources":[],"names":[],"mappings":"A"}}]
+}

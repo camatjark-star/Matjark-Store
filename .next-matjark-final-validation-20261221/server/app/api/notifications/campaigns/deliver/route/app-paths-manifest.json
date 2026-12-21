@@ -1,0 +1,3 @@
+{
+  "/api/notifications/campaigns/deliver/route": "app/api/notifications/campaigns/deliver/route.js"
+}
