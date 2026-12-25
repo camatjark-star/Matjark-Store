@@ -1,0 +1,25 @@
+{
+  "node": {
+    "40c7171f975150aa6dca2f541a7905aa5c37877509": {
+      "workers": {
+        "app/merchant/products/new/page": {
+          "moduleId": 72415,
+          "async": false
+        }
+      },
+      "exportedName": "refreshCurrentPage",
+      "filename": "src/app/actions.ts"
+    },
+    "403bf570700249bed831e52b876b0d17f58b7cbe22": {
+      "workers": {
+        "app/merchant/products/new/page": {
+          "moduleId": 72415,
+          "async": false
+        }
+      },
+      "exportedName": "saveMerchantProduct",
+      "filename": "src/app/actions.ts"
+    }
+  },
+  "edge": {}
+}

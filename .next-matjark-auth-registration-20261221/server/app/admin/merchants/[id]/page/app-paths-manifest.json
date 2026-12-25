@@ -1,0 +1,3 @@
+{
+  "/admin/merchants/[id]/page": "app/admin/merchants/[id]/page.js"
+}

@@ -13,6 +13,7 @@ const config = [
     ".next-local-audit/**",
     ".next-perf-diagnosis-*/**",
     ".next-final-audit-*/**",
+    ".next-matjark-*/**",
     "out/**",
     "build/**",
     "next-env.d.ts",

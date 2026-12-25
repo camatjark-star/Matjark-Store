@@ -8,6 +8,8 @@ import { createClient } from "@/lib/supabase/browser";
 export function CartLink({ userId, initialCount }: { userId: string | null; initialCount: number }) {
   const [count, setCount] = useState(initialCount);
   const requestInFlight = useRef(false);
+  const refreshQueued = useRef(false);
+  const requestVersion = useRef(0);
   const hasMounted = useRef(false);
 
   useEffect(() => {
@@ -17,8 +19,13 @@ export function CartLink({ userId, initialCount }: { userId: string | null; init
         setCount(0);
         return;
       }
-      if (requestInFlight.current || !navigator.onLine || document.visibilityState === "hidden") return;
+      if (!navigator.onLine || document.visibilityState === "hidden") return;
+      if (requestInFlight.current) {
+        refreshQueued.current = true;
+        return;
+      }
       requestInFlight.current = true;
+      const version = ++requestVersion.current;
       try {
         const db = createClient();
         const { data, error } = await db.from("cart_items").select("quantity,carts!inner(user_id)").eq("carts.user_id", userId);
@@ -27,18 +34,24 @@ export function CartLink({ userId, initialCount }: { userId: string | null; init
           const quantity = Number(item.quantity);
           return total + (Number.isSafeInteger(quantity) && quantity > 0 ? quantity : 0);
         }, 0);
-        if (active) setCount(nextCount);
+        if (active && version === requestVersion.current) setCount(nextCount);
       } catch (error) {
         if (active) console.warn("Could not refresh the customer cart count.", error);
       } finally {
         requestInFlight.current = false;
+        if (active && refreshQueued.current) {
+          refreshQueued.current = false;
+          void refresh();
+        }
       }
     };
     const refreshOnVisible = () => {
       if (document.visibilityState === "visible") void refresh();
     };
-    const refreshAfterCartChange = () => void refresh();
-
+    const refreshAfterCartChange = () => {
+      requestVersion.current += 1;
+      void refresh();
+    };
     if (hasMounted.current) void refresh();
     hasMounted.current = true;
     window.addEventListener("focus", refreshAfterCartChange);

@@ -16,6 +16,7 @@ type MapData = {
   dropoffAddress: string | null;
   driverLocation: DriverLocation | null;
   route: MapsRoute | null;
+  status?: string;
   routeOrigin?: Coordinates;
   routeUnavailable?: boolean;
   message?: string;
@@ -82,6 +83,8 @@ export function OrderDeliveryMap({ orderId, allowDriverLocation = false, shareLo
   const mapRef = useRef<InstanceType<LoadedMap["Map"]> | null>(null);
   const mapsRef = useRef<LoadedMap | null>(null);
   const markersRef = useRef<{ pickup?: Marker; dropoff?: Marker; driver?: Marker }>({});
+  const currentDeviceAccuracyCircleRef = useRef<InstanceType<LoadedMap["Circle"]> | null>(null);
+  const currentDeviceDotRef = useRef<InstanceType<LoadedMap["Circle"]> | null>(null);
   const lineRef = useRef<Polyline | null>(null);
   const routeRequestRef = useRef<Promise<MapData> | null>(null);
   const watchRef = useRef<number | null>(null);
@@ -92,6 +95,9 @@ export function OrderDeliveryMap({ orderId, allowDriverLocation = false, shareLo
   const [message, setMessage] = useState("");
   const [sharing, setSharing] = useState(false);
   const [mapReady, setMapReady] = useState(false);
+  const [mapType, setMapType] = useState<"roadmap" | "satellite">("roadmap");
+  const [locating, setLocating] = useState(false);
+  const [deviceLocated, setDeviceLocated] = useState(false);
   const online = useSyncExternalStore(subscribeOnline, getOnlineSnapshot, getServerOnlineSnapshot);
   const dataLoaded = data !== null;
   const [attempt, setAttempt] = useState(0);
@@ -112,6 +118,10 @@ export function OrderDeliveryMap({ orderId, allowDriverLocation = false, shareLo
     lineRef.current?.setMap(null);
     Object.values(markersRef.current).forEach((marker) => marker?.setMap(null));
     markersRef.current = {};
+    currentDeviceAccuracyCircleRef.current?.setMap(null);
+    currentDeviceDotRef.current?.setMap(null);
+    currentDeviceAccuracyCircleRef.current = null;
+    currentDeviceDotRef.current = null;
     mapRef.current = null;
     Promise.all([fetchRoute(orderId), loadGoogleMaps()])
       .then(([next, maps]) => {
@@ -123,6 +133,7 @@ export function OrderDeliveryMap({ orderId, allowDriverLocation = false, shareLo
         const map = new maps.Map(elementRef.current, {
           center: initial ? { lat: initial.latitude, lng: initial.longitude } : fallback,
           zoom: initial ? 13 : 6,
+          mapTypeId: "roadmap",
           mapTypeControl: false,
           streetViewControl: false,
           fullscreenControl: true,
@@ -130,6 +141,7 @@ export function OrderDeliveryMap({ orderId, allowDriverLocation = false, shareLo
         });
         mapRef.current = map;
         mapsRef.current = maps;
+        setMapType("roadmap");
         markersRef.current.pickup = next.pickup ? new maps.Marker({ map, position: { lat: next.pickup.latitude, lng: next.pickup.longitude }, title: `الاستلام: ${next.pickupLabel}`, label: "م" }) : undefined;
         markersRef.current.dropoff = next.dropoff ? new maps.Marker({ map, position: { lat: next.dropoff.latitude, lng: next.dropoff.longitude }, title: "عنوان التسليم", label: "ت" }) : undefined;
         markersRef.current.driver = next.driverLocation ? new maps.Marker({ map, position: { lat: next.driverLocation.latitude, lng: next.driverLocation.longitude }, title: "موقع السائق", label: "س" }) : undefined;
@@ -147,6 +159,10 @@ export function OrderDeliveryMap({ orderId, allowDriverLocation = false, shareLo
     return () => {
       active = false;
       if (watchRef.current !== null) navigator.geolocation?.clearWatch(watchRef.current);
+      currentDeviceAccuracyCircleRef.current?.setMap(null);
+      currentDeviceDotRef.current?.setMap(null);
+      currentDeviceAccuracyCircleRef.current = null;
+      currentDeviceDotRef.current = null;
       routeRequestRef.current = null;
     };
   }, [attempt, orderId]);
@@ -239,10 +255,56 @@ export function OrderDeliveryMap({ orderId, allowDriverLocation = false, shareLo
     }, (error) => { setMessage(geolocationError(error)); stopSharing(); }, { enableHighAccuracy: true, maximumAge: 5_000, timeout: 20_000 });
   }, [orderId, refreshRoute, stopSharing]);
 
+  const locateDevice = useCallback(() => {
+    if (!navigator.geolocation) { setMessage("هذا المتصفح لا يدعم تحديد الموقع."); return; }
+    setLocating(true);
+    setMessage("");
+    navigator.geolocation.getCurrentPosition((position) => {
+      const point = { lat: position.coords.latitude, lng: position.coords.longitude };
+      const map = mapRef.current;
+      const maps = mapsRef.current;
+      if (map && maps) {
+        map.setCenter(point);
+        map.setZoom(15);
+        const accuracyRadius = Math.max(25, Math.min(position.coords.accuracy || 50, 1_000));
+        if (currentDeviceAccuracyCircleRef.current) {
+          currentDeviceAccuracyCircleRef.current.setCenter(point);
+          currentDeviceAccuracyCircleRef.current.setRadius(accuracyRadius);
+        } else currentDeviceAccuracyCircleRef.current = new maps.Circle({ map, center: point, radius: accuracyRadius, strokeColor: "#4285f4", strokeOpacity: 0.24, strokeWeight: 1, fillColor: "#4285f4", fillOpacity: 0.12, clickable: false, zIndex: 10 });
+        if (currentDeviceDotRef.current) currentDeviceDotRef.current.setCenter(point);
+        else currentDeviceDotRef.current = new maps.Circle({ map, center: point, radius: 18, strokeColor: "#ffffff", strokeOpacity: 1, strokeWeight: 2, fillColor: "#4285f4", fillOpacity: 1, clickable: false, zIndex: 11 });
+        setDeviceLocated(true);
+      }
+      setLocating(false);
+    }, (error) => {
+      setMessage(geolocationError(error));
+      setLocating(false);
+    }, { enableHighAccuracy: true, maximumAge: 30_000, timeout: 15_000 });
+  }, []);
+
+  const setMapStyle = useCallback((next: "roadmap" | "satellite") => {
+    setMapType(next);
+    mapRef.current?.setMapTypeId(next);
+  }, []);
+
+  const navigationTarget = data?.status === "ready" ? data.pickup : data?.dropoff;
+  const navigationOrigin = data?.driverLocation;
+  const googleMapsHref = navigationTarget
+    ? `https://www.google.com/maps/dir/?api=1${navigationOrigin ? `&origin=${navigationOrigin.latitude},${navigationOrigin.longitude}` : ""}&destination=${navigationTarget.latitude},${navigationTarget.longitude}&travelmode=driving`
+    : null;
   return <section className="grid gap-3">
     {loading ? <div className="grid h-72 place-items-center rounded-2xl border border-[var(--line)] bg-[var(--surface)] text-sm text-[var(--muted)]" role="status">جارٍ تحميل بيانات التوصيل والخريطة…</div> : null}
-    {!loading ? <div ref={elementRef} className="h-[330px] w-full overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] sm:h-[420px]" aria-label="خريطة مسار التوصيل" /> : null}
+    {!loading ? <>
+      <div className="flex flex-wrap items-center gap-2" aria-label="أدوات الخريطة">
+        <button type="button" onClick={() => setMapStyle("roadmap")} aria-pressed={mapType === "roadmap"} disabled={!mapReady} className={`min-h-10 rounded-xl border px-3 py-2 text-sm font-bold disabled:opacity-50 ${mapType === "roadmap" ? "border-[var(--brand-orange)] bg-orange-50 text-orange-900" : "border-[var(--line)] bg-white"}`}>الخريطة</button>
+        <button type="button" onClick={() => setMapStyle("satellite")} aria-pressed={mapType === "satellite"} disabled={!mapReady} className={`min-h-10 rounded-xl border px-3 py-2 text-sm font-bold disabled:opacity-50 ${mapType === "satellite" ? "border-[var(--brand-orange)] bg-orange-50 text-orange-900" : "border-[var(--line)] bg-white"}`}>القمر الصناعي</button>
+        <button type="button" onClick={locateDevice} disabled={!mapReady || locating} className="min-h-10 rounded-xl bg-[var(--brand-orange)] px-3 py-2 text-sm font-bold text-white disabled:opacity-50">{locating ? "جارٍ تحديد الموقع…" : "موقعي الآن"}</button>
+      </div>
+      <div ref={elementRef} className="h-[330px] w-full overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] sm:h-[420px]" aria-label="خريطة مسار التوصيل" />
+      {deviceLocated ? <p className="flex items-center gap-2 text-xs text-[var(--muted)]"><span className="inline-block h-3 w-3 rounded-full border-2 border-white bg-blue-500 shadow" aria-hidden="true"/>النقطة الزرقاء: موقع هذا الجهاز على هذه الخريطة فقط؛ لم تتم مشاركته.</p> : null}
+    </> : null}
     {data?.route ? <div className="flex flex-wrap gap-x-5 gap-y-1 rounded-xl bg-[var(--surface)] p-3 text-sm"><span><b>المسافة عبر الطريق:</b> {formatDistance(data.route.distanceMeters)}</span><span><b>وقت الوصول المتوقع:</b> {formatDuration(data.route.durationSeconds)}</span></div> : null}
+    {googleMapsHref ? <a href={googleMapsHref} target="_blank" rel="noreferrer" className="inline-flex min-h-11 w-fit items-center rounded-xl border border-[var(--line)] px-4 py-2 text-sm font-bold hover:border-[var(--brand-orange)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-orange)]">فتح الاتجاهات في خرائط Google إلى {data?.status === "ready" ? "المتجر" : "العميل"}</a> : null}
     {data?.pickupAddress ? <p className="text-xs text-[var(--muted)]">الاستلام: {data.pickupLabel} · {data.pickupAddress}</p> : null}
     {data?.dropoffAddress ? <p className="text-xs text-[var(--muted)]">التسليم: {data.dropoffAddress}</p> : null}
     {!online ? <p role="alert" className="rounded-xl bg-orange-50 p-3 text-sm text-orange-900">لا يوجد اتصال بالإنترنت. ستظهر آخر بيانات محملة حتى عودة الشبكة.</p> : null}

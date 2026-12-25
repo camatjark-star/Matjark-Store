@@ -21,6 +21,13 @@ if (process.env.NODE_ENV !== "production" && localSupabaseUrl) {
 
 const nextConfig: NextConfig = {
   distDir: process.env.MATJARK_NEXT_DIST_DIR || ".next",
+  turbopack: {
+    rules: {
+      "*.css": {
+        loaders: ["@tailwindcss/turbopack"],
+      },
+    },
+  },
   serverExternalPackages: ["tesseract.js", "tesseract.js-core", "@napi-rs/canvas", "@tesseract.js-data/ara", "@tesseract.js-data/eng"],
   outputFileTracingIncludes: {
     "/api/admin/products/import/preview": importRuntimeFiles,

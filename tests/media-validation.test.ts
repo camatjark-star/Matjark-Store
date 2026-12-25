@@ -36,6 +36,15 @@ test("resizes uploaded images to bounded WebP without increasing stored size", a
   assert.ok(result.storedBytes <= result.originalBytes);
 });
 
+test("supports compact thumbnail limits for category uploads", async () => {
+  const source = await sharp({ create: { width: 1800, height: 1200, channels: 3, background: { r: 180, g: 70, b: 30 } } }).png().toBuffer();
+  const result = await optimizeUploadedImage(source, { maxDimension: 384, quality: 78 });
+  const metadata = await sharp(result.bytes).metadata();
+  assert.equal(result.mime, "image/webp");
+  assert.ok(metadata.width! <= 384 && metadata.height! <= 384);
+  assert.ok(result.storedBytes < result.originalBytes);
+});
+
 test("preserves payment QR image bytes to avoid lossy compression artifacts", async () => {
   const source = await sharp({ create: { width: 256, height: 256, channels: 3, background: "white" } })
     .png()

@@ -9,6 +9,7 @@ const documentTypes = [
   { key: "profile_photo", label: "صورة شخصية حديثة", accept: "image/jpeg,image/png,image/webp" },
   { key: "national_id", label: "بطاقة الرقم القومي", accept: "image/jpeg,image/png,image/webp,application/pdf" },
   { key: "driving_license", label: "رخصة القيادة", accept: "image/jpeg,image/png,image/webp,application/pdf" },
+  { key: "vehicle_license", label: "رخصة المركبة", accept: "image/jpeg,image/png,image/webp,application/pdf" },
 ] as const;
 
 type Props = { userId: string; email: string; applicationId?: string; initial?: { full_name: string; phone: string; governorate: string; district: string; home_address: string; vehicle_type: string; vehicle_model: string; plate_number: string; work_areas: string[] } };

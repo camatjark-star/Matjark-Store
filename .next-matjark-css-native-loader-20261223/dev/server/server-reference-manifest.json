@@ -1,0 +1,16 @@
+{
+  "node": {
+    "40f19c66f48835a271b2b224e619fb8dec5e9f2681": {
+      "workers": {
+        "app/page": {
+          "moduleId": "[project]/.next-internal/server/app/page/actions.mjs { ACTIONS_MODULE0 => \"[project]/src/app/actions.ts [app-rsc] (ecmascript)\" } [app-rsc] (server actions loader, ecmascript)",
+          "async": false
+        }
+      },
+      "filename": "src/app/actions.ts",
+      "exportedName": "refreshCurrentPage"
+    }
+  },
+  "edge": {},
+  "encryptionKey": "HfRpNs8AIHGW4kMy2DX5yve2DHDl3UtNOC81hyfdBH8="
+}

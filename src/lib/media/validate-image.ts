@@ -12,7 +12,7 @@ export async function validateUploadedImage(bytes: Uint8Array) {
   return { mime: detected.mime, extension: detected.ext };
 }
 
-export async function optimizeUploadedImage(bytes: Buffer, { preserveOriginal = false }: { preserveOriginal?: boolean } = {}) {
+export async function optimizeUploadedImage(bytes: Buffer, { preserveOriginal = false, maxDimension = 1600, quality = 82 }: { preserveOriginal?: boolean; maxDimension?: number; quality?: number } = {}) {
   if (!bytes.byteLength || bytes.byteLength > MAX_UPLOAD_IMAGE_BYTES) throw new Error("file_size");
   const sourceType = await fileTypeFromBuffer(bytes);
   if (!sourceType || !OPTIMIZABLE_IMAGE_MIMES.has(sourceType.mime)) throw new Error("unsupported_image");
@@ -25,8 +25,8 @@ export async function optimizeUploadedImage(bytes: Buffer, { preserveOriginal = 
   }
   const webp = await sharp(bytes, { limitInputPixels: 64_000_000 })
     .rotate()
-    .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
-    .webp({ quality: 82, effort: 4 })
+    .resize({ width: maxDimension, height: maxDimension, fit: "inside", withoutEnlargement: true })
+    .webp({ quality, effort: 4 })
     .toBuffer();
   if (webp.byteLength >= bytes.byteLength) {
     return { bytes, mime: sourceType.mime, extension: sourceType.ext, originalBytes: bytes.byteLength, storedBytes: bytes.byteLength };

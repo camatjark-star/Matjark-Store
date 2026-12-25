@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { requireAdminPermission } from "@/lib/auth";
 import { displayText } from "@/lib/localization";
 import { StoresManagement, type StoreRow, type StoreStats } from "@/components/admin/stores-management";
@@ -96,5 +97,9 @@ export default async function AdminStoresPage({ searchParams }: { searchParams: 
 
   return error ? (
     <p role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">تعذر تحميل المتاجر. راجع الصلاحيات وترحيلات قاعدة البيانات.</p>
-  ) : <StoresManagement stores={rows} stats={stats} page={safePage} pageSize={pageSize} totalPages={totalPages} canDelete={profile.role === "super_admin"} notice={notice} />;
+  ) : (
+    <Suspense fallback={<div className="min-h-[24rem] animate-pulse rounded-2xl bg-[var(--surface)]" aria-label="جاري تحميل إدارة المتاجر" />}>
+      <StoresManagement stores={rows} stats={stats} page={safePage} pageSize={pageSize} totalPages={totalPages} canDelete={profile.role === "super_admin"} notice={notice} />
+    </Suspense>
+  );
 }

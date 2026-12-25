@@ -1,0 +1,3 @@
+{
+  "/api/admin/stores/bulk-status/route": "app/api/admin/stores/bulk-status/route.js"
+}

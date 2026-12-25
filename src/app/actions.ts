@@ -323,8 +323,8 @@ function orderStatusRedirect(form: FormData, role: "admin" | "merchant", orderId
 }
 
 async function orderHasAssignedDriver(db: Awaited<ReturnType<typeof createClient>>, orderId: string) {
-  const { data, error } = await db.from("orders").select("driver_id").eq("id", orderId).maybeSingle();
-  return !error && Boolean(data?.driver_id);
+  const { data, error } = await db.from("orders").select("driver_id,store_driver_id").eq("id", orderId).maybeSingle();
+  return !error && Boolean(data?.driver_id || data?.store_driver_id);
 }
 
 export async function updateMerchantOrderStatus(form: FormData) {
@@ -971,6 +971,7 @@ export async function saveAppSetting(form: FormData) {
   if (typeof value === "number" && key === "commissions.platform_rate" && value > 100) redirect(`/admin/settings?tab=${tab}&error=save`);
   if (key === "shipping.delivery_fee_mode" && (typeof value !== "string" || !["single_per_order", "per_store"].includes(value))) redirect(`/admin/settings?tab=${tab}&error=save`);
   if (key === "delivery.merchant_driver_management_enabled" && typeof value !== "boolean") redirect(`/admin/settings?tab=shipping&error=save`);
+  if (key === "delivery.platform_offer_timeout_seconds" && (typeof value !== "number" || !Number.isInteger(value) || value < 15 || value > 180)) redirect(`/admin/settings?tab=shipping&error=save`);
   if (key === "shipping.paid_by" && (typeof value !== "string" || !["customer", "platform", "merchant"].includes(value))) redirect(`/admin/settings?tab=${tab}&error=save`);
   if (["shipping.eta_days_min", "shipping.eta_days_max", "shipping.max_orders_per_day"].includes(key)
     && (typeof value !== "number" || !Number.isInteger(value) || value < 0)) redirect(`/admin/settings?tab=${tab}&error=save`);
@@ -1964,9 +1965,9 @@ export async function submitDriverApplication(form: FormData): Promise<{ ok: tru
     return { ok: false, reason: "invalid" };
   }
   const uploadedDocuments = documents as Array<{ document_type?: unknown; storage_path?: unknown; content_type?: unknown; file_size_bytes?: unknown }>;
-  const requiredDocumentTypes = new Set(["profile_photo", "national_id", "driving_license"]);
+  const requiredDocumentTypes = new Set(["profile_photo", "national_id", "driving_license", "vehicle_license"]);
   const validatedDocuments: Array<{ storage_path: string; content_type: string; file_size_bytes: number }> = [];
-  if (uploadedDocuments.length !== 3) return { ok: false, reason: "documents" };
+  if (uploadedDocuments.length !== 4) return { ok: false, reason: "documents" };
   for (const document of uploadedDocuments) {
     if (typeof document.document_type !== "string" || !requiredDocumentTypes.delete(document.document_type)
       || typeof document.storage_path !== "string" || !document.storage_path.startsWith(`${user.id}/${applicationId}/`)
@@ -2014,8 +2015,13 @@ export async function reviewDriverApplication(form: FormData) {
   const action = String(form.get("review_action") || "");
   const note = String(form.get("review_note") || "").trim().slice(0, 1200);
   if (!/^[0-9a-f-]{36}$/i.test(applicationId) || !["approve", "reject", "needs_info"].includes(action)) redirect("/admin/drivers?error=review");
+  if ((action === "reject" || action === "needs_info") && !note) redirect(`/admin/drivers/${applicationId}?error=review_note`);
   const { error } = await db.rpc("review_driver_application", { p_application_id: applicationId, p_action: action, p_note: note || null });
-  if (error) redirect(`/admin/drivers/${applicationId}?error=review`);
+  if (error) {
+    console.error("Driver application review failed", { code: error.code, action });
+    const errorKey = error.code === "P0002" ? "review_state" : error.code === "42501" ? "review_account" : "review";
+    redirect(`/admin/drivers/${applicationId}?error=${errorKey}`);
+  }
   revalidatePath("/admin/drivers"); revalidatePath(`/admin/drivers/${applicationId}`); revalidatePath("/driver"); revalidatePath("/driver/register");
   redirect(`/admin/drivers/${applicationId}?reviewed=1`);
 }
@@ -2057,25 +2063,114 @@ export async function setDriverPresence(form: FormData) {
 }
 
 export async function transitionDriverOrder(form: FormData) {
-  const { db } = await requireUser("/driver");
+  const { db } = await requireDriver("/driver");
   const orderId = String(form.get("order_id") || "").trim();
   const status = String(form.get("status") || "");
   if (!/^[0-9a-f-]{36}$/i.test(orderId) || !["out_for_delivery", "delivered"].includes(status)) redirect("/driver?order_error=1");
-  const { error } = await db.rpc("transition_order_status", { p_order_id: orderId, p_status: status });
+  const stage = status === "out_for_delivery" ? "picked_up" : "delivered";
+  const { error } = await db.rpc("record_driver_delivery_stage", { p_order_id: orderId, p_stage: stage });
   if (error) redirect(`/driver/orders/${orderId}?error=status`);
   revalidatePath("/driver"); revalidatePath(`/driver/orders/${orderId}`); revalidatePath(`/orders/${orderId}`); revalidatePath("/admin/drivers");
   redirect(`/driver/orders/${orderId}?updated=1`);
 }
 
-export async function assignMerchantOrderDriver(form: FormData) {
-  const { db } = await requireMerchant("/merchant/orders");
+export async function recordDriverDeliveryStage(form: FormData) {
+  const { db } = await requireDriver("/driver");
+  const orderId = String(form.get("order_id") || "").trim();
+  const stage = String(form.get("stage") || "");
+  if (!/^[0-9a-f-]{36}$/i.test(orderId) || !["arrived_store", "picked_up", "arrived_customer", "delivered"].includes(stage)) {
+    redirect("/driver?order_error=1");
+  }
+  const { error } = await db.rpc("record_driver_delivery_stage", { p_order_id: orderId, p_stage: stage });
+  if (error) redirect(`/driver/orders/${orderId}?error=stage`);
+  revalidatePath("/driver"); revalidatePath(`/driver/orders/${orderId}`); revalidatePath(`/orders/${orderId}`); revalidatePath("/admin/drivers");
+  redirect(`/driver/orders/${orderId}?updated=1`);
+}
+
+export async function saveDriverDeliveryProof(orderId: string, storagePath: string): Promise<{ ok: boolean; message: string }> {
+  const { db, user } = await requireDriver("/driver");
+  if (!/^[0-9a-f-]{36}$/i.test(orderId)
+      || !new RegExp(`^${orderId}/${user.id}/[0-9a-f-]{36}[.](jpg|png|webp)$`, "i").test(storagePath)) {
+    return { ok: false, message: "مسار صورة الإثبات غير صالح." };
+  }
+  const { error } = await db.rpc("set_driver_delivery_proof", { p_order_id: orderId, p_storage_path: storagePath });
+  if (error) {
+    console.error("Could not save driver delivery proof", { code: error.code });
+    return { ok: false, message: "تعذر حفظ إثبات التسليم لهذا الطلب. أعد المحاولة أو تواصل مع الدعم." };
+  }
+  revalidatePath(`/driver/orders/${orderId}`); revalidatePath(`/orders/${orderId}`); revalidatePath("/admin/drivers");
+  return { ok: true, message: "تم حفظ إثبات التسليم بأمان." };
+}
+
+export async function setMerchantDeliveryDriverMode(form: FormData) {
+  const { db, vendor } = await requireMerchant("/merchant/drivers");
+  const mode = String(form.get("delivery_driver_mode") || "");
+  if (!["platform", "store"].includes(mode)) redirect("/merchant/drivers?error=mode");
+  const { error } = await db.rpc("set_vendor_delivery_driver_mode", { p_vendor_id: vendor.id, p_mode: mode });
+  if (error) redirect(`/merchant/drivers?error=${error.code === "42501" ? "mode_disabled" : "mode"}`);
+  revalidatePath("/merchant/drivers"); revalidatePath("/merchant/orders");
+  redirect("/merchant/drivers?mode_updated=1");
+}
+
+export async function saveMerchantStoreDriver(form: FormData) {
+  const { db, vendor } = await requireMerchant("/merchant/drivers");
+  const driverId = String(form.get("store_driver_id") || "").trim();
+  const fullName = String(form.get("full_name") || "").trim();
+  const phone = String(form.get("phone") || "").trim();
+  const vehicleType = String(form.get("vehicle_type") || "");
+  const vehicleModel = String(form.get("vehicle_model") || "").trim();
+  const plateNumber = String(form.get("plate_number") || "").trim();
+  if ((driverId && !/^[0-9a-f-]{36}$/i.test(driverId)) || fullName.length < 2 || phone.replace(/\D/g, "").length < 7
+    || !["motorcycle", "car", "van", "bicycle", "other"].includes(vehicleType) || !vehicleModel || !plateNumber) {
+    redirect("/merchant/drivers?error=driver_fields");
+  }
+  const { error } = await db.rpc("save_vendor_store_driver", {
+    p_vendor_id: vendor.id, p_full_name: fullName, p_phone: phone, p_vehicle_type: vehicleType,
+    p_vehicle_model: vehicleModel, p_plate_number: plateNumber, p_store_driver_id: driverId || null,
+  });
+  if (error) redirect("/merchant/drivers?error=driver_save");
+  revalidatePath("/merchant/drivers");
+  redirect("/merchant/drivers?driver_saved=1");
+}
+
+export async function setMerchantStoreDriverActive(form: FormData) {
+  const { db, vendor } = await requireMerchant("/merchant/drivers");
+  const driverId = String(form.get("store_driver_id") || "").trim();
+  const isActive = String(form.get("is_active") || "") === "true";
+  if (!/^[0-9a-f-]{36}$/i.test(driverId)) redirect("/merchant/drivers?error=driver");
+  const { error } = await db.rpc("set_vendor_store_driver_active", {
+    p_vendor_id: vendor.id, p_store_driver_id: driverId, p_is_active: isActive,
+  });
+  if (error) redirect(`/merchant/drivers?error=${error.code === "23514" ? "driver_busy" : "driver"}`);
+  revalidatePath("/merchant/drivers");
+  redirect("/merchant/drivers?driver_saved=1");
+}
+
+export async function assignMerchantStoreDriver(form: FormData) {
+  const { db } = await requireMerchant("/merchant/drivers");
   const orderId = String(form.get("order_id") || "").trim();
   const driverId = String(form.get("driver_id") || "").trim();
   if (!/^[0-9a-f-]{36}$/i.test(orderId) || !/^[0-9a-f-]{36}$/i.test(driverId)) redirect("/merchant/drivers?error=driver");
-  const { error } = await db.rpc("assign_order_driver", { p_order_id: orderId, p_driver_id: driverId });
-  if (error) redirect("/merchant/drivers?error=driver");
-  revalidatePath("/merchant/drivers"); revalidatePath("/merchant/orders"); revalidatePath(`/merchant/orders/${orderId}`); revalidatePath("/driver");
+  const { error } = await db.rpc("assign_store_driver_to_order", { p_order_id: orderId, p_store_driver_id: driverId });
+  if (error) redirect(`/merchant/drivers?error=${error.code === "23505" ? "driver_busy" : "driver"}`);
+  revalidatePath("/merchant/drivers"); revalidatePath("/merchant/orders"); revalidatePath(`/merchant/orders/${orderId}`); revalidatePath(`/orders/${orderId}`);
   redirect(`/merchant/orders/${orderId}?driver_updated=1`);
+}
+
+export async function respondToPlatformDriverOffer(form: FormData) {
+  const { db } = await requireDriver("/driver/offers");
+  const offerId = String(form.get("offer_id") || "").trim();
+  const decision = String(form.get("decision") || "");
+  if (!/^[0-9a-f-]{36}$/i.test(offerId) || !["accept", "decline"].includes(decision)) redirect("/driver/offers?error=offer");
+  const { data: orderId, error } = await db.rpc("respond_to_platform_driver_offer", { p_offer_id: offerId, p_decision: decision });
+  if (error) redirect(`/driver/offers?error=${error.code === "P0002" ? "expired" : "response"}`);
+  revalidatePath("/driver/offers"); revalidatePath("/driver"); revalidatePath("/driver/orders");
+  if (decision === "accept" && orderId) {
+    revalidatePath(`/driver/orders/${orderId}`); revalidatePath(`/orders/${orderId}`);
+    redirect(`/driver/orders/${orderId}?assigned=1`);
+  }
+  if (decision === "decline") redirect("/driver/offers?declined=1");
+  redirect("/driver/offers?expired=1");
 }
 
 export async function rateDriverForOrder(form: FormData) {

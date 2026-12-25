@@ -13,3 +13,11 @@ export function normalizeStorePhone(value: string) {
 export function isValidStorePhone(value: string) {
   return storePhonePattern.test(normalizeStorePhone(value));
 }
+
+export function normalizeContactPhone(value: string) {
+  return normalizeStorePhone(value).replace(/[()\s-]/g, "");
+}
+
+export function isValidContactPhone(value: string) {
+  return /^\+?[0-9]{7,15}$/.test(normalizeContactPhone(value));
+}

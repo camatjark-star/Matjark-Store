@@ -22,7 +22,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   let safeLocationData: Record<string, unknown> | null = null;
   try {
     const addressDb = context.profile.role === "driver" ? context.serviceDb : context.db;
-    const [{ data: vendor, error: vendorError }, addressResult, trackingResult] = await Promise.all([
+    const [{ data: vendor, error: vendorError }, addressResult, trackingResult, driverPresenceResult] = await Promise.all([
       context.db.from("vendors").select("business_name,store_address,city,region,latitude,longitude").eq("id", context.order.vendor_id).maybeSingle(),
       context.order.address_id
         ? addressDb
@@ -32,8 +32,11 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
       context.order.driver_id && context.order.status === "out_for_delivery"
         ? context.db.from("delivery_tracking").select("latitude,longitude,created_at").eq("order_id", id).eq("driver_id", context.order.driver_id).order("created_at", { ascending: false }).limit(1).maybeSingle()
         : Promise.resolve({ data: null, error: null }),
+      context.profile.role === "driver" && context.order.driver_id === context.user.id && context.order.status === "ready"
+        ? context.db.from("driver_profiles").select("last_latitude,last_longitude,last_seen_at").eq("user_id", context.user.id).maybeSingle()
+        : Promise.resolve({ data: null, error: null }),
     ]);
-    if (vendorError || addressResult.error || trackingResult.error) throw new Error("MAPS_ORDER_DATA_FAILED");
+    if (vendorError || addressResult.error || trackingResult.error || driverPresenceResult.error) throw new Error("MAPS_ORDER_DATA_FAILED");
     const address = addressResult.data;
     const latestTracking = trackingResult.data;
     const locationSource = {
@@ -51,10 +54,17 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     dropoff ??= cachedLocations?.dropoff ?? null;
     let geocodingFailed = false;
     const freshTracking = latestTracking && Date.now() - new Date(latestTracking.created_at).getTime() < 45 * 60_000;
-    const driverLocation = context.order.status === "out_for_delivery" && freshTracking
+    const trackingLocation = context.order.status === "out_for_delivery" && freshTracking
       && isValidCoordinates({ latitude: Number(latestTracking.latitude), longitude: Number(latestTracking.longitude) })
       ? { latitude: Number(latestTracking.latitude), longitude: Number(latestTracking.longitude), updatedAt: latestTracking.created_at }
       : null;
+    const presence = driverPresenceResult.data;
+    const freshPresence = presence?.last_seen_at && typeof presence.last_latitude === "number" && typeof presence.last_longitude === "number"
+      && Date.now() - new Date(presence.last_seen_at).getTime() < 120_000;
+    const driverLocation = trackingLocation || (context.order.status === "ready" && freshPresence
+      && isValidCoordinates({ latitude: presence.last_latitude, longitude: presence.last_longitude })
+      ? { latitude: Number(presence.last_latitude), longitude: Number(presence.last_longitude), updatedAt: presence.last_seen_at! }
+      : null);
 
     let maps: ReturnType<typeof getServerMapsProvider> | null = null;
     if ((!pickup && vendor?.store_address) || (!dropoff && address)) {
@@ -86,16 +96,19 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     };
     safeLocationData = common;
     const origin = driverLocation ?? pickup;
-    if (!origin || !dropoff) {
+    const destination = context.order.status === "ready" ? pickup : dropoff;
+    if (!origin || !destination || (context.profile.role === "driver" && !driverLocation && ["ready", "out_for_delivery"].includes(context.order.status))) {
       const message = context.profile.role === "driver" && context.order.address_id && !address
         ? "تعذر تحميل عنوان التسليم لهذا الطلب. تحقق من إعداد خدمة الخادم."
+        : context.profile.role === "driver" && !driverLocation
+          ? "لا يوجد موقع حديث لك لاحتساب طريق الاستلام أو التسليم. حدّث GPS من حالة التوفر أعلى الصفحة."
         : geocodingFailed
           ? "تعذر تحديد موقع عنوان التسليم. تحقق من خدمة العناوين أو أضف العنوان يدويًا من جديد."
           : "أضف موقع المتجر وعنوان التسليم لاحتساب المسافة ووقت الوصول.";
       return noStoreJson({ ...common, route: null, routeUnavailable: true, message }, 200);
     }
     maps ??= getServerMapsProvider();
-    const route = await maps.routes.computeRoute(origin, dropoff);
+    const route = await maps.routes.computeRoute(origin, destination);
     return noStoreJson({ ...common, route, routeOrigin: origin, routeUnavailable: false });
   } catch (error) {
     const code = error instanceof Error ? error.message : "MAPS_PROVIDER_REQUEST_FAILED";

@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { deleteCategory, saveCategory, setCategoryStatus, updateCategory } from "@/app/actions";
-import { createClient } from "@/lib/supabase/browser";
+import { uploadImageFile } from "@/lib/media/upload-image-client";
 import { displayText } from "@/lib/localization";
 import { INVENTORY_MODE_DESCRIPTIONS, INVENTORY_MODE_LABELS, type InventoryMode } from "@/lib/inventory";
 
@@ -14,7 +14,7 @@ export function CategoryEditor({ category }: { category?: CategoryRow }) {
   async function submit(event:React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); const form=new FormData(event.currentTarget); const file=form.get("image_file"); setBusy(true);setMessage("");
     try {
-      if(file instanceof File&&file.size){if(file.size>5*1024*1024||!["image/png","image/jpeg","image/webp"].includes(file.type))throw new Error("invalid");const db=createClient();const ext=file.type==="image/png"?"png":file.type==="image/webp"?"webp":"jpg";const path=`admin/categories/${crypto.randomUUID()}.${ext}`;const{error}=await db.storage.from("store-media").upload(path,file,{contentType:file.type,upsert:false});if(error)throw error;form.set("image_url",db.storage.from("store-media").getPublicUrl(path).data.publicUrl);}
+      if(file instanceof File&&file.size){if(file.size>5*1024*1024||!["image/png","image/jpeg","image/webp"].includes(file.type))throw new Error("invalid");const uploaded=await uploadImageFile(file,"admin-category");form.set("image_url",uploaded.url);}
       form.delete("image_file");
       const ok=category?await updateCategory(form):await saveCategory(form);if(!ok)throw new Error("save");router.refresh();if(!category)event.currentTarget.reset();
     } catch { setMessage("تعذر حفظ القسم. تحقق من الصورة والبيانات وحاول مجدداً."); } finally {setBusy(false);}

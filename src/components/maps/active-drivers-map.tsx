@@ -24,7 +24,7 @@ export function ActiveDriversMap({ drivers }: { drivers: ActiveDriverMapPoint[] 
         return new maps.Marker({ map, position, title: `${driver.name} · ${new Date(driver.seenAt).toLocaleTimeString("ar-EG")}` });
       });
       if (drivers.length > 1) map.fitBounds(bounds);
-    }).catch(() => setMessage("تعذر تحميل خريطة السائقين. تحقق من إعدادات Google Maps والاتصال."));
+    }).catch((error: unknown) => setMessage(error instanceof Error ? error.message : "تعذر تحميل خريطة السائقين. تحقق من إعدادات Google Maps والاتصال."));
     return () => { cancelled = true; markers.forEach((marker) => marker.setMap(null)); map = null; };
   }, [drivers]);
   if (drivers.length === 0) return <p className="rounded-xl bg-[var(--surface)] p-4 text-sm text-[var(--muted)]">لا توجد مواقع سائقين نشطة حاليًا.</p>;

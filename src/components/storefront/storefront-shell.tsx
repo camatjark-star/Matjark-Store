@@ -6,12 +6,19 @@ import { t } from "@/i18n";
 import { AppearanceControl } from "@/components/theme/appearance-control";
 import { SocialLinks } from "./social-links";
 import type { ThemePreference } from "@/lib/theme";
-import { getPublicPlatformSettings } from "@/lib/seo";
-import { StorefrontSessionProvider } from "./storefront-session";
+import { DEFAULT_PUBLIC_PLATFORM, getPublicPlatformSettings, type PublicPlatformSettings } from "@/lib/seo";
 import { StorefrontPartnerFooter } from "./storefront-partner-footer";
 
 export async function StorefrontShell({ children, theme }: { children: React.ReactNode; theme: ThemePreference }) {
   const platform = await getPublicPlatformSettings();
+  return <StorefrontShellContent platform={platform} theme={theme}>{children}</StorefrontShellContent>;
+}
+
+export function StorefrontShellFallback({ children, theme }: { children: React.ReactNode; theme: ThemePreference }) {
+  return <StorefrontShellContent platform={DEFAULT_PUBLIC_PLATFORM} theme={theme}>{children}</StorefrontShellContent>;
+}
+
+function StorefrontShellContent({ children, theme, platform }: { children: React.ReactNode; theme: ThemePreference; platform: PublicPlatformSettings }) {
   const header = <header className="sticky top-0 z-40 border-b border-[var(--line)] bg-[var(--surface-raised)] shadow-sm">
       <div className="mx-auto flex h-16 max-w-7xl items-center gap-2 px-3 sm:gap-3 sm:px-4 md:h-[4.75rem] lg:gap-4 lg:px-6 xl:gap-5 xl:px-8">
         <StorefrontNavigation initialTheme={theme} socialLinks={platform.contact} />
@@ -46,7 +53,7 @@ export async function StorefrontShell({ children, theme }: { children: React.Rea
       </div>
       <p className="mx-auto mt-8 max-w-7xl border-t border-[var(--line)] pt-5 text-xs text-[var(--muted)]">© {new Date().getFullYear()} {platform.app_name}</p>
     </footer>;
-  return <StorefrontSessionProvider><StorefrontFrame header={header} footer={footer}>{children}</StorefrontFrame></StorefrontSessionProvider>;
+  return <StorefrontFrame header={header} footer={footer}>{children}</StorefrontFrame>;
 }
 
 function FooterGroup({ title, links }: { title: string; links: [string,string][] }) {

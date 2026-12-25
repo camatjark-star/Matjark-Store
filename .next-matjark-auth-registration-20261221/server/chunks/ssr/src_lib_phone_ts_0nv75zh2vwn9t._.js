@@ -1,0 +1,3 @@
+module.exports=[91115,a=>{"use strict";let b=/^[+0-9()\-\s]{6,30}$/;function c(a){return a.normalize("NFKC").replace(/[٠-٩]/g,a=>String(a.charCodeAt(0)-1632)).replace(/[۰-۹]/g,a=>String(a.charCodeAt(0)-1776)).replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\u200b]/g,"").replace(/[\u2010-\u2015\u2212]/g,"-").replace(/[\u00a0\u2007\u202f]/g," ").trim()}function d(a){return c(a).replace(/[()\s-]/g,"")}a.s(["P",0,function(a){return/^\+?[0-9]{7,15}$/.test(d(a))},"W",0,c,"n",0,d,"v",0,function(a){return b.test(c(a))}])}];
+
+//# sourceMappingURL=src_lib_phone_ts_0nv75zh2vwn9t._.js.map

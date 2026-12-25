@@ -1,0 +1,3 @@
+module.exports=[10663,a=>{"use strict";function b(a){return"tracked"===a}a.s(["F",0,{tracked:"تُخصم الكمية عند تأكيد الطلب، ويتوقف الشراء عند نفادها.",made_to_order:"لا تشترط كمية للبيع ولا تخصم عند الطلب؛ حدّد توفر كل منتج يدوياً.",untracked:"لا تُدار كميات للمنتجات؛ يعتمد البيع على حالة توفر المنتج."},"J",0,function(a,c,d){return c&&(!b(a)||d)},"j",0,{tracked:"إدارة مخزون فعلي",made_to_order:"تجهيز المنتجات حسب الطلب",untracked:"بيع دون تتبع الكمية"},"o",0,b])}];
+
+//# sourceMappingURL=src_lib_inventory_ts_1lwzkd9skvs1u._.js.map

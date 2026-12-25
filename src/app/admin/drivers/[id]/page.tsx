@@ -16,29 +16,32 @@ export default async function AdminDriverDetailPage({ params, searchParams }: { 
     db.from("profiles").select("id,full_name,email,phone,role,is_active,created_at").eq("id", application.applicant_id).maybeSingle(),
     db.from("driver_documents").select("id,document_type,storage_path,content_type,file_size_bytes,uploaded_at").eq("application_id", application.id).order("uploaded_at", { ascending: false }),
   ]);
-  if (profileError || documentsError) throw profileError || documentsError;
-  const signedDocuments = await Promise.all((documents ?? []).map(async (document) => {
+  if (profileError) console.error("Could not load driver applicant profile", profileError);
+  if (documentsError) console.error("Could not load driver applicant documents", documentsError);
+  const signedDocuments = await Promise.all((documentsError ? [] : (documents ?? [])).map(async (document) => {
     const { data, error: signedError } = await db.storage.from("driver-documents").createSignedUrl(document.storage_path, 180);
     return { ...document, url: signedError ? null : data?.signedUrl || null };
   }));
   const isDriver = profile?.role === "driver";
   const ordersResult = isDriver ? await db.from("orders").select("id,order_number,status,created_at,total_amount,vendor:vendors(business_name)").eq("driver_id", application.applicant_id).order("created_at", { ascending: false }).limit(100) : { data: [], error: null };
-  if (ordersResult.error) throw ordersResult.error;
-  const orders = ordersResult.data ?? [];
+  if (ordersResult.error) console.error("Could not load driver orders", ordersResult.error);
+  const orders = ordersResult.error ? [] : (ordersResult.data ?? []);
   const orderIds = orders.filter((order) => order.status === "delivered").map((order) => order.id);
   const [{ data: earnings, error: earningError }, { data: ratings, error: ratingError }, { data: assignmentHistory, error: assignmentHistoryError }] = await Promise.all([
-    orderIds.length ? db.from("driver_earnings").select("order_id,amount,status,admin_note").in("order_id", orderIds) : Promise.resolve({ data: [], error: null }),
-    db.rpc("get_my_driver_ratings"),
-    db.from("driver_assignment_history").select("order_id,previous_driver_id,new_driver_id,actor_id,assignment_version,created_at,order:orders(order_number)").or(`new_driver_id.eq.${application.applicant_id},previous_driver_id.eq.${application.applicant_id}`).order("created_at", { ascending: false }).limit(100),
+    isDriver && orderIds.length ? db.from("driver_earnings").select("order_id,amount,status,admin_note").in("order_id", orderIds) : Promise.resolve({ data: [], error: null }),
+    isDriver ? db.from("driver_ratings").select("rating").eq("driver_id", application.applicant_id) : Promise.resolve({ data: [], error: null }),
+    isDriver ? db.from("driver_assignment_history").select("order_id,previous_driver_id,new_driver_id,actor_id,assignment_version,created_at,order:orders(order_number)").or(`new_driver_id.eq.${application.applicant_id},previous_driver_id.eq.${application.applicant_id}`).order("created_at", { ascending: false }).limit(100) : Promise.resolve({ data: [], error: null }),
   ]);
-  if (earningError || ratingError || assignmentHistoryError) throw earningError || ratingError || assignmentHistoryError;
+  if (earningError) console.error("Could not load driver earnings", earningError);
+  if (ratingError) console.error("Could not load driver ratings", ratingError);
+  if (assignmentHistoryError) console.error("Could not load driver assignment history", assignmentHistoryError);
   const earningByOrder = new Map((earnings ?? []).map((earning) => [earning.order_id, earning]));
   const ratingRows = (ratings ?? []) as Array<{ rating: number }>;
   const averageRating = ratingRows.length ? ratingRows.reduce((sum, item) => sum + item.rating, 0) / ratingRows.length : null;
   return <section dir="rtl">
     <Link href="/admin/drivers" className="text-sm font-bold text-[var(--brand-orange)]">العودة إلى إدارة السائقين</Link>
     <header className="mt-4 flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-2xl font-black">{application.full_name}</h1><p className="mt-1 text-sm text-[var(--muted)]">{application.phone} · {application.governorate} / {application.district}</p></div><span className="rounded-full bg-[var(--surface)] px-3 py-1 text-xs font-bold">{isDriver ? profile?.is_active ? "سائق نشط" : "سائق موقوف" : appStatus(application.status)}</span></header>
-    {query.reviewed || query.status_updated || query.edited ? <p role="status" className="mt-4 rounded-xl bg-[#eef5df] p-3 text-sm">تم حفظ التحديث.</p> : null}{query.error ? <p role="alert" className="mt-4 rounded-xl bg-orange-50 p-3 text-sm">تعذر حفظ التغيير. قد توجد توصيلات نشطة أو نقص في الصلاحية.</p> : null}
+    {query.reviewed || query.status_updated || query.edited ? <p role="status" className="mt-4 rounded-xl bg-[#eef5df] p-3 text-sm">تم حفظ التحديث.</p> : null}{query.error ? <p role="alert" className="mt-4 rounded-xl bg-orange-50 p-3 text-sm">{query.error === "review_note" ? "اكتب سبب الرفض أو المعلومات المطلوبة قبل إرسال المراجعة." : query.error === "review_state" ? "تم تحديث الطلب أو مراجعته بالفعل. أعد تحميل الصفحة لمراجعة حالته الحالية." : query.error === "review_account" ? "تعذر قبول الطلب لأن حساب المتقدم غير نشط أو لم يعد مؤهلًا. تحقق من حالة الحساب." : "تعذر حفظ التغيير. تحقق من صلاحية إدارة السائقين وحالة الطلب، ثم راجع سجل الخادم عند استمرار الخطأ."}</p> : null}
     <div className="mt-5 grid gap-4 lg:grid-cols-2"><section className="rounded-2xl border border-[var(--line)] bg-white p-4"><h2 className="font-extrabold">بيانات السائق</h2><dl className="mt-3 grid gap-2 text-sm"><Pair label="البريد الإلكتروني" value={application.email}/><Pair label="الهاتف" value={application.phone}/><Pair label="عنوان السكن" value={application.home_address}/><Pair label="المركبة" value={`${vehicleLabel(application.vehicle_type)} · ${application.vehicle_model} · ${application.plate_number}`}/><Pair label="مناطق العمل" value={(application.work_areas || []).join("، ") || "—"}/><Pair label="الحساب" value={profile ? profile.is_active ? "نشط" : "موقوف" : "غير متاح"}/><Pair label="التقييم" value={averageRating === null ? "لا توجد تقييمات" : `${averageRating.toFixed(1)} / 5 (${ratingRows.length})`}/></dl></section>
       <section className="rounded-2xl border border-[var(--line)] bg-white p-4"><h2 className="font-extrabold">مستندات التقديم الخاصة</h2>{signedDocuments.length ? <ul className="mt-3 grid gap-2">{signedDocuments.map((document) => <li key={document.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--surface)] p-3 text-sm"><span>{docLabel(document.document_type)} · {(document.file_size_bytes / 1024 / 1024).toFixed(1)} MB</span>{document.url ? <a href={document.url} target="_blank" rel="noreferrer" className="font-bold text-[var(--brand-orange)]">فتح رابط مؤقت</a> : <span className="text-xs text-[var(--muted)]">تعذر إنشاء الرابط</span>}</li>)}</ul> : <p className="mt-3 text-sm text-[var(--muted)]">لا توجد مستندات.</p>}</section>
     </div>
@@ -52,4 +55,4 @@ export default async function AdminDriverDetailPage({ params, searchParams }: { 
 function Pair({ label, value }: { label: string; value: string }) { return <div className="flex justify-between gap-3"><dt className="text-[var(--muted)]">{label}</dt><dd className="break-all text-start font-bold">{value}</dd></div>; }
 function appStatus(status: string) { return ({ pending: "قيد المراجعة", needs_info: "مطلوب استكمال", approved: "مقبول", rejected: "مرفوض" } as Record<string, string>)[status] || status; }
 function vehicleLabel(type: string) { return ({ motorcycle: "دراجة نارية", car: "سيارة", van: "سيارة نقل", bicycle: "دراجة", other: "أخرى" } as Record<string, string>)[type] || type; }
-function docLabel(type: string) { return ({ profile_photo: "الصورة الشخصية", national_id: "الرقم القومي", driving_license: "رخصة القيادة" } as Record<string, string>)[type] || type; }
+function docLabel(type: string) { return ({ profile_photo: "الصورة الشخصية", national_id: "الرقم القومي", driving_license: "رخصة القيادة", vehicle_license: "رخصة المركبة" } as Record<string, string>)[type] || type; }

@@ -1,0 +1,15 @@
+{
+  "node": {
+    "40c7171f975150aa6dca2f541a7905aa5c37877509": {
+      "workers": {
+        "app/categories/page": {
+          "moduleId": 64163,
+          "async": false
+        }
+      },
+      "exportedName": "refreshCurrentPage",
+      "filename": "src/app/actions.ts"
+    }
+  },
+  "edge": {}
+}

@@ -1,12 +1,14 @@
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
+import { Suspense } from "react";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import "./globals.css";
-import { StorefrontShell } from "@/components/storefront/storefront-shell";
+import { StorefrontShell, StorefrontShellFallback } from "@/components/storefront/storefront-shell";
 import { getPublicPlatformSettings, SITE_ORIGIN } from "@/lib/seo";
 import { DEFAULT_LOCALE, directionFor } from "@/i18n";
 import { getThemePreference } from "@/lib/theme";
 import { NavigationScrollManager } from "@/components/navigation-scroll-manager";
+import { StorefrontSessionProvider } from "@/components/storefront/storefront-session";
 
 const googleTagManagerId = "GTM-NBQTG8ZQ";
 
@@ -40,11 +42,11 @@ export const viewport: Viewport = { themeColor: "#ffffff", width: "device-width"
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const locale = DEFAULT_LOCALE;
   const theme = await getThemePreference();
-  const platform = await getPublicPlatformSettings();
+  const platform = { app_name: "متجرك", description: "سوق يجمعك بالمتاجر المحلية في مكان واحد.", logo_url: "/brand/logo-full.png" };
   const siteUrl = SITE_ORIGIN;
   const structuredData = siteUrl ? { "@context": "https://schema.org", "@graph": [
     { "@type": "Organization", "@id": `${siteUrl}/#organization`, name: platform.app_name, description: platform.description, url: siteUrl, logo: `${siteUrl}${platform.logo_url.startsWith("/") ? platform.logo_url : "/brand/logo-full.png"}` },
     { "@type": "WebSite", "@id": `${siteUrl}/#website`, name: platform.app_name, description: platform.description, url: siteUrl, inLanguage: "ar-EG", potentialAction: { "@type": "SearchAction", target: `${siteUrl}/search?q={search_term_string}`, "query-input": "required name=search_term_string" } },
   ] } : null;
-  return <html lang={locale} dir={directionFor(locale)} data-theme={theme} data-scroll-behavior="auto"><body><NavigationScrollManager /><noscript><iframe src={`https://www.googletagmanager.com/ns.html?id=${googleTagManagerId}`} height="0" width="0" style={{ display: "none", visibility: "hidden" }} title="Google Tag Manager" /></noscript>{structuredData ? <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, "\\u003c") }} /> : null}<StorefrontShell theme={theme}>{children}</StorefrontShell><Script id="google-tag-manager" strategy="afterInteractive">{`(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer','${googleTagManagerId}');`}</Script><SpeedInsights /></body></html>;
+  return <html lang={locale} dir={directionFor(locale)} data-theme={theme} data-scroll-behavior="auto"><body><NavigationScrollManager /><noscript><iframe src={`https://www.googletagmanager.com/ns.html?id=${googleTagManagerId}`} height="0" width="0" style={{ display: "none", visibility: "hidden" }} title="Google Tag Manager" /></noscript>{structuredData ? <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, "\\u003c") }} /> : null}<StorefrontSessionProvider><Suspense fallback={<StorefrontShellFallback theme={theme}>{children}</StorefrontShellFallback>}><StorefrontShell theme={theme}>{children}</StorefrontShell></Suspense></StorefrontSessionProvider><Script id="google-tag-manager" strategy="afterInteractive">{`(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer','${googleTagManagerId}');`}</Script><SpeedInsights /></body></html>;
 }

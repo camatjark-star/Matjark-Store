@@ -25,7 +25,7 @@ export default async function MerchantOrderDetailPage({ params, searchParams }: 
   const { db, vendor } = await requireMerchant();
   const [{ id }, query] = await Promise.all([params, searchParams]);
   const { data: order, error } = await db.from("orders")
-    .select("id,order_number,status,payment_method,payment_status,subtotal,discount_amount,tax_amount,delivery_fee,service_fee,tip_amount,total_amount,coupon_code,created_at,notes,items:order_items(id,product_name,variant_name,quantity,unit_price,tax_amount,discount_amount,total_amount)")
+    .select("id,order_number,status,delivery_driver_type,driver_id,store_driver_id,payment_method,payment_status,subtotal,discount_amount,tax_amount,delivery_fee,service_fee,tip_amount,total_amount,coupon_code,created_at,notes,items:order_items(id,product_name,variant_name,quantity,unit_price,tax_amount,discount_amount,total_amount)")
     .eq("id", id)
     .eq("vendor_id", vendor.id)
     .maybeSingle();
@@ -42,7 +42,7 @@ export default async function MerchantOrderDetailPage({ params, searchParams }: 
 
   return <>
     {query.updated ? <p role="status" className="mb-3 rounded-xl bg-[#eef5df] p-3 text-sm">تم تحديث حالة الطلب.</p> : null}
-    {query.driver_required ? <p role="alert" className="mb-3 rounded-xl bg-orange-50 p-3 text-sm">يجب تعيين سائق نشط من لوحة الإدارة قبل بدء التوصيل.</p> : null}
+    {query.driver_required ? <p role="alert" className="mb-3 rounded-xl bg-orange-50 p-3 text-sm">{order.delivery_driver_type === "store" ? "عيّن سائقًا نشطًا من متجرك في صفحة التوصيل قبل بدء التسليم." : "ينتظر الطلب إسناد سائق منصة من نظام التوزيع قبل بدء التسليم."}</p> : null}
     {query.error ? <p role="alert" className="mb-3 rounded-xl bg-orange-50 p-3 text-sm">تعذر تحديث الحالة. تحقق من تسلسل الحالة المسموح ثم حاول مجددًا.</p> : null}
     <Link href="/merchant/orders" className="text-sm font-bold text-[var(--brand-orange)]">العودة إلى الطلبات</Link>
     <div className="mt-4 flex flex-wrap items-start justify-between gap-3">

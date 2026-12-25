@@ -1,0 +1,3 @@
+{
+  "/api/merchant/finances/export/route": "app/api/merchant/finances/export/route.js"
+}

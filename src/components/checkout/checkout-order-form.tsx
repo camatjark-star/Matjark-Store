@@ -217,6 +217,9 @@ export function CheckoutOrderForm({
       }
 
       if (result.status === "error") { unlockSubmission(); return { kind: "error", message: getOrderErrorMessage(result.error) }; }
+      // Refresh the persistent badge from the committed cart state before
+      // receipt handling or navigation. A replay can leave newer cart items.
+      window.dispatchEvent(new Event("matjark:cart-updated"));
       if (result.paymentMethod === "cash") {
         router.push(`/checkout/success?order=${encodeURIComponent(result.orderNumber)}`);
         return initialState;

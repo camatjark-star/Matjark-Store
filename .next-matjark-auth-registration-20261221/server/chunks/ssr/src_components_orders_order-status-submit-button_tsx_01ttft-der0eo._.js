@@ -1,0 +1,3 @@
+module.exports=[30101,a=>{"use strict";var b=a.i(87924),c=a.i(35112);a.s(["OrderStatusSubmitButton",0,function({label:a,className:d,disabled:e=!1}){let{pending:f}=(0,c.useFormStatus)();return(0,b.jsx)("button",{type:"submit",disabled:f||e,"aria-live":"polite",className:`${d} disabled:cursor-wait disabled:opacity-60`,children:f?"جاري التحديث...":a})}])}];
+
+//# sourceMappingURL=src_components_orders_order-status-submit-button_tsx_01ttft-der0eo._.js.map

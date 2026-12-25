@@ -8,6 +8,8 @@ import type { Metadata } from "next";
 import { getPublicSeoSettings } from "@/lib/seo";
 import { ArrowLeft, Recycle } from "lucide-react";
 import { t } from "@/i18n";
+import { getSafeErrorDetails } from "@/lib/safe-error-details";
+import { PUBLIC_SUPABASE_READ_TIMEOUT_MS, runPublicSupabaseRead } from "@/lib/supabase/public-read-limits";
 
 export const dynamic = "force-dynamic";
 export async function generateMetadata(): Promise<Metadata> {
@@ -30,16 +32,17 @@ export default function HomePage() {
 async function HomepageBanners() {
   let banners: Banner[] = [];
   let failed = false;
-  try {
+  const result = await runPublicSupabaseRead("storefront:banners", async () => {
     const db=await createClient();
     const now = new Date().toISOString();
-    const {data,error}=await db.from("banners").select("id,title,image_desktop,image_mobile,target_url,display_duration_seconds").eq("is_active",true).or(`starts_at.is.null,starts_at.lte.${now}`).or(`ends_at.is.null,ends_at.gt.${now}`).order("sort_order").order("id").limit(100);
+    const {data,error}=await db.from("banners").select("id,title,image_desktop,image_mobile,target_url,display_duration_seconds").eq("is_active",true).or(`starts_at.is.null,starts_at.lte.${now}`).or(`ends_at.is.null,ends_at.gt.${now}`).order("sort_order").order("id").limit(100).abortSignal(AbortSignal.timeout(PUBLIC_SUPABASE_READ_TIMEOUT_MS));
     if (error) throw error;
-    banners = (data ?? []) as Banner[];
-  } catch (error) {
-    console.error("Failed to load homepage banners.", error);
+    return (data ?? []) as Banner[];
+  });
+  if (!result.ok) {
+    if (result.shouldLog) console.warn("Failed to load homepage banners.", getSafeErrorDetails(result.error));
     failed = true;
-  }
+  } else banners = result.value;
   if (failed) return <section role="status" aria-label="العروض" className="mx-auto mt-5 max-w-7xl px-4 lg:mt-8 lg:px-8"><div className="grid aspect-[1.35/1] place-items-center rounded-3xl border border-dashed border-[var(--line)] bg-[var(--surface)] text-sm text-[var(--muted)] sm:aspect-[2.8/1]">تعذر تحميل العروض حالياً.</div></section>;
   return <BannerCarousel banners={banners}/>;
 }

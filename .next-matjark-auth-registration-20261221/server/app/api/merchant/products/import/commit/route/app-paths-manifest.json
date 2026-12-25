@@ -1,0 +1,3 @@
+{
+  "/api/merchant/products/import/commit/route": "app/api/merchant/products/import/commit/route.js"
+}

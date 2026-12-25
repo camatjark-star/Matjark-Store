@@ -6,7 +6,7 @@ import { getSupabaseFetchSnapshot, logServerPerformance } from "@/lib/performanc
 
 export const runtime = "nodejs";
 
-type Purpose = "store-logo" | "store-cover" | "banner" | "notification" | "payment-qr" | "merchant-product" | "admin-product" | "admin-store";
+type Purpose = "store-logo" | "store-cover" | "banner" | "notification" | "payment-qr" | "merchant-product" | "admin-product" | "admin-store" | "admin-category";
 
 export async function POST(request: Request) {
   const requestId = randomUUID();
@@ -57,7 +57,7 @@ export async function POST(request: Request) {
   const file = form.get("file");
   const purpose = String(form.get("purpose") || "") as Purpose;
   purposeForLog = purpose;
-  if (!(file instanceof File) || !["store-logo", "store-cover", "banner", "notification", "payment-qr", "merchant-product", "admin-product", "admin-store"].includes(purpose)) {
+  if (!(file instanceof File) || !["store-logo", "store-cover", "banner", "notification", "payment-qr", "merchant-product", "admin-product", "admin-store", "admin-category"].includes(purpose)) {
     return finish({ error: "invalid_request" }, 400, "invalid-request");
   }
   fileBytes = file.size;
@@ -86,7 +86,7 @@ export async function POST(request: Request) {
       if (error || canUpload !== true) return finish({ error: "forbidden" }, 403, "store-authorization-rejected");
       pathPrefix = `admin/stores/${storeId}`;
     } else {
-      const directory = purpose === "payment-qr" ? "payments" : purpose === "banner" ? "banners" : purpose === "notification" ? "notifications" : "products";
+      const directory = purpose === "payment-qr" ? "payments" : purpose === "banner" ? "banners" : purpose === "notification" ? "notifications" : purpose === "admin-category" ? "categories" : "products";
       pathPrefix = `admin/${directory}`;
     }
     if (purpose === "admin-product") bucketName = "product-media";
@@ -97,7 +97,11 @@ export async function POST(request: Request) {
   if (!detected) return finish({ error: "unsupported_image" }, 415, "unsupported-image");
 
   let optimized: Awaited<ReturnType<typeof optimizeUploadedImage>>;
-  try { optimized = await timed("imageOptimization", () => optimizeUploadedImage(bytes, { preserveOriginal: purpose === "payment-qr" })); }
+  try { optimized = await timed("imageOptimization", () => optimizeUploadedImage(bytes, {
+    preserveOriginal: purpose === "payment-qr",
+    maxDimension: purpose === "admin-category" ? 384 : 1600,
+    quality: purpose === "admin-category" ? 78 : 82,
+  })); }
   catch (error) {
     console.error("Media upload image optimization failed", {
       requestId,

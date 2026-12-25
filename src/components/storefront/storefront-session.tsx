@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
+import { getSafeErrorDetails } from "@/lib/safe-error-details";
 
 type StorefrontSession = {
   loaded: boolean;
@@ -60,7 +61,7 @@ export function StorefrontSessionProvider({ children }: { children: React.ReactN
               });
             }
           } catch (error) {
-            console.error("Could not load storefront session state.", error);
+            console.warn("Could not load storefront session state.", getSafeErrorDetails(error));
             if (active && currentGeneration === generation) {
               setSnapshot({ loaded: true, userId, isAdmin: false, isVendor: false });
             }
@@ -81,7 +82,7 @@ export function StorefrontSessionProvider({ children }: { children: React.ReactN
           window.removeEventListener("matjark:pull-refresh", refreshSession);
         };
       } catch (error) {
-        console.error("Could not initialize storefront session state.", error);
+        console.warn("Could not initialize storefront session state.", getSafeErrorDetails(error));
         if (active) setSnapshot({ ...emptySession, loaded: true });
       }
     };

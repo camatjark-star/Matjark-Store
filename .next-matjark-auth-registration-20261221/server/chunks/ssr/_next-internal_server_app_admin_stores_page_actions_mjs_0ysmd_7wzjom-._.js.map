@@ -1,0 +1,7 @@
+{
+  "version": 3,
+  "sources": [],
+  "sections": [
+    {"offset": {"line": 0, "column": 39}, "map": {"version":3,"sources":["../../../../.next-internal/server/app/admin/stores/page/actions.mjs%20%28server%20actions%20loader%29"],"sourcesContent":["export {refreshCurrentPage as '40c7171f975150aa6dca2f541a7905aa5c37877509'} from 'ACTIONS_MODULE0'\nexport {deleteAdminStore as '404476e1dcb03cb5c2220eb4bd6c67cc08d3370d31'} from 'ACTIONS_MODULE0'\n"],"names":[],"mappings":"AAAA,IAAA,EAAA,EAAA,CAAA,CAAA"}},
+    {"offset": {"line": 0, "column": 165}, "map": {"version":3,"sources":[],"names":[],"mappings":"A"}}]
+}

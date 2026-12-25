@@ -1,4 +1,4 @@
-export async function uploadImageFile(file: File, purpose: "merchant-product" | "admin-product" | "admin-store", storeId?: string) {
+export async function uploadImageFile(file: File, purpose: "merchant-product" | "admin-product" | "admin-store" | "admin-category", storeId?: string) {
   const startedAt = performance.now();
   const form = new FormData();
   form.set("file", file);

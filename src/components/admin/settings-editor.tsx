@@ -18,7 +18,8 @@ const tabs = [
 ];
 
 const labels: Record<string, string> = {
-  "delivery.merchant_driver_management_enabled": "إتاحة تعيين السائقين للتجار",
+  "delivery.merchant_driver_management_enabled": "إتاحة إدارة سائقي المتجر",
+  "delivery.platform_offer_timeout_seconds": "مهلة قبول عرض سائق المنصة (ثانية)",
   "general.app_name": "اسم التطبيق", "general.description": "وصف التطبيق", "general.logo_url": "رابط الشعار", "general.icon_url": "رابط الأيقونة",
   "general.email": "البريد الإلكتروني", "general.phone": "رقم الهاتف", "general.whatsapp": "واتساب", "general.address": "العنوان",
   "general.currency": "العملة", "general.language": "اللغة", "general.timezone": "المنطقة الزمنية",
@@ -78,7 +79,7 @@ function SettingField({ setting, canEdit, tab }: { setting: Setting; canEdit: bo
   const [uploading, setUploading] = useState(false);
   const multiline = ["general.description", "orders.return_policy", "notifications.enabled", "seo.description", "seo.keywords", "contact.address", "contact.working_hours"].includes(setting.key);
   const selectOptions = setting.key === "general.language" ? [["ar", "العربية"]] : setting.key === "shipping.delivery_fee_mode" ? [["single_per_order", "رسوم توصيل واحدة للطلب بالكامل"], ["per_store", "رسوم منفصلة لكل متجر"]] : setting.key === "shipping.paid_by" ? [["customer", "العميل"], ["platform", "المنصة"], ["merchant", "المتجر"]] : setting.key === "commissions.calculation_basis" ? [["delivered_subtotal", "قيمة الطلب بعد التسليم"], ["paid_amount", "المبلغ المحصل"]] : setting.key === "commissions.settlement_cycle" ? [["weekly", "أسبوعي"], ["biweekly", "كل أسبوعين"], ["monthly", "شهري"]] : null;
-  const integerSetting = ["shipping.eta_days_min", "shipping.eta_days_max", "shipping.max_orders_per_day"].includes(setting.key);
+  const integerSetting = ["shipping.eta_days_min", "shipping.eta_days_max", "shipping.max_orders_per_day", "delivery.platform_offer_timeout_seconds"].includes(setting.key);
   return <form action={saveAppSetting} className="grid min-w-0 gap-2 rounded-xl bg-[var(--surface)] p-3">
     <input type="hidden" name="key" value={setting.key} /><input type="hidden" name="kind" value={kind} /><input type="hidden" name="tab" value={tab} />
     {!isQrImage ? <label className="text-sm font-bold" htmlFor={`setting-${setting.key}`}>{labels[setting.key]}</label> : null}
@@ -88,6 +89,7 @@ function SettingField({ setting, canEdit, tab }: { setting: Setting; canEdit: bo
       : multiline ? <textarea id={`setting-${setting.key}`} name="value" rows={3} defaultValue={current} maxLength={500} disabled={!canEdit} className="min-w-0 rounded-lg border border-[var(--line)] bg-white px-3 py-2 text-sm disabled:bg-gray-100" />
       : <input id={`setting-${setting.key}`} name="value" type={kind === "number" ? "number" : "text"} step={kind === "number" ? integerSetting ? "1" : "any" : undefined} dir={setting.key.endsWith(".account") || setting.key.endsWith(".phone") || setting.key.endsWith(".email") || setting.key.endsWith(".url") ? "ltr" : undefined} defaultValue={current} maxLength={500} disabled={!canEdit} className="min-w-0 rounded-lg border border-[var(--line)] bg-white px-3 py-2 text-sm disabled:bg-gray-100" />}
     {setting.key === "shipping.delivery_fee_mode" ? <p className="text-xs leading-5 text-[var(--muted)]">الخيار الأول يحتسب رسماً واحداً للطلب متعدد المتاجر، ويستخدم المنطقة العامة للمدينة أو الرسم الافتراضي. الخيار الثاني يحتسب رسماً لكل متجر ويستخدم مناطق المتاجر.</p> : null}
+    {setting.key === "delivery.platform_offer_timeout_seconds" ? <p className="text-xs leading-5 text-[var(--muted)]">المهلة بين 15 و180 ثانية. يعيد النظام توزيع الطلب بعد انتهائها، ويعمل فحص الانتهاء كل 10 ثوانٍ.</p> : null}
     {canEdit ? <button disabled={uploading} className="w-fit rounded-lg bg-[var(--brand-orange)] px-3 py-2 text-xs font-bold text-white disabled:cursor-wait disabled:opacity-60">{uploading ? "جارٍ رفع الصورة…" : "حفظ"}</button> : null}
   </form>;
 }
