@@ -4,7 +4,7 @@ import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { PHASE_PRODUCTION_BUILD } from "next/constants";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
-import { createSupabaseFetchTracker, logServerPerformance } from "@/lib/performance-diagnostics";
+import { createSupabaseFetchTracker, isPerformanceDiagnosticsEnabled, logLocalServerPerformance } from "@/lib/performance-diagnostics";
 import { getSafeErrorDetails } from "@/lib/safe-error-details";
 import { PUBLIC_SUPABASE_FAILURE_COOLDOWN_MS, PUBLIC_SUPABASE_READ_TIMEOUT_MS } from "@/lib/supabase/public-read-limits";
 import { SITE_ORIGIN } from "@/lib/site";
@@ -71,7 +71,7 @@ const supabaseConfigFingerprint = createHash("sha256")
 const readPublicPlatformSettings = unstable_cache(
   async (): Promise<Partial<PublicPlatformSettings>> => {
     const startedAt = performance.now();
-    const tracker = process.env.MATJARK_PERF_DIAGNOSTICS === "1" ? createSupabaseFetchTracker() : null;
+    const tracker = isPerformanceDiagnosticsEnabled() ? createSupabaseFetchTracker() : null;
     const db = createSupabaseClient(supabaseUrl, supabaseKey, {
       auth: { persistSession: false, autoRefreshToken: false },
       ...(tracker ? { global: { fetch: tracker.fetch } } : {}),
@@ -81,7 +81,7 @@ const readPublicPlatformSettings = unstable_cache(
         .abortSignal(AbortSignal.timeout(PUBLIC_SUPABASE_READ_TIMEOUT_MS));
       if (error) throw error;
       if (!data || typeof data !== "object") throw new Error("Public platform settings are unavailable.");
-      logServerPerformance("matjark_public_platform_settings", {
+      logLocalServerPerformance("matjark_public_platform_settings", {
         requestCount: 1,
         durationMs: Number((performance.now() - startedAt).toFixed(1)),
         supabaseRequests: tracker?.snapshot() ?? null,
@@ -90,7 +90,7 @@ const readPublicPlatformSettings = unstable_cache(
       });
       return data as Partial<PublicPlatformSettings>;
     } catch (error) {
-      logServerPerformance("matjark_public_platform_settings", {
+      logLocalServerPerformance("matjark_public_platform_settings", {
         requestCount: 1,
         durationMs: Number((performance.now() - startedAt).toFixed(1)),
         supabaseRequests: tracker?.snapshot() ?? null,

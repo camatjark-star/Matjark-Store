@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
+    "test:app-boundaries": "node scripts/verify-three-app-boundaries.mjs",
     "test:localization": "node scripts/test-localization.mjs && tsx --test tests/i18n.test.ts",
     "test:media": "tsx --test tests/media-validation.test.ts",
     "test:storage-audit": "node --test tests/storage-audit.test.mjs",

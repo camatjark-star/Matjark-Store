@@ -10,7 +10,9 @@ const config = [
   },
   globalIgnores([
     ".next/**",
+    ".next-*/**",
     ".next-local-audit/**",
+    ".next-driver-overhaul-check/**",
     ".next-perf-diagnosis-*/**",
     ".next-final-audit-*/**",
     ".next-matjark-*/**",
@@ -22,6 +24,9 @@ const config = [
     ".codex/**",
     "node_modules/**",
     "mobile-app/**",
+    "control.matjark.store/**",
+    "driver.matjark.store/**",
+    "extraction-docs/**",
   ]),
 ];
 export default config;

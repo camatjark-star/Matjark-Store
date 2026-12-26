@@ -1,0 +1,23 @@
+# Local environment files are never part of a source upload. Configure Vercel
+# environment variables in the project settings instead.
+.env
+.env.*
+!.env.example
+
+# Next.js build output and preserved local diagnostic/build snapshots.
+.next/
+.next*/
+.next-local-audit/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Local test and audit artifacts.
+test-results/
+playwright-report/
+.matjark-audit-temp-path
+
+# Agent/IDE-only configuration is not needed by the deployed Next.js app.
+.agents/
+.claude/

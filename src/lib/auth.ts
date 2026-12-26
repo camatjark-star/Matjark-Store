@@ -2,7 +2,7 @@ import { cache } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { isMissingInventoryModeColumn } from "@/lib/inventory";
-import { getSupabaseFetchSnapshot, logServerPerformance, summarizeSupabaseFetches } from "@/lib/performance-diagnostics";
+import { getSupabaseFetchSnapshot, logLocalSupabasePerformance, logServerPerformance } from "@/lib/performance-diagnostics";
 export type StaffPermission = "catalog.manage" | "orders.manage" | "customers.manage";
 type AuthProfile = { role: string; full_name: string | null; is_active: boolean; staff_permissions_enforced: boolean | null };
 
@@ -28,21 +28,15 @@ const getRequestAuthContext = cache(async () => {
     profile = data as AuthProfile | null;
   }
 
-  if (process.env.MATJARK_PERF_DIAGNOSTICS === "1") {
-    const snapshot = getSupabaseFetchSnapshot(db);
-    console.info(JSON.stringify({
-      event: "matjark_auth_context",
-      requestId,
-      stageName: "authentication-and-profile",
-      sessionReads: 1,
-      profileReads: user ? 1 : 0,
-      sessionRetrievalMs: Number(sessionRetrievalMs.toFixed(1)),
-      profileReadMs: Number(profileReadMs.toFixed(1)),
-      remainingMs: Number((performance.now() - startedAt - sessionRetrievalMs - profileReadMs).toFixed(1)),
-      ...summarizeSupabaseFetches(snapshot),
-      supabaseRequests: snapshot.requests,
-    }));
-  }
+  logLocalSupabasePerformance("matjark_auth_context", db, {
+    requestId,
+    stageName: "authentication-and-profile",
+    sessionReads: 1,
+    profileReads: user ? 1 : 0,
+    sessionRetrievalMs: Number(sessionRetrievalMs.toFixed(1)),
+    profileReadMs: Number(profileReadMs.toFixed(1)),
+    remainingMs: Number((performance.now() - startedAt - sessionRetrievalMs - profileReadMs).toFixed(1)),
+  });
   return { db, user, profile };
 });
 

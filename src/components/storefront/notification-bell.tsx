@@ -7,6 +7,7 @@ import { Archive, Bell, CheckCheck } from "lucide-react";
 import { localized } from "@/lib/marketplace";
 import { createClient } from "@/lib/supabase/browser";
 import { subscribeToRealtimeTable } from "@/lib/supabase/realtime";
+import { resolveStorefrontAppPath } from "@/lib/app-path";
 
 type InboxNotification = {
   id: string;
@@ -207,11 +208,9 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
 
   if (!userId) return null;
 
-  function openNotification(item: InboxNotification) {
-    const href = typeof item.data?.href === "string" && item.data.href.startsWith("/") && !item.data.href.startsWith("//")
-      ? item.data.href
-      : item.data?.application_id ? "/admin/merchant-requests" : "/account/orders";
-    router.prefetch(href);
+  async function openNotification(item: InboxNotification) {
+    const href = resolveStorefrontAppPath(item.data?.href, item.data?.application_id ? "/admin/merchant-requests" : "/account/orders");
+    if (!href.startsWith("http")) router.prefetch(href);
     setOpen(false);
     if (!item.is_read) {
       if (!markingRead.current.has(item.id)) {
@@ -224,14 +223,12 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
         setUnread((current) => Math.max(0, current - 1));
         try {
           const db = createClient();
-          void db.from("notifications").update({ is_read: true }).eq("id", item.id).eq("user_id", userId)
-            .then(({ error }) => {
-              markingRead.current.delete(item.id);
-              if (error) {
-                console.warn("Could not mark notification read.", error);
-                void refresh();
-              }
-            });
+          const { error } = await db.from("notifications").update({ is_read: true }).eq("id", item.id).eq("user_id", userId);
+          markingRead.current.delete(item.id);
+          if (error) {
+            console.warn("Could not mark notification read.", error);
+            void refresh();
+          }
         } catch (error) {
           markingRead.current.delete(item.id);
           console.warn("Could not mark notification read.", error);
@@ -239,7 +236,8 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
         }
       }
     }
-    router.push(href);
+    if (href.startsWith("http")) window.location.assign(href);
+    else router.push(href);
   }
 
   function archive(item: InboxNotification) {

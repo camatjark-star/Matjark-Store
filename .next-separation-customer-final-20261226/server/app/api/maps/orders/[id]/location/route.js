@@ -1,0 +1,12 @@
+var R=require("../../../../../../chunks/[turbopack]_runtime.js")("server/app/api/maps/orders/[id]/location/route.js")
+R.c("server/chunks/[root-of-the-server]__07u6j5bsjh4rb._.js")
+R.c("server/chunks/src_lib_maps_request-security_ts_15bmyrg1n5kxf._.js")
+R.c("server/chunks/_0czfe0p6acqqb._.js")
+R.c("server/chunks/_1vyt2qgo2jxtb._.js")
+R.c("server/chunks/[root-of-the-server]__0_1r9dcz6349w._.js")
+R.c("server/chunks/node_modules_@supabase_supabase-js_dist_index_mjs_0u-n9p7vv2xad._.js")
+R.c("server/chunks/_1325cuz47v_sj._.js")
+R.c("server/chunks/node_modules_next_dist_1ay2mbp3uhcgg._.js")
+R.c("server/chunks/1oeh_server_app_api_maps_orders_[id]_location_route_actions_mjs_0pt_yazxy3cak._.js")
+R.m(91867)
+module.exports=R.m(91867).exports

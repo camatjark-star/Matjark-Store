@@ -23,7 +23,7 @@ export function ProductPurchase({ product }: { product: Product }) {
     ?? (variants.length === 1 ? variants[0] : undefined);
   const available = canPurchaseProduct(vendor?.inventory_mode ?? "tracked", true, product.in_stock)
     && hasPurchasablePriceOption(product.variants);
-  const canOrder = vendorAcceptsOrders(vendor?.status, vendor?.is_open);
+  const canOrder = product.catalog_scope === "global" || vendorAcceptsOrders(vendor?.status, vendor?.is_open);
   const selectedPrice = selectedVariant
     ? getEffectiveOptionPrice(Number(product.price), product.discount_price === null ? null : Number(product.discount_price), Number(selectedVariant.price_delta))
     : Number(product.discount_price && product.discount_price < product.price ? product.discount_price : product.price);
@@ -43,13 +43,27 @@ export function ProductPurchase({ product }: { product: Product }) {
     setMessage("");
     try {
       const db = createClient();
-      const href = `/products/${encodeURIComponent(product.slug || product.id)}`;
+      const href = product.catalog_scope === "global"
+        ? `/global-products/${encodeURIComponent(product.slug || product.id)}`
+        : `/products/${encodeURIComponent(product.slug || product.id)}`;
       const { data: { session }, error: sessionError } = await db.auth.getSession();
       if (sessionError) throw sessionError;
       if (!session) {
         router.push(`/login?next=${encodeURIComponent(href)}`);
         return;
       }
+      if (product.catalog_scope === "global") {
+        const { error } = await db.rpc("add_global_product_to_cart", {
+          p_product_id: product.id,
+          p_variant_id: selectedVariant?.id ?? null,
+          p_quantity: 1,
+        });
+        if (error) throw error;
+        window.dispatchEvent(new Event("matjark:cart-updated"));
+        setMessage("أضيف المنتج العالمي إلى السلة.");
+        return;
+      }
+      if (!product.vendor_id) throw new Error("product_store_unavailable");
       const { data: cart, error: cartError } = await db.from("carts")
         .upsert({ user_id: session.user.id, vendor_id: product.vendor_id }, { onConflict: "user_id,vendor_id" })
         .select("id").single();

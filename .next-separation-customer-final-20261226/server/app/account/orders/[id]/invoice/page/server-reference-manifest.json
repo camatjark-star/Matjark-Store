@@ -1,0 +1,15 @@
+{
+  "node": {
+    "40fda7a39178cc783fc81f4589925c9a3d35667886": {
+      "workers": {
+        "app/account/orders/[id]/invoice/page": {
+          "moduleId": 54879,
+          "async": false
+        }
+      },
+      "exportedName": "refreshCurrentPage",
+      "filename": "src/app/actions.ts"
+    }
+  },
+  "edge": {}
+}

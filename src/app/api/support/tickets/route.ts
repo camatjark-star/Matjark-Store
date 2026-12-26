@@ -62,6 +62,5 @@ export async function POST(request: Request) {
   }
 
   revalidatePath("/account/support");
-  revalidatePath("/admin/support");
   return NextResponse.json({ ok: true, ticketId }, { status: 201 });
 }

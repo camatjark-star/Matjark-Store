@@ -22,7 +22,11 @@ export type Product = {
   in_stock: boolean;
   category_id?: string | null;
   is_featured?: boolean;
-  vendor_id: string;
+  vendor_id: string | null;
+  catalog_scope?: "local" | "global";
+  global_eta_days_min?: number | null;
+  global_eta_days_max?: number | null;
+  global_return_policy?: unknown;
   created_at: string;
   variants?: ProductVariant[];
   vendor?: { business_name: string; status?: string; is_open?: boolean; inventory_mode?: InventoryMode } | { business_name: string; status?: string; is_open?: boolean; inventory_mode?: InventoryMode }[] | null;

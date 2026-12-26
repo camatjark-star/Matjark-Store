@@ -3,17 +3,23 @@ import { Suspense } from "react";
 import { createClient } from "@/lib/supabase/server";
 import type { Banner } from "@/lib/marketplace";
 import { BannerCarousel } from "@/components/storefront/banner-carousel";
-import { StorefrontCategories, StorefrontProductShelf } from "@/components/storefront/storefront-sections";
+import { StorefrontCategories, StorefrontGlobalProductsShelf, StorefrontProductShelf } from "@/components/storefront/storefront-sections";
 import type { Metadata } from "next";
 import { getPublicSeoSettings } from "@/lib/seo";
 import { ArrowLeft, Recycle } from "lucide-react";
 import { t } from "@/i18n";
 import { getSafeErrorDetails } from "@/lib/safe-error-details";
 import { PUBLIC_SUPABASE_READ_TIMEOUT_MS, runPublicSupabaseRead } from "@/lib/supabase/public-read-limits";
+import { logLocalServerPerformance, logLocalSupabasePerformance, monotonicNow } from "@/lib/performance-diagnostics";
 
 export const dynamic = "force-dynamic";
 export async function generateMetadata(): Promise<Metadata> {
+  const startedAt = monotonicNow();
   const seo = await getPublicSeoSettings();
+  logLocalServerPerformance("matjark_store_metadata", {
+    outcome: "loaded_or_defaulted",
+    settingsLookupMs: Number((monotonicNow() - startedAt).toFixed(1)),
+  });
   return { title: { absolute: seo.title }, description: seo.description, alternates: { canonical: "/store" } };
 }
 
@@ -26,23 +32,33 @@ export default function HomePage() {
     <Suspense fallback={<ShelfSkeleton/>}><StorefrontProductShelf kind="popular"/></Suspense>
     <Suspense fallback={<ShelfSkeleton/>}><StorefrontProductShelf kind="latest"/></Suspense>
     <Suspense fallback={<ShelfSkeleton/>}><StorefrontProductShelf kind="discounts"/></Suspense>
+    <Suspense fallback={<ShelfSkeleton/>}><StorefrontGlobalProductsShelf/></Suspense>
   </>;
 }
 
 async function HomepageBanners() {
   let banners: Banner[] = [];
   let failed = false;
+  const queryStartedAt = monotonicNow();
   const result = await runPublicSupabaseRead("storefront:banners", async () => {
-    const db=await createClient();
+    const db = await createClient();
     const now = new Date().toISOString();
     const {data,error}=await db.from("banners").select("id,title,image_desktop,image_mobile,target_url,display_duration_seconds").eq("is_active",true).or(`starts_at.is.null,starts_at.lte.${now}`).or(`ends_at.is.null,ends_at.gt.${now}`).order("sort_order").order("id").limit(100).abortSignal(AbortSignal.timeout(PUBLIC_SUPABASE_READ_TIMEOUT_MS));
     if (error) throw error;
-    return (data ?? []) as Banner[];
+    return { banners: (data ?? []) as Banner[], db };
+  });
+  const db = result.ok ? result.value.db : null;
+  logLocalSupabasePerformance("matjark_store_banners", db, {
+    outcome: result.ok ? "loaded" : "failed_or_cooldown",
+    queryMs: Number((monotonicNow() - queryStartedAt).toFixed(1)),
+    logicalSupabaseCalls: result.ok || result.shouldLog ? 1 : 0,
+    bannerCount: result.ok ? result.value.banners.length : null,
+    errorCode: result.ok ? null : (result.error as { code?: string } | undefined)?.code ?? null,
   });
   if (!result.ok) {
     if (result.shouldLog) console.warn("Failed to load homepage banners.", getSafeErrorDetails(result.error));
     failed = true;
-  } else banners = result.value;
+  } else banners = result.value.banners;
   if (failed) return <section role="status" aria-label="العروض" className="mx-auto mt-5 max-w-7xl px-4 lg:mt-8 lg:px-8"><div className="grid aspect-[1.35/1] place-items-center rounded-3xl border border-dashed border-[var(--line)] bg-[var(--surface)] text-sm text-[var(--muted)] sm:aspect-[2.8/1]">تعذر تحميل العروض حالياً.</div></section>;
   return <BannerCarousel banners={banners}/>;
 }

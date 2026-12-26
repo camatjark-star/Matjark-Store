@@ -17,21 +17,22 @@ type Method = { id: "cash" | "vodafone_cash" | "instapay"; label: string; descri
 type Config = { minimum_order_amount: number; shipping_enabled: boolean; default_delivery_fee: number; free_shipping_enabled: boolean; free_shipping_minimum: number; delivery_fee_mode?: string; shipping_paid_by?: string; eta_days_min?: number; eta_days_max?: number; methods: Method[]; zones: DeliveryFeeZone[] };
 type Coupon = { discount_type: string; discount_value: number; min_order_amount: number; max_discount_amount: number | null; category_id: string | null; product_id: string | null };
 type CheckoutVariant = { id: string; name: unknown; price_delta: number; is_available: boolean };
-type CheckoutProduct = { id: string; category_id: string | null; price: number; discount_price: number | null; tax_rate: number; variants?: CheckoutVariant[] };
-type CheckoutItem = { id: string; variant_id: string | null; quantity: number; variant: CheckoutVariant | CheckoutVariant[] | null; product: CheckoutProduct | CheckoutProduct[] | null; cart: { id: string; vendor_id: string; coupon_id: string | null; coupon: (Coupon & { id: string }) | ((Coupon & { id: string })[]) | null } | { id: string; vendor_id: string; coupon_id: string | null; coupon: (Coupon & { id: string }) | ((Coupon & { id: string })[]) | null }[] };
+type CheckoutProduct = { id: string; catalog_scope?: "local" | "global"; category_id: string | null; price: number; discount_price: number | null; tax_rate: number; variants?: CheckoutVariant[] };
+type CheckoutItem = { id: string; variant_id: string | null; quantity: number; variant: CheckoutVariant | CheckoutVariant[] | null; product: CheckoutProduct | CheckoutProduct[] | null; cart: { id: string; vendor_id: string | null; coupon_id: string | null; coupon: (Coupon & { id: string }) | ((Coupon & { id: string })[]) | null } | { id: string; vendor_id: string | null; coupon_id: string | null; coupon: (Coupon & { id: string }) | ((Coupon & { id: string })[]) | null }[] };
 
 function one<T>(value: T | T[] | null) { return Array.isArray(value) ? value[0] : value; }
 function currentUnitPrice(item: CheckoutItem, product: CheckoutProduct) {
   const selected = one(item.variant);
   const activeOptions = product.variants?.filter((variant) => variant.is_available) ?? [];
-  const variant = selected ?? (activeOptions.length === 1 ? activeOptions[0] : undefined);
+  const selectedOption = product.variants?.find((variant) => variant.id === item.variant_id);
+  const variant = selected ?? selectedOption ?? (activeOptions.length === 1 ? activeOptions[0] : undefined);
   return variant
     ? getEffectiveOptionPrice(Number(product.price), product.discount_price === null ? null : Number(product.discount_price), Number(variant.price_delta))
     : Number(product.discount_price && product.discount_price < product.price ? product.discount_price : product.price);
 }
 function itemRequiresOption(item: CheckoutItem) {
   const product = one(item.product);
-  const selected = one(item.variant);
+  const selected = one(item.variant) ?? product?.variants?.find((variant) => variant.id === item.variant_id);
   const allOptions = product?.variants ?? [];
   const activeOptions = allOptions.filter((variant) => variant.is_available);
   if (activeOptions.length === 0) return false;
@@ -79,7 +80,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   const dataReadsStartedAt = monotonicNow();
   const [{ data: addresses }, { data: rows }, { data: profile }, configResult] = await Promise.all([
     timedQuery("addresses", () => db.from("addresses").select("id,label,line1,city,phone,is_default").eq("user_id", user.id).order("is_default", { ascending: false })),
-    timedQuery("cartItemsWithProductsVariantsAndCoupons", () => db.from("cart_items").select("id,variant_id,quantity,variant:product_variants!cart_items_variant_id_fkey(id,name,price_delta,is_available),product:products(id,category_id,price,discount_price,tax_rate,variants:product_variants!product_variants_product_id_fkey(id,name,price_delta,is_available)),cart:carts!inner(id,vendor_id,coupon_id,coupon:coupons(id,discount_type,discount_value,min_order_amount,max_discount_amount,category_id,product_id))").eq("cart.user_id", user.id)),
+    timedQuery("cartItemsWithProductsVariantsAndCoupons", () => db.from("cart_items").select("id,variant_id,quantity,product:products(id,catalog_scope,category_id,price,discount_price,tax_rate,variants:product_variants_public!product_variants_product_id_fkey(id,name,price_delta,is_available)),cart:carts!inner(id,vendor_id,coupon_id,coupon:coupons(id,discount_type,discount_value,min_order_amount,max_discount_amount,category_id,product_id))").eq("cart.user_id", user.id)),
     timedQuery("profilePhone", () => db.from("profiles").select("phone").eq("id", user.id).maybeSingle()),
     timedQuery("checkoutConfigPaymentMethodsAndZones", () => db.rpc("get_public_checkout_details")),
   ]);
@@ -139,11 +140,12 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
     if (!product || !cart) continue;
     const unit = currentUnitPrice(row, product);
     const coupon = one(cart.coupon);
-    const group = groups.get(cart.vendor_id) ?? { subtotal: 0, eligibleSubtotal: 0, tax: 0, coupon };
+    const groupKey = product.catalog_scope === "global" ? "global" : cart.vendor_id ?? "local";
+    const group = groups.get(groupKey) ?? { subtotal: 0, eligibleSubtotal: 0, tax: 0, coupon };
     group.subtotal += row.quantity * unit;
     if (!coupon || ((!coupon.category_id || product.category_id === coupon.category_id) && (!coupon.product_id || product.id === coupon.product_id))) group.eligibleSubtotal += row.quantity * unit;
     group.tax += row.quantity * unit * Number(product.tax_rate || 0) / 100;
-    groups.set(cart.vendor_id, group);
+    groups.set(groupKey, group);
   }
   const productSubtotal = [...groups.values()].reduce((sum, group) => sum + group.subtotal, 0);
   const discount = [...groups.values()].reduce((sum, group) => sum + couponDiscount(group.eligibleSubtotal, group.coupon), 0);
@@ -162,15 +164,16 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
       eta_days_max: config?.eta_days_max ?? 0,
       zones,
   } as const;
-  const deliveryGroups = [...groups].map(([vendorId, group]) => ({ vendorId, subtotal: group.subtotal }));
+  const deliveryGroups = [...groups].filter(([vendorId]) => vendorId !== "global").map(([vendorId, group]) => ({ vendorId, subtotal: group.subtotal }));
+  const localSubtotal = deliveryGroups.reduce((sum, group) => sum + group.subtotal, 0);
   const quoteForCity = (city: string | null) => calculateDeliveryFeeQuote({
     settings: deliverySettings,
     city,
     groups: deliveryGroups,
-    orderSubtotal: productSubtotal,
+    orderSubtotal: localSubtotal,
   });
-  const deliveryQuotesByAddressId = Object.fromEntries((addresses ?? []).map((savedAddress) => [savedAddress.id, quoteForCity(savedAddress.city)])) as Record<string, DeliveryFeeQuote>;
-  const chargeDelivery = Boolean(config?.shipping_enabled && config.methods?.length);
+  const deliveryQuotesByAddressId = Object.fromEntries((addresses ?? []).map((savedAddress) => [savedAddress.id, deliveryGroups.length ? quoteForCity(savedAddress.city) : { fee: 0, minimumMet: true, minimumOrderAmount: null, etaDaysMin: null, etaDaysMax: null }])) as Record<string, DeliveryFeeQuote>;
+  const chargeDelivery = Boolean(deliveryGroups.length && config?.shipping_enabled && config.methods?.length);
   const shippingCalculationMs = Number((monotonicNow() - shippingCalculationStartedAt).toFixed(1));
   const methods = config?.methods ?? [];
   logServerPerformance("matjark_checkout_page", () => {

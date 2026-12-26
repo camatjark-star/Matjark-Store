@@ -1,4 +1,4 @@
-type CatalogProduct = { vendor_id: string; category_id?: string | null };
+type CatalogProduct = { vendor_id: string | null; category_id?: string | null };
 
 export function diversifyProducts<T extends CatalogProduct>(products: T[], limit: number): T[] {
   const remaining = [...products];

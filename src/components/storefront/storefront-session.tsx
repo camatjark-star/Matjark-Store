@@ -9,15 +9,16 @@ type StorefrontSession = {
   userId: string | null;
   isAdmin: boolean;
   isVendor: boolean;
+  isDriver: boolean;
 };
 
-const emptySession: StorefrontSession = { loaded: false, userId: null, isAdmin: false, isVendor: false };
+const emptySession: StorefrontSession = { loaded: false, userId: null, isAdmin: false, isVendor: false, isDriver: false };
 const StorefrontSessionContext = createContext<StorefrontSession>(emptySession);
 
 export function StorefrontSessionProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [snapshot, setSnapshot] = useState<StorefrontSession | null>(null);
-  const chromeHidden = pathname === "/" || pathname.startsWith("/admin") || pathname.startsWith("/merchant")
+  const chromeHidden = pathname === "/"
     || pathname.startsWith("/login") || pathname.startsWith("/register") || pathname.startsWith("/reset-password")
     || pathname.startsWith("/account/update-password")
     || /^\/(admin|merchant)\/orders\/[^/]+\/invoice$/.test(pathname)
@@ -58,12 +59,13 @@ export function StorefrontSessionProvider({ children }: { children: React.ReactN
                 userId,
                 isAdmin: profile?.role === "admin" || profile?.role === "super_admin",
                 isVendor: profile?.role === "vendor",
+                isDriver: profile?.role === "driver",
               });
             }
           } catch (error) {
             console.warn("Could not load storefront session state.", getSafeErrorDetails(error));
             if (active && currentGeneration === generation) {
-              setSnapshot({ loaded: true, userId, isAdmin: false, isVendor: false });
+              setSnapshot({ loaded: true, userId, isAdmin: false, isVendor: false, isDriver: false });
             }
           }
         };

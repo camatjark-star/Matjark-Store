@@ -12,6 +12,7 @@ export async function getAdminProducts(
 ) {
   let query = db.from("products")
     .select("id,vendor_id,name,price,is_available,is_featured,created_at,vendor:vendors(business_name),variants:product_variants(id,is_available)", { count: "exact" })
+    .eq("catalog_scope", "local")
     .order("created_at", { ascending: false });
   if (filters.q) query = query.ilike("name->>ar", `%${filters.q}%`);
   if (filters.state === "available") query = query.eq("is_available", true);

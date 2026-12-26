@@ -1,0 +1,3 @@
+{
+  "/api/product-images/[id]/watermarked/route": "app/api/product-images/[id]/watermarked/route.js"
+}

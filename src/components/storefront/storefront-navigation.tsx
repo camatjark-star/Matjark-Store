@@ -12,6 +12,7 @@ import { AppearanceControl } from "@/components/theme/appearance-control";
 import type { ThemePreference } from "@/lib/theme";
 import { SocialLinks } from "./social-links";
 import { useStorefrontSession } from "./storefront-session";
+import { appOrigins } from "@/lib/app-origins";
 
 const items = [
   { href: "/store", label: "الرئيسية", Icon: Home },
@@ -22,12 +23,12 @@ const items = [
 ];
 
 export function StorefrontDesktopAccountLinks() {
-  const { loaded, userId, isAdmin, isVendor } = useStorefrontSession();
+  const { loaded, userId, isAdmin, isVendor, isDriver } = useStorefrontSession();
   if (!loaded) return <span aria-label="جارٍ تحميل الحساب" role="status" className="mx-3 h-5 w-28 animate-pulse rounded bg-[var(--surface-muted)]"/>;
   return <>
-    <Link href={isVendor ? "/merchant" : "/become-merchant"} className="rounded-xl px-3 py-2 transition hover:bg-[var(--surface)] hover:text-[var(--brand-orange)]">{isVendor ? "لوحة التاجر" : "انضم كتاجر"}</Link>
-    <Link href="/driver/register" className="rounded-xl px-3 py-2 transition hover:bg-[var(--surface)] hover:text-[var(--brand-orange)]">التقديم كسائق</Link>
-    {isAdmin ? <Link href="/admin" className="rounded-xl px-3 py-2 transition hover:bg-[var(--surface)] hover:text-[var(--brand-orange)]">لوحة الإدارة</Link> : null}
+    {isVendor ? <a href={`${appOrigins.control}/merchant`} className="rounded-xl px-3 py-2 transition hover:bg-[var(--surface)] hover:text-[var(--brand-orange)]">لوحة التاجر</a> : <a href={`${appOrigins.control}/become-merchant`} className="rounded-xl px-3 py-2 transition hover:bg-[var(--surface)] hover:text-[var(--brand-orange)]">انضم كتاجر</a>}
+    {isDriver ? <a href={`${appOrigins.driver}/driver`} className="rounded-xl px-3 py-2 transition hover:bg-[var(--surface)] hover:text-[var(--brand-orange)]">بوابة السائق</a> : <a href={`${appOrigins.driver}/driver/register`} className="rounded-xl px-3 py-2 transition hover:bg-[var(--surface)] hover:text-[var(--brand-orange)]">التقديم كسائق</a>}
+    {isAdmin ? <a href={`${appOrigins.control}/admin`} className="rounded-xl px-3 py-2 transition hover:bg-[var(--surface)] hover:text-[var(--brand-orange)]">لوحة الإدارة</a> : null}
     <Link href={userId ? "/account" : "/login"} className="rounded-xl px-3 py-2 transition hover:bg-[var(--surface)] hover:text-[var(--brand-orange)]">{userId ? "حسابي" : "تسجيل الدخول"}</Link>
   </>;
 }
@@ -35,7 +36,7 @@ export function StorefrontDesktopAccountLinks() {
 export function StorefrontNavigation({ initialTheme, socialLinks }: { initialTheme: ThemePreference; socialLinks?: { facebook: string; instagram: string; tiktok: string } }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { loaded, userId, isAdmin, isVendor } = useStorefrontSession();
+  const { loaded, userId, isAdmin, isVendor, isDriver } = useStorefrontSession();
   const signedIn = Boolean(userId);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -51,7 +52,7 @@ export function StorefrontNavigation({ initialTheme, socialLinks }: { initialThe
     return () => { document.body.style.overflow = previous; window.removeEventListener("keydown", esc); };
   }, [drawerOpen]);
 
-  const visible = !pathname.startsWith("/login") && !pathname.startsWith("/register") && !pathname.startsWith("/reset-password") && !pathname.startsWith("/admin") && !pathname.startsWith("/merchant") && !pathname.startsWith("/account/update-password");
+  const visible = !pathname.startsWith("/login") && !pathname.startsWith("/register") && !pathname.startsWith("/reset-password") && !pathname.startsWith("/account/update-password");
   const active = (href: string) => {
     if (href === "/store") return pathname === "/store" || pathname === "/";
     if (href === "/account") return pathname === href || pathname.startsWith("/account/") && !pathname.startsWith("/account/orders");
@@ -67,7 +68,7 @@ export function StorefrontNavigation({ initialTheme, socialLinks }: { initialThe
         <div className="mt-5 min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y">
           <div className="rounded-2xl bg-[var(--surface)] p-4"><p className="font-bold">{!loaded ? "جارٍ التحقق من الحساب" : signedIn ? "مرحباً بعودتك" : "أهلاً بك في متجرك"}</p>{loaded ? <Link href={signedIn ? "/account" : "/login"} onClick={() => setOpen(false)} className="mt-2 inline-flex text-sm font-bold text-[var(--brand-orange)]">{signedIn ? "الملف الشخصي" : "تسجيل الدخول أو إنشاء حساب"}</Link> : <span aria-hidden="true" className="mt-3 block h-4 w-28 animate-pulse rounded bg-[var(--surface-muted)]"/>}</div>
           <div className="mt-3"><AppearanceControl initialTheme={initialTheme} /></div>
-          <nav aria-label="روابط المتجر" className="mt-4 grid gap-1">{[{ label: "الرئيسية", href: "/store", Icon: Home }, { label: t("navigation.categories"), href: "/categories", Icon: ListTree }, { label: t("navigation.usedMarket"), href: "/used-market", Icon: Tag }, { label: "المتاجر", href: "/stores", Icon: Store }, { label: "طلباتي", href: "/account/orders", Icon: ClipboardList }, { label: "المفضلة", href: "/favorites", Icon: Heart }, ...(loaded && signedIn ? [{ label: "إعلاناتي", href: "/used-market/my-listings", Icon: Tag }, { label: "استفساراتي", href: "/used-market/inquiries", Icon: ClipboardList }] : []), { label: "الإعدادات", href: "/account/profile", Icon: Settings }, { label: "التقديم كسائق", href: "/driver/register", Icon: UserRound }, ...(loaded ? [{ label: isVendor ? "لوحة التاجر" : "انضم كتاجر", href: isVendor ? "/merchant" : "/become-merchant", Icon: Store }] : []), ...(loaded && isAdmin ? [{ label: "لوحة الإدارة", href: "/admin", Icon: LayoutDashboard }] : [])].map(({ label, href, Icon }) => <Link key={href} href={href} onClick={() => setOpen(false)} className="flex min-h-11 items-center gap-3 rounded-xl px-3 py-3 text-sm font-bold hover:bg-[var(--surface)]"><Icon size={18} />{label}</Link>)}</nav>
+          <nav aria-label="روابط المتجر" className="mt-4 grid gap-1">{[{ label: "الرئيسية", href: "/store", Icon: Home }, { label: t("navigation.categories"), href: "/categories", Icon: ListTree }, { label: t("navigation.usedMarket"), href: "/used-market", Icon: Tag }, { label: "المتاجر", href: "/stores", Icon: Store }, { label: "طلباتي", href: "/account/orders", Icon: ClipboardList }, { label: "المفضلة", href: "/favorites", Icon: Heart }, ...(loaded && signedIn ? [{ label: "إعلاناتي", href: "/used-market/my-listings", Icon: Tag }, { label: "استفساراتي", href: "/used-market/inquiries", Icon: ClipboardList }] : []), { label: "الإعدادات", href: "/account/profile", Icon: Settings }, ...(loaded ? [isDriver ? { label: "بوابة السائق", href: `${appOrigins.driver}/driver`, Icon: UserRound } : { label: "التقديم كسائق", href: `${appOrigins.driver}/driver/register`, Icon: UserRound }, isVendor ? { label: "لوحة التاجر", href: `${appOrigins.control}/merchant`, Icon: Store } : { label: "انضم كتاجر", href: `${appOrigins.control}/become-merchant`, Icon: Store }, ...(isAdmin ? [{ label: "لوحة الإدارة", href: `${appOrigins.control}/admin`, Icon: LayoutDashboard }] : [])] : [])].map(({ label, href, Icon }) => href.startsWith("http") ? <a key={href} href={href} onClick={() => setOpen(false)} className="flex min-h-11 items-center gap-3 rounded-xl px-3 py-3 text-sm font-bold hover:bg-[var(--surface)]"><Icon size={18} />{label}</a> : <Link key={href} href={href} onClick={() => setOpen(false)} className="flex min-h-11 items-center gap-3 rounded-xl px-3 py-3 text-sm font-bold hover:bg-[var(--surface)]"><Icon size={18} />{label}</Link>)}</nav>
           <div className="mt-5 border-t border-[var(--line)] pt-3"><p className="px-3 pb-1 text-xs font-extrabold text-[var(--muted)]">معلومات ومساعدة</p><nav aria-label="معلومات ومساعدة" className="grid gap-1">{[{ label: "من نحن", href: "/about", Icon: BookOpen }, { label: "اتصل بنا", href: "/contact", Icon: Phone }, { label: "الأسئلة الشائعة", href: "/faq", Icon: CircleHelp }, { label: "الشروط والأحكام", href: "/terms", Icon: FileText }, { label: "سياسة الخصوصية", href: "/privacy", Icon: ShieldCheck }].map(({ label, href, Icon }) => <Link key={href} href={href} onClick={() => setOpen(false)} className="flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)]"><Icon size={17} />{label}</Link>)}</nav></div>
           <div className="mt-5 border-t border-[var(--line)] pt-4"><p className="px-1 pb-3 text-xs font-extrabold text-[var(--muted)]">تابع متجرك</p><SocialLinks variant="cards" links={socialLinks} /></div>
           <div className="mt-3 border-t border-[var(--line)] pt-2">{loaded && signedIn ? <button type="button" disabled={busy} onClick={signOut} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-bold text-red-600"><LogOut size={18} />{busy ? "جارٍ تسجيل الخروج" : "تسجيل الخروج"}</button> : null}</div>

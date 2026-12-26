@@ -1,0 +1,3 @@
+module.exports=[3363,a=>{"use strict";var b=a.i(7997),c=a.i(95936);a.s(["default",0,function(){return(0,b.jsx)("main",{dir:"rtl",className:"mx-auto grid min-h-[60vh] max-w-xl place-items-center px-4 text-center",children:(0,b.jsxs)("div",{children:[(0,b.jsx)("p",{className:"text-5xl font-black text-[var(--brand-green)]",children:"404"}),(0,b.jsx)("h1",{className:"mt-3 text-2xl font-bold",children:"الصفحة غير موجودة"}),(0,b.jsx)(c.default,{href:"/store",className:"mt-5 inline-flex rounded-xl bg-[var(--brand-orange)] px-5 py-3 font-bold text-white",children:"العودة للمتجر"})]})})}])},17537,function(a){a.n(a.i(3363))}];
+
+//# sourceMappingURL=src_app_not-found_tsx_1863-sqmkh7ny._.js.map

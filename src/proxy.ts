@@ -1,8 +1,22 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { createSupabaseFetchTracker } from "@/lib/performance-diagnostics";
+import { appOrigins } from "@/lib/app-origins";
 
 export async function proxy(request: NextRequest) {
+  const pathname = request.nextUrl.pathname;
+  if (/^\/api\/(?:admin|merchant|drivers)(?:\/|$)/.test(pathname)) {
+    return NextResponse.json({ error: "not_found" }, { status: 404, headers: { "Cache-Control": "no-store" } });
+  }
+  const separateApp = pathname === "/admin" || pathname.startsWith("/admin/") || pathname === "/merchant" || pathname.startsWith("/merchant/")
+    || pathname === "/become-merchant" || pathname === "/account/merchant-application"
+    ? appOrigins.control
+    : pathname === "/driver" || pathname.startsWith("/driver/") ? appOrigins.driver : null;
+  if (separateApp) {
+    const destination = new URL(`${pathname}${request.nextUrl.search}`, separateApp);
+    return NextResponse.redirect(destination, 307);
+  }
+
   const startedAt = performance.now();
   const diagnosticsEnabled = process.env.MATJARK_PERF_DIAGNOSTICS === "1";
   const requestId = diagnosticsEnabled ? crypto.randomUUID() : "";
@@ -21,6 +35,7 @@ export async function proxy(request: NextRequest) {
   const fetchTracker = diagnosticsEnabled ? createSupabaseFetchTracker() : null;
   const cookieMetrics = { reads: 0, readMs: 0, writes: 0, writtenCookies: 0, writeMs: 0 };
   const supabase = createServerClient(url, key, {
+    cookieOptions: process.env.NODE_ENV === "production" ? undefined : { name: "matjark-customer-auth" },
     ...(fetchTracker ? { global: { fetch: fetchTracker.fetch } } : {}),
     cookies: {
       getAll: () => {
@@ -129,5 +144,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/account/:path*", "/merchant/:path*", "/admin/:path*", "/cart", "/checkout", "/favorites"],
+  matcher: ["/account/:path*", "/cart", "/checkout", "/favorites", "/admin/:path*", "/merchant/:path*", "/driver/:path*", "/become-merchant", "/api/admin/:path*", "/api/merchant/:path*", "/api/drivers/:path*"],
 };

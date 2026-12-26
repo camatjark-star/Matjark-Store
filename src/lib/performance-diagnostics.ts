@@ -140,11 +140,38 @@ export function summarizeSupabaseFetches(snapshot: SupabaseFetchSnapshot) {
 }
 
 export function logServerPerformance(event: string, details: Record<string, unknown> | (() => Record<string, unknown>)) {
-  if (process.env.MATJARK_PERF_DIAGNOSTICS !== "1") return;
+  if (!isPerformanceDiagnosticsEnabled()) return;
   const values = typeof details === "function" ? details() : details;
   console.info(JSON.stringify({ event, ...values }));
 }
 
+export function isPerformanceDiagnosticsEnabled() {
+  return process.env.NODE_ENV === "development" || process.env.MATJARK_PERF_DIAGNOSTICS === "1";
+}
+
+/** Route-scoped timing with no request payloads or identity data; available in local development. */
+export function logLocalServerPerformance(event: string, details: Record<string, unknown>) {
+  if (!isPerformanceDiagnosticsEnabled()) return;
+  console.info(JSON.stringify({ event, ...details }));
+}
+
+/** Adds sanitized physical Supabase fetch timings to one request-scoped event. */
+export function logLocalSupabasePerformance(event: string, client: object | null, details: Record<string, unknown>) {
+  const snapshot = client ? getSupabaseFetchSnapshot(client) : null;
+  logLocalServerPerformance(event, {
+    ...details,
+    supabaseFetchCount: snapshot?.fetchCount ?? null,
+    supabaseFetchDurationMs: snapshot ? Number(snapshot.fetchDurationMs.toFixed(1)) : null,
+    supabaseByService: snapshot?.byService ?? null,
+    // requestDetails() records only normalized service paths, not query strings, IDs, or payloads.
+    supabaseRequests: snapshot?.requests ?? null,
+  });
+}
+
 export function monotonicNow() {
   return performance.now();
+}
+
+export function createPerformanceRequestId() {
+  return crypto.randomUUID();
 }
