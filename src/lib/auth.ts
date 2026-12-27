@@ -1,8 +1,10 @@
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { appRoutes } from "@/lib/app-origins";
 import { isMissingInventoryModeColumn } from "@/lib/inventory";
 import { getSupabaseFetchSnapshot, logLocalSupabasePerformance, logServerPerformance } from "@/lib/performance-diagnostics";
+import { getSafeErrorDetails } from "@/lib/safe-error-details";
 export type StaffPermission = "catalog.manage" | "orders.manage" | "customers.manage";
 type AuthProfile = { role: string; full_name: string | null; is_active: boolean; staff_permissions_enforced: boolean | null };
 
@@ -13,17 +15,25 @@ const getRequestAuthContext = cache(async () => {
   const startedAt = performance.now();
   const db = await createClient();
   const sessionStartedAt = performance.now();
-  const { data: { user } } = await db.auth.getUser();
+  const { data: { user }, error: authError } = await db.auth.getUser();
+  if (authError) {
+    console.error("Could not verify the authenticated storefront user.", getSafeErrorDetails(authError));
+    throw authError;
+  }
   const sessionRetrievalMs = performance.now() - sessionStartedAt;
   let profile: AuthProfile | null = null;
   let profileReadMs = 0;
 
   if (user) {
     const profileStartedAt = performance.now();
-    const { data } = await db.from("profiles")
+    const { data, error } = await db.from("profiles")
       .select("role,full_name,is_active,staff_permissions_enforced")
       .eq("id", user.id)
       .maybeSingle();
+    if (error) {
+      console.error("Could not load the authenticated user's authorization profile.", getSafeErrorDetails(error));
+      throw error;
+    }
     profileReadMs = performance.now() - profileStartedAt;
     profile = data as AuthProfile | null;
   }
@@ -46,15 +56,15 @@ export async function getOptionalUser() {
 
 export async function requireUser(next = "/account") {
   const { db, user, profile } = await getRequestAuthContext();
-  if (!user) redirect(`/login?next=${encodeURIComponent(next)}`);
-  if (!profile?.is_active) redirect(`/login?denied=inactive&next=${encodeURIComponent(next)}`);
+  if (!user) redirect(`${appRoutes.login}?next=${encodeURIComponent(next)}`);
+  if (!profile?.is_active) redirect(`${appRoutes.login}?denied=inactive&next=${encodeURIComponent(next)}`);
   return { db, user };
 }
 
 export async function requireAdmin(next = "/admin") {
   const { db, user, profile } = await getRequestAuthContext();
-  if (!user) redirect(`/login?next=${encodeURIComponent(next)}`);
-  if (!profile?.is_active) redirect(`/login?denied=inactive&next=${encodeURIComponent(next)}`);
+  if (!user) redirect(`${appRoutes.login}?next=${encodeURIComponent(next)}`);
+  if (!profile?.is_active) redirect(`${appRoutes.login}?denied=inactive&next=${encodeURIComponent(next)}`);
   if (!["admin", "super_admin"].includes(profile.role)) redirect("/account?denied=admin");
   return { db, user, profile };
 }
@@ -150,7 +160,7 @@ const getRequestMerchantVendor = cache(async (db: Awaited<ReturnType<typeof crea
 
 export async function requireMerchant(next = "/merchant") {
   const { db, user, profile } = await getRequestAuthContext();
-  if (!user) redirect(`/login?next=${encodeURIComponent(next)}`);
+  if (!user) redirect(`${appRoutes.login}?next=${encodeURIComponent(next)}`);
   if (!profile?.is_active || profile.role !== "vendor") redirect("/become-merchant?denied=merchant");
 
   // Layout and page share this only within the current Server Component request.
@@ -170,7 +180,7 @@ export async function requireMerchant(next = "/merchant") {
 
 export async function requireDriver(next = "/driver") {
   const { db, user, profile } = await getRequestAuthContext();
-  if (!user) redirect(`/login?next=${encodeURIComponent(next)}`);
+  if (!user) redirect(`${appRoutes.login}?next=${encodeURIComponent(next)}`);
   if (!profile?.is_active || profile.role !== "driver") redirect("/account?denied=driver");
   return { db, user, profile };
 }

@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { createSupabaseFetchTracker, isPerformanceDiagnosticsEnabled, logLocalServerPerformance, registerSupabaseFetchTracker } from "@/lib/performance-diagnostics";
+import { supabaseCookieOptions } from "@/lib/supabase/cookie-options";
 
 // React.cache is scoped to one Server Component request. It avoids repeating the
 // asynchronous Next cookie-store lookup for each parallel storefront shelf while
@@ -19,7 +20,7 @@ export async function createClient() {
   const clientConstructionStartedAt = performance.now();
   const tracker = isPerformanceDiagnosticsEnabled() ? createSupabaseFetchTracker() : null;
   const client = createServerClient(url, key, {
-    cookieOptions: process.env.NODE_ENV === "production" ? undefined : { name: "matjark-customer-auth" },
+    cookieOptions: supabaseCookieOptions,
     ...(tracker ? { global: { fetch: tracker.fetch } } : {}),
     cookies: {
       getAll: () => cookieStore.getAll(),

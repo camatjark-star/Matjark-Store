@@ -1,17 +1,19 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { createSupabaseFetchTracker } from "@/lib/performance-diagnostics";
-import { appOrigins } from "@/lib/app-origins";
+import { appOrigins, appRoutes } from "@/lib/app-origins";
+import { supabaseCookieOptions } from "@/lib/supabase/cookie-options";
 
 export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
   if (/^\/api\/(?:admin|merchant|drivers)(?:\/|$)/.test(pathname)) {
     return NextResponse.json({ error: "not_found" }, { status: 404, headers: { "Cache-Control": "no-store" } });
   }
-  const separateApp = pathname === "/admin" || pathname.startsWith("/admin/") || pathname === "/merchant" || pathname.startsWith("/merchant/")
-    || pathname === "/become-merchant" || pathname === "/account/merchant-application"
+  const separateApp = pathname === appRoutes.controlAdmin || pathname.startsWith(`${appRoutes.controlAdmin}/`)
+    || pathname === appRoutes.controlMerchant || pathname.startsWith(`${appRoutes.controlMerchant}/`)
+    || pathname === appRoutes.controlMerchantApplication || pathname === appRoutes.controlMerchantApplicationLegacy
     ? appOrigins.control
-    : pathname === "/driver" || pathname.startsWith("/driver/") ? appOrigins.driver : null;
+    : pathname === appRoutes.driverPortal || pathname.startsWith(`${appRoutes.driverPortal}/`) ? appOrigins.driver : null;
   if (separateApp) {
     const destination = new URL(`${pathname}${request.nextUrl.search}`, separateApp);
     return NextResponse.redirect(destination, 307);
@@ -35,7 +37,7 @@ export async function proxy(request: NextRequest) {
   const fetchTracker = diagnosticsEnabled ? createSupabaseFetchTracker() : null;
   const cookieMetrics = { reads: 0, readMs: 0, writes: 0, writtenCookies: 0, writeMs: 0 };
   const supabase = createServerClient(url, key, {
-    cookieOptions: process.env.NODE_ENV === "production" ? undefined : { name: "matjark-customer-auth" },
+    cookieOptions: supabaseCookieOptions,
     ...(fetchTracker ? { global: { fetch: fetchTracker.fetch } } : {}),
     cookies: {
       getAll: () => {
@@ -136,7 +138,7 @@ export async function proxy(request: NextRequest) {
     }), "auth-unavailable");
   }
   if (!userId) {
-    const login = new URL("/login", request.url);
+    const login = new URL(appRoutes.login, request.url);
     login.searchParams.set("next", request.nextUrl.pathname);
     return finish(NextResponse.redirect(login), "login");
   }

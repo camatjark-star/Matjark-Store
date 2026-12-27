@@ -1,13 +1,35 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { safeAuthDestination } from "../src/lib/auth-redirect";
+import { appOrigins, appRoutes } from "../src/lib/app-origins";
+import { createAuthCallbackUrl, safeAuthDestination } from "../src/lib/auth-redirect";
+import { supabaseCookieOptions } from "../src/lib/supabase/cookie-options";
 
 test("keeps safe app-relative authentication destinations", () => {
   assert.equal(safeAuthDestination("/account/orders?tab=open", "/account"), "/account/orders?tab=open");
 });
 
 test("rejects external and malformed authentication destinations", () => {
-  for (const value of ["https://example.com", "//example.com", "/\\example.com", null]) {
-    assert.equal(safeAuthDestination(value, "/account"), "/account");
+  for (const value of ["https://example.com", "//example.com", "/\\example.com", "/%2f%2fexample.com", "/%2fadmin", "/admin", "/merchant/orders", "/driver", null]) {
+    assert.equal(safeAuthDestination(value, "/store"), "/store");
   }
+});
+
+test("builds OAuth callbacks on the customer origin and keeps local destinations", () => {
+  assert.equal(
+    createAuthCallbackUrl("/account/orders?tab=open", "https://matjark.store"),
+    "https://matjark.store/auth/callback?next=%2Faccount%2Forders%3Ftab%3Dopen",
+  );
+});
+
+test("uses the configured customer origin and one callback route", () => {
+  assert.equal(new URL(createAuthCallbackUrl("/store")).origin, appOrigins.customer);
+  assert.equal(new URL(createAuthCallbackUrl("/store")).pathname, appRoutes.authCallback);
+});
+
+test("keeps Supabase cookies host-only and compatible with the browser client", () => {
+  assert.equal("domain" in supabaseCookieOptions, false);
+  assert.equal(supabaseCookieOptions.path, "/");
+  assert.equal(supabaseCookieOptions.sameSite, "lax");
+  assert.equal(supabaseCookieOptions.httpOnly, false);
+  assert.equal(supabaseCookieOptions.secure, process.env.NODE_ENV === "production");
 });
