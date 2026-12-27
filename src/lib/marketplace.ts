@@ -20,6 +20,7 @@ export type Product = {
   price: number;
   discount_price: number | null;
   in_stock: boolean;
+  specifications?: unknown;
   category_id?: string | null;
   is_featured?: boolean;
   vendor_id: string | null;
