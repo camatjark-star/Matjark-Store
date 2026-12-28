@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
 import { getSafeErrorDetails } from "@/lib/safe-error-details";
@@ -16,14 +16,11 @@ type StorefrontSession = {
 
 const emptySession: StorefrontSession = { loaded: false, userId: null, isAdmin: false, isVendor: false, isDriver: false };
 const StorefrontSessionContext = createContext<StorefrontSession>(emptySession);
-const subscribeToHydration = () => () => undefined;
-const getHydratedSnapshot = () => true;
-const getServerHydrationSnapshot = () => false;
 
 export function StorefrontSessionProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [snapshot, setSnapshot] = useState<StorefrontSession | null>(null);
-  const hydrated = useSyncExternalStore(subscribeToHydration, getHydratedSnapshot, getServerHydrationSnapshot);
+  const [mounted, setMounted] = useState(false);
   const chromeHidden = pathname === "/"
     || pathname.startsWith("/login") || pathname.startsWith("/register") || pathname.startsWith("/reset-password")
     || pathname.startsWith("/account/update-password")
@@ -31,11 +28,19 @@ export function StorefrontSessionProvider({ children }: { children: React.ReactN
     || pathname.startsWith("/account/orders/") && pathname.endsWith("/invoice/preview");
 
   useEffect(() => {
-    if (chromeHidden) return;
+    const mountedFrame = window.requestAnimationFrame(() => setMounted(true));
     let active = true;
     let generation = 0;
     let unsubscribe: (() => void) | undefined;
     let removeRefreshListeners: (() => void) | undefined;
+    if (chromeHidden) {
+      return () => {
+        window.cancelAnimationFrame(mountedFrame);
+        active = false;
+        generation += 1;
+        window.cancelAnimationFrame(mountedFrame);
+      };
+    }
     const initialize = async () => {
       try {
         const { createClient } = await import("@/lib/supabase/browser");
@@ -108,7 +113,7 @@ export function StorefrontSessionProvider({ children }: { children: React.ReactN
     };
   }, [chromeHidden]);
 
-  const session = !hydrated
+  const session = !mounted
     ? emptySession
     : chromeHidden
       ? { ...emptySession, loaded: true }

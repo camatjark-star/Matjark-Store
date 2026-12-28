@@ -9,14 +9,14 @@ export function clearInvalidStorefrontSession() {
   for (const cookie of document.cookie.split(";")) {
     const rawName = cookie.split("=")[0]?.trim();
     if (!rawName) continue;
-    if (/^sb-.+-auth-token(?:\.[0-9]+)?$/.test(rawName) || rawName === "matjark-customer-auth") {
+    if (/^(?:sb-.+-auth-token(?:\.[0-9]+)?|matjark-customer-auth)/.test(rawName)) {
       document.cookie = `${rawName}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
     }
   }
 
   for (let index = 0; index < window.localStorage.length; index += 1) {
     const key = window.localStorage.key(index);
-    if (key && (/^sb-.+-auth-token$/.test(key) || key === "matjark-customer-auth")) {
+    if (key && (/^sb-.+-auth-token(?:\.[0-9]+)?$/.test(key) || key === "matjark-customer-auth")) {
       window.localStorage.removeItem(key);
       index -= 1;
     }

@@ -7,9 +7,9 @@ export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get("code");
   const next = searchParams.get("next");
-  const destination = safeAuthDestination(next, appRoutes.store);
   const isLocalRequest = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(origin).hostname);
   const destinationOrigin = isLocalRequest ? origin : appOrigins.customer;
+  const destination = safeAuthDestination(next, appRoutes.store, destinationOrigin);
   if (origin !== destinationOrigin) {
     console.warn("Rejected auth callback received on a non-customer app origin.");
     return NextResponse.redirect(new URL(appRoutes.login, destinationOrigin));

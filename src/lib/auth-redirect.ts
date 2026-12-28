@@ -2,13 +2,13 @@ import { appOrigins, appRoutes } from "@/lib/app-origins";
 
 const externalAppPaths = ["/admin", "/merchant", "/become-merchant", "/account/merchant-application", "/driver"];
 
-export function safeAuthDestination(value: string | null, fallback: string = appRoutes.store) {
+export function safeAuthDestination(value: string | null, fallback: string = appRoutes.store, origin = appOrigins.customer) {
   if (!value || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")
     || /[\u0000-\u001f\u007f]/.test(value) || /%(?:25)*(?:2f|5c)/i.test(value)) return fallback;
 
   try {
-    const destination = new URL(value, appOrigins.customer);
-    if (destination.origin !== appOrigins.customer) return fallback;
+    const destination = new URL(value, origin);
+    if (destination.origin !== origin) return fallback;
     let pathname = destination.pathname;
     for (let attempt = 0; attempt < 4; attempt += 1) {
       const decoded = decodeURIComponent(pathname);

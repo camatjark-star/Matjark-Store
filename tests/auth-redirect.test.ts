@@ -21,6 +21,17 @@ test("builds OAuth callbacks on the customer origin and keeps local destinations
   );
 });
 
+test("preserves a storefront destination on a local OAuth callback", () => {
+  assert.equal(
+    safeAuthDestination(
+      "/global-products/Black-Shoes-With-Pointed-Toe-For-Men-a729eea618",
+      "/store",
+      "http://localhost:3001",
+    ),
+    "/global-products/Black-Shoes-With-Pointed-Toe-For-Men-a729eea618",
+  );
+});
+
 test("uses the configured customer origin and one callback route", () => {
   assert.equal(new URL(createAuthCallbackUrl("/store")).origin, appOrigins.customer);
   assert.equal(new URL(createAuthCallbackUrl("/store")).pathname, appRoutes.authCallback);

@@ -7,7 +7,6 @@ import { createClient } from "@/lib/supabase/browser";
 import { createAuthCallbackUrl, safeAuthDestination } from "@/lib/auth-redirect";
 import { appRoutes } from "@/lib/app-origins";
 import { isValidContactPhone, normalizeContactPhone } from "@/lib/phone";
-import { clearInvalidStorefrontSession, isInvalidRefreshTokenError } from "@/lib/supabase/auth-errors";
 import { getSafeErrorDetails } from "@/lib/safe-error-details";
 
 export function AuthForm({ mode }: { mode: "login" | "register" | "reset" }) {
@@ -79,15 +78,6 @@ export function AuthForm({ mode }: { mode: "login" | "register" | "reset" }) {
     setMessage("");
     try {
       const db = createClient();
-      const { data: { session }, error: sessionError } = await db.auth.getSession();
-      if (sessionError && isInvalidRefreshTokenError(sessionError)) {
-        clearInvalidStorefrontSession();
-        await db.auth.signOut({ scope: "local" }).catch(() => undefined);
-      } else if (sessionError) {
-        throw sessionError;
-      } else if (session) {
-        await db.auth.signOut({ scope: "local" });
-      }
       const { error } = await db.auth.signInWithOAuth({
         provider: "google",
         options: { redirectTo: createAuthCallbackUrl(next) },

@@ -1,7 +1,7 @@
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { appRoutes } from "@/lib/app-origins";
+import { appOrigins, appRoutes } from "@/lib/app-origins";
 import { isMissingInventoryModeColumn } from "@/lib/inventory";
 import { getSupabaseFetchSnapshot, logLocalSupabasePerformance, logServerPerformance } from "@/lib/performance-diagnostics";
 import { getSafeErrorDetails } from "@/lib/safe-error-details";
@@ -161,11 +161,11 @@ const getRequestMerchantVendor = cache(async (db: Awaited<ReturnType<typeof crea
 export async function requireMerchant(next = "/merchant") {
   const { db, user, profile } = await getRequestAuthContext();
   if (!user) redirect(`${appRoutes.login}?next=${encodeURIComponent(next)}`);
-  if (!profile?.is_active || profile.role !== "vendor") redirect("/become-merchant?denied=merchant");
+  if (!profile?.is_active || profile.role !== "vendor") redirect(`${appOrigins.control}${appRoutes.controlMerchantApplication}?denied=merchant`);
 
   // Layout and page share this only within the current Server Component request.
   const { vendor, inventoryModeAvailable } = await getRequestMerchantVendor(db, user.id);
-  if (!vendor) redirect("/become-merchant?denied=merchant");
+  if (!vendor) redirect(`${appOrigins.control}${appRoutes.controlMerchantApplication}?denied=merchant`);
 
   return {
     db,

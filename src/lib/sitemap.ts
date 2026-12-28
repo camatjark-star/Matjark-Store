@@ -12,7 +12,7 @@ function routeSegment(value: string) {
 }
 
 function fixedEntries(): SitemapEntry[] {
-  return ["/", "/store", "/products", "/categories", "/stores", "/become-merchant", "/used-market"]
+  return ["/", "/store", "/products", "/categories", "/stores", "/used-market"]
     .map((path) => ({ url: `${SITE_ORIGIN}${path}` }));
 }
 
