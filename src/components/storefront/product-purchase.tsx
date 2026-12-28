@@ -49,9 +49,9 @@ export function ProductPurchase({ product }: { product: Product }) {
       : `/products/${encodeURIComponent(product.slug || product.id)}`;
     try {
       const db = createClient();
-      const { data: { session }, error: sessionError } = await db.auth.getSession();
-      if (sessionError) throw sessionError;
-      if (!session) {
+      const { data: { user }, error: userError } = await db.auth.getUser();
+      if (userError) throw userError;
+      if (!user) {
         router.replace(`/login?next=${encodeURIComponent(href)}`);
         return;
       }
@@ -68,7 +68,7 @@ export function ProductPurchase({ product }: { product: Product }) {
       }
       if (!product.vendor_id) throw new Error("product_store_unavailable");
       const { data: cart, error: cartError } = await db.from("carts")
-        .upsert({ user_id: session.user.id, vendor_id: product.vendor_id }, { onConflict: "user_id,vendor_id" })
+        .upsert({ user_id: user.id, vendor_id: product.vendor_id }, { onConflict: "user_id,vendor_id" })
         .select("id").single();
       if (cartError || !cart) throw cartError ?? new Error("cart_unavailable");
       const { error } = await db.from("cart_items").insert({
@@ -83,12 +83,6 @@ export function ProductPurchase({ product }: { product: Product }) {
       setMessage("أضيف الخيار المحدد إلى السلة.");
     } catch (error) {
       if (isInvalidRefreshTokenError(error)) {
-        try {
-          const { error: clearError } = await createClient().auth.signOut({ scope: "local" });
-          if (clearError) console.warn("Could not clear the expired local storefront session.", getSafeErrorDetails(clearError));
-        } catch (clearError) {
-          console.warn("Could not clear the expired local storefront session.", getSafeErrorDetails(clearError));
-        }
         router.replace(`/login?next=${encodeURIComponent(href)}`);
       } else if (error instanceof Error && (error.name === "AuthSessionMissingError" || /Auth session missing/i.test(error.message))) {
         router.replace(`/login?next=${encodeURIComponent(href)}`);

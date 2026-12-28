@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { safeAuthDestination } from "@/lib/auth-redirect";
+import { resolveAuthCallbackOrigin, safeAuthDestination } from "@/lib/auth-redirect";
 import { appOrigins, appRoutes } from "@/lib/app-origins";
 import { createClient } from "@/lib/supabase/server";
 
@@ -7,8 +7,13 @@ export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get("code");
   const next = searchParams.get("next");
-  const isLocalRequest = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(origin).hostname);
-  const destinationOrigin = isLocalRequest ? origin : appOrigins.customer;
+  const requestUrl = new URL(origin);
+  const isLocalRequest = ["localhost", "127.0.0.1", "[::1]"].includes(requestUrl.hostname);
+  const destinationOrigin = resolveAuthCallbackOrigin(
+    process.env.NODE_ENV === "production",
+    isLocalRequest ? { hostname: requestUrl.hostname, origin } : undefined,
+    appOrigins.customer,
+  );
   const destination = safeAuthDestination(next, appRoutes.store, destinationOrigin);
   if (origin !== destinationOrigin) {
     console.warn("Rejected auth callback received on a non-customer app origin.");

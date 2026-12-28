@@ -9,6 +9,15 @@ export async function proxy(request: NextRequest) {
   if (/^\/api\/(?:admin|merchant|drivers)(?:\/|$)/.test(pathname)) {
     return NextResponse.json({ error: "not_found" }, { status: 404, headers: { "Cache-Control": "no-store" } });
   }
+  if (pathname === appRoutes.controlMerchantApplication) {
+    const requestUrl = new URL(request.url);
+    const redirect = new URL(appRoutes.externalAppRedirect, request.url);
+    redirect.searchParams.set("destination", "merchant-application");
+    for (const [key, value] of requestUrl.searchParams) {
+      if (key !== "_rsc" && key !== "destination") redirect.searchParams.append(key, value);
+    }
+    return NextResponse.rewrite(redirect);
+  }
   const separateApp = pathname === appRoutes.controlAdmin || pathname.startsWith(`${appRoutes.controlAdmin}/`)
     || pathname === appRoutes.controlMerchant || pathname.startsWith(`${appRoutes.controlMerchant}/`)
     || pathname === appRoutes.controlMerchantApplicationLegacy
@@ -146,5 +155,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/account/:path*", "/cart", "/checkout", "/favorites", "/admin/:path*", "/merchant/:path*", "/driver/:path*", "/api/admin/:path*", "/api/merchant/:path*", "/api/drivers/:path*"],
+  matcher: ["/account/:path*", "/cart", "/checkout", "/favorites", "/admin/:path*", "/merchant/:path*", "/driver/:path*", "/become-merchant", "/api/admin/:path*", "/api/merchant/:path*", "/api/drivers/:path*"],
 };

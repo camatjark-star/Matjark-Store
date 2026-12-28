@@ -1,6 +1,7 @@
-import { appOrigins, appRoutes } from "@/lib/app-origins";
+import { appOrigins, appRoutes, CUSTOMER_APP_PRODUCTION_ORIGIN } from "@/lib/app-origins";
 
-const externalAppPaths = ["/admin", "/merchant", "/become-merchant", "/account/merchant-application", "/driver"];
+const externalAppPaths = ["/admin", "/merchant", "/become-merchant", "/account/merchant-application", "/driver", appRoutes.externalAppRedirect];
+const localHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 export function safeAuthDestination(value: string | null, fallback: string = appRoutes.store, origin = appOrigins.customer) {
   if (!value || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")
@@ -23,10 +24,21 @@ export function safeAuthDestination(value: string | null, fallback: string = app
   }
 }
 
+export function resolveAuthCallbackOrigin(
+  isProduction: boolean,
+  browserLocation?: { hostname: string; origin: string },
+  configuredOrigin = appOrigins.customer,
+) {
+  if (isProduction) return CUSTOMER_APP_PRODUCTION_ORIGIN;
+  if (browserLocation && localHosts.has(browserLocation.hostname)) return browserLocation.origin;
+  return configuredOrigin;
+}
+
 export function createAuthCallbackUrl(next: string | null, origin = appOrigins.customer) {
-  const callbackOrigin = typeof window !== "undefined" && ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname)
-    ? window.location.origin
-    : origin;
+  const browserLocation = typeof window === "undefined"
+    ? undefined
+    : { hostname: window.location.hostname, origin: window.location.origin };
+  const callbackOrigin = resolveAuthCallbackOrigin(process.env.NODE_ENV === "production", browserLocation, origin);
   const callback = new URL(appRoutes.authCallback, callbackOrigin);
   callback.searchParams.set("next", safeAuthDestination(next, appRoutes.store));
   return callback.toString();

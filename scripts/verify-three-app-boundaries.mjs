@@ -69,9 +69,10 @@ assert.match(fs.readFileSync(path.join(root, "..", "Matjark-Driver/src/app/drive
 assert.match(read("src/proxy.ts"), /appOrigins\.control/);
 assert.match(read("src/proxy.ts"), /appOrigins\.driver/);
 assert.match(read("src/proxy.ts"), /not_found/);
-assert.match(read("src/components/storefront/storefront-navigation.tsx"), /appOrigins\.control\}\/merchant/);
-assert.match(read("src/components/storefront/storefront-navigation.tsx"), /appOrigins\.control\}\/become-merchant/);
-assert.match(read("src/components/storefront/storefront-navigation.tsx"), /appOrigins\.driver\}\/driver/);
+const storefrontNavigation = read("src/components/storefront/storefront-navigation.tsx");
+assert.match(storefrontNavigation, /appOrigins\.control\}\$\{appRoutes\.controlMerchant\}/);
+assert.match(storefrontNavigation, /appOrigins\.control\}\$\{appRoutes\.controlMerchantApplication\}/);
+assert.match(storefrontNavigation, /appOrigins\.driver\}\$\{appRoutes\.driverPortal\}/);
 assert.match(read("src/components/storefront/storefront-partner-footer.tsx"), /appOrigins\.control\}\/merchant/);
 assert.match(read("src/components/storefront/storefront-partner-footer.tsx"), /appOrigins\.control\}\/become-merchant/);
 assert.match(read("src/components/storefront/storefront-partner-footer.tsx"), /appOrigins\.driver\}\/driver\/register/);
@@ -84,8 +85,15 @@ assert.match(read("src/lib/app-path.ts"), /appOrigins\.driver/);
 const appOrigins = read("src/lib/app-origins.ts");
 for (const value of ["localhost:3000", "localhost:3001", "localhost:3002", "https://matjark.store", "https://control.matjark.store", "https://driver.matjark.store"]) assert.ok(appOrigins.includes(value), `Missing app origin ${value}`);
 for (const [project, cookie] of [["Matjark", "matjark-customer-auth"], ["Matjark-Control", "matjark-control-auth"], ["Matjark-Driver", "matjark-driver-auth"]]) {
-  assert.ok(read(path.join("..", project, "src/lib/supabase/browser.ts")).includes(cookie), `${project} does not isolate localhost auth cookies`);
-  assert.ok(read(path.join("..", project, "src/proxy.ts")).includes(cookie), `${project} proxy cookie name differs`);
+  const browserClient = read(path.join("..", project, "src/lib/supabase/browser.ts"));
+  const proxy = read(path.join("..", project, "src/proxy.ts"));
+  const cookieOptionsPath = path.join("..", project, "src/lib/supabase/cookie-options.ts");
+  const cookieOptions = fs.existsSync(path.join(root, cookieOptionsPath))
+    ? read(cookieOptionsPath)
+    : "";
+  const cookieNameIsConfigured = browserClient.includes(cookie) || cookieOptions.includes(cookie);
+  assert.ok(cookieNameIsConfigured, `${project} does not isolate localhost auth cookies`);
+  assert.ok(proxy.includes(cookie) || proxy.includes("supabaseCookieOptions"), `${project} proxy cookie configuration differs`);
 }
 
 console.log("Three-app boundary checks passed: customer portal routes/APIs/components are absent; customer actions are scoped; destination apps and role guards are present; cross-app URLs and local cookies are configured.");

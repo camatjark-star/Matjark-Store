@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { appOrigins, appRoutes } from "../src/lib/app-origins";
-import { createAuthCallbackUrl, safeAuthDestination } from "../src/lib/auth-redirect";
+import { appOrigins, appRoutes, CUSTOMER_APP_PRODUCTION_ORIGIN } from "../src/lib/app-origins";
+import { createAuthCallbackUrl, resolveAuthCallbackOrigin, safeAuthDestination } from "../src/lib/auth-redirect";
 import { supabaseCookieOptions } from "../src/lib/supabase/cookie-options";
 
 test("keeps safe app-relative authentication destinations", () => {
@@ -35,6 +35,21 @@ test("preserves a storefront destination on a local OAuth callback", () => {
 test("uses the configured customer origin and one callback route", () => {
   assert.equal(new URL(createAuthCallbackUrl("/store")).origin, appOrigins.customer);
   assert.equal(new URL(createAuthCallbackUrl("/store")).pathname, appRoutes.authCallback);
+});
+
+test("never uses a local or untrusted origin for a production OAuth callback", () => {
+  assert.equal(
+    resolveAuthCallbackOrigin(true, { hostname: "localhost", origin: "http://localhost:3000" }, "https://untrusted.example"),
+    CUSTOMER_APP_PRODUCTION_ORIGIN,
+  );
+  assert.equal(CUSTOMER_APP_PRODUCTION_ORIGIN, "https://matjark.store");
+});
+
+test("uses a local callback only in development", () => {
+  assert.equal(
+    resolveAuthCallbackOrigin(false, { hostname: "localhost", origin: "http://localhost:3000" }),
+    "http://localhost:3000",
+  );
 });
 
 test("keeps Supabase cookies host-only and compatible with the browser client", () => {
