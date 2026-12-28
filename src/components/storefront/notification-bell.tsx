@@ -250,7 +250,7 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
     try {
       const db = createClient();
       void db.from("notifications").update({ is_archived: true }).eq("id", item.id).eq("user_id", userId)
-        .then(({ error }) => {
+        .then(({ error }: { error: { message?: string } | null }) => {
           if (error) {
             console.warn("Could not archive notification.", error);
             void refresh();
@@ -272,7 +272,7 @@ export function NotificationBell({ userId, placement = "header" }: { userId: str
     try {
       const db = createClient();
       void db.from("notifications").update({ is_read: true }).eq("user_id", userId).eq("is_archived", false).eq("is_read", false)
-        .then(({ error }) => {
+        .then(({ error }: { error: { message?: string } | null }) => {
           if (error) {
             console.warn("Could not mark notifications read.", error);
             void refresh();

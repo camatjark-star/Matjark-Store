@@ -67,10 +67,10 @@ export function subscribeToRealtimeTable({
     managed = { channel, callbacks, statusCallbacks, refCount: 0 };
     channels.set(key, managed);
 
-    channel.on("postgres_changes", { event, schema: "public", table, filter }, (payload) => {
+    channel.on("postgres_changes", { event, schema: "public", table, filter }, (payload: RealtimePostgresChangesPayload<Record<string, unknown>>) => {
       managed?.callbacks.forEach((subscriber) => subscriber(payload));
     });
-    channel.subscribe((status) => {
+    channel.subscribe((status: ChannelStatus) => {
       managed?.statusCallbacks.forEach((subscriber) => subscriber(status as ChannelStatus));
     });
   }

@@ -24,7 +24,10 @@ export function safeAuthDestination(value: string | null, fallback: string = app
 }
 
 export function createAuthCallbackUrl(next: string | null, origin = appOrigins.customer) {
-  const callback = new URL(appRoutes.authCallback, origin);
+  const callbackOrigin = typeof window !== "undefined" && ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname)
+    ? window.location.origin
+    : origin;
+  const callback = new URL(appRoutes.authCallback, callbackOrigin);
   callback.searchParams.set("next", safeAuthDestination(next, appRoutes.store));
   return callback.toString();
 }

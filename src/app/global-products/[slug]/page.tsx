@@ -1,9 +1,9 @@
-import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
 import { formatPrice, localized, safeRemoteImage, type Product } from "@/lib/marketplace";
+import { GlobalProductImagesGallery } from "@/components/storefront/global-product-images-gallery";
 import { ProductPurchase } from "@/components/storefront/product-purchase";
 import { ProductCard } from "@/components/storefront/product-card";
 import { getSafeErrorDetails } from "@/lib/safe-error-details";
@@ -36,7 +36,7 @@ export default async function GlobalProductDetailPage({ params }: { params: Prom
   return <main dir="rtl" className="mx-auto max-w-7xl px-4 py-6 sm:py-9 lg:px-8">
     <nav aria-label="مسار التنقل" className="mb-5 text-sm text-[var(--muted)]"><Link href="/global-products" className="hover:text-[var(--brand-orange)]">منتجات عالمية</Link><span aria-hidden="true"> / </span><span>{localized(product.name)}</span></nav>
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(18rem,.9fr)] lg:gap-10">
-      <section aria-label="صور المنتج" className="grid content-start gap-3">{images.length ? <><div className="relative aspect-square overflow-hidden rounded-3xl bg-[var(--surface)]">{images[0] ? <Image src={images[0]} alt={localized(product.name)} fill priority sizes="(max-width:1024px) 100vw,55vw" className="object-contain"/> : null}</div>{images.length > 1 ? <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">{images.slice(1).map((image,index)=><div key={`${image}-${index}`} className="relative aspect-square overflow-hidden rounded-xl bg-[var(--surface)]"><Image src={image} alt={`${localized(product.name)} ${index+2}`} fill sizes="100px" className="object-cover"/></div>)}</div> : null}</> : <div className="grid aspect-square place-items-center rounded-3xl bg-[var(--surface)] text-sm text-[var(--muted)]">لا توجد صور متاحة لهذا المنتج.</div>}</section>
+      <section aria-label="صور المنتج"><GlobalProductImagesGallery images={images} title={localized(product.name)} /></section>
       <section className="min-w-0">
         <p className="text-sm font-bold text-[#749a37]">منتجات عالمية · توريد دولي</p><h1 className="mt-2 text-2xl font-black sm:text-3xl">{localized(product.name)}</h1>
         <p className="mt-4 whitespace-pre-wrap text-sm leading-7 text-[var(--muted)]">{localized(product.description) || "تفاصيل المنتج ستظهر هنا بعد مراجعتها."}</p>

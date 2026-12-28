@@ -8,6 +8,8 @@ import { canPurchaseProduct } from "@/lib/inventory";
 import { vendorAcceptsOrders } from "@/lib/storefront-visibility";
 import { getEffectiveOptionPrice, hasPurchasablePriceOption, requiresPriceSelection } from "@/lib/product-price-options";
 import { createClient } from "@/lib/supabase/browser";
+import { isInvalidRefreshTokenError } from "@/lib/supabase/auth-errors";
+import { getSafeErrorDetails } from "@/lib/safe-error-details";
 
 export function ProductPurchase({ product }: { product: Product }) {
   const router = useRouter();
@@ -19,6 +21,7 @@ export function ProductPurchase({ product }: { product: Product }) {
   const variants = (product.variants ?? []).filter((variant) => variant.is_available)
     .sort((left, right) => left.sort_order - right.sort_order);
   const requiresSelection = requiresPriceSelection(variants.length);
+  const showVariantChoices = product.catalog_scope === "global" ? variants.length > 0 : requiresSelection;
   const selectedVariant = variants.find((variant) => variant.id === selectedVariantId)
     ?? (variants.length === 1 ? variants[0] : undefined);
   const available = canPurchaseProduct(vendor?.inventory_mode ?? "tracked", true, product.in_stock)
@@ -41,15 +44,15 @@ export function ProductPurchase({ product }: { product: Product }) {
     addRequestInFlight.current = true;
     setBusy(true);
     setMessage("");
+    const href = product.catalog_scope === "global"
+      ? `/global-products/${encodeURIComponent(product.slug || product.id)}`
+      : `/products/${encodeURIComponent(product.slug || product.id)}`;
     try {
       const db = createClient();
-      const href = product.catalog_scope === "global"
-        ? `/global-products/${encodeURIComponent(product.slug || product.id)}`
-        : `/products/${encodeURIComponent(product.slug || product.id)}`;
       const { data: { session }, error: sessionError } = await db.auth.getSession();
       if (sessionError) throw sessionError;
       if (!session) {
-        router.push(`/login?next=${encodeURIComponent(href)}`);
+        router.replace(`/login?next=${encodeURIComponent(href)}`);
         return;
       }
       if (product.catalog_scope === "global") {
@@ -79,10 +82,18 @@ export function ProductPurchase({ product }: { product: Product }) {
       window.dispatchEvent(new Event("matjark:cart-updated"));
       setMessage("أضيف الخيار المحدد إلى السلة.");
     } catch (error) {
-      if (error instanceof Error && (error.name === "AuthSessionMissingError" || /Auth session missing/i.test(error.message))) {
-        router.push(`/login?next=${encodeURIComponent(`/products/${encodeURIComponent(product.slug || product.id)}`)}`);
+      if (isInvalidRefreshTokenError(error)) {
+        try {
+          const { error: clearError } = await createClient().auth.signOut({ scope: "local" });
+          if (clearError) console.warn("Could not clear the expired local storefront session.", getSafeErrorDetails(clearError));
+        } catch (clearError) {
+          console.warn("Could not clear the expired local storefront session.", getSafeErrorDetails(clearError));
+        }
+        router.replace(`/login?next=${encodeURIComponent(href)}`);
+      } else if (error instanceof Error && (error.name === "AuthSessionMissingError" || /Auth session missing/i.test(error.message))) {
+        router.replace(`/login?next=${encodeURIComponent(href)}`);
       } else {
-        console.error("Could not add product to cart", error);
+        console.error("Could not add product to cart", getSafeErrorDetails(error));
         setMessage("تعذر إضافة المنتج. تحقق من توفره وخيار السعر ثم حاول مجدداً.");
       }
     } finally {
@@ -92,9 +103,21 @@ export function ProductPurchase({ product }: { product: Product }) {
   }
 
   return <div className="grid gap-3">
-    {requiresSelection ? <fieldset className="grid gap-2">
-      <legend className="mb-1 text-sm font-extrabold">اختر الحجم أو النوع</legend>
-      {variants.map((variant) => {
+    {showVariantChoices ? <fieldset className="grid gap-2">
+      <legend className="mb-1 text-sm font-extrabold">اختر المقاس أو الخيار المناسب</legend>
+      {product.catalog_scope === "global" ? <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+        {variants.map((variant) => {
+          const price = getEffectiveOptionPrice(Number(product.price), product.discount_price === null ? null : Number(product.discount_price), Number(variant.price_delta));
+          const selected = selectedVariant?.id === variant.id;
+          return <label key={variant.id} className="cursor-pointer">
+            <input className="peer sr-only" type="radio" name={`price-option-${product.id}`} value={variant.id} checked={selected} onChange={() => { setSelectedVariantId(variant.id); setMessage(""); }} />
+            <span className={`flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border px-2 py-2 text-center transition peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--brand-orange)] ${selected ? "border-[var(--brand-orange)] bg-orange-50 text-[var(--ink)] shadow-sm" : "border-[var(--line)] bg-white hover:border-[var(--brand-orange)]"}`}>
+              <span className="max-w-full break-words text-sm font-black leading-tight">{localized(variant.name)}</span>
+              <span className="text-[11px] font-bold text-[var(--muted)]">{formatPrice(price)}</span>
+            </span>
+          </label>;
+        })}
+      </div> : variants.map((variant) => {
         const price = getEffectiveOptionPrice(Number(product.price), product.discount_price === null ? null : Number(product.discount_price), Number(variant.price_delta));
         return <label key={variant.id} className={`flex min-h-12 cursor-pointer items-center justify-between gap-3 rounded-xl border p-3 text-sm ${selectedVariantId === variant.id ? "border-[var(--brand-orange)] bg-orange-50" : "border-[var(--line)]"}`}>
           <span className="flex items-center gap-2 font-bold"><input type="radio" name={`price-option-${product.id}`} value={variant.id} checked={selectedVariantId === variant.id} onChange={() => { setSelectedVariantId(variant.id); setMessage(""); }} />{localized(variant.name)}</span>

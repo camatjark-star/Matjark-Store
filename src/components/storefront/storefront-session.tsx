@@ -1,8 +1,10 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
+import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
 import { getSafeErrorDetails } from "@/lib/safe-error-details";
+import { clearInvalidStorefrontSession, isInvalidRefreshTokenError } from "@/lib/supabase/auth-errors";
 
 type StorefrontSession = {
   loaded: boolean;
@@ -14,10 +16,14 @@ type StorefrontSession = {
 
 const emptySession: StorefrontSession = { loaded: false, userId: null, isAdmin: false, isVendor: false, isDriver: false };
 const StorefrontSessionContext = createContext<StorefrontSession>(emptySession);
+const subscribeToHydration = () => () => undefined;
+const getHydratedSnapshot = () => true;
+const getServerHydrationSnapshot = () => false;
 
 export function StorefrontSessionProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [snapshot, setSnapshot] = useState<StorefrontSession | null>(null);
+  const hydrated = useSyncExternalStore(subscribeToHydration, getHydratedSnapshot, getServerHydrationSnapshot);
   const chromeHidden = pathname === "/"
     || pathname.startsWith("/login") || pathname.startsWith("/register") || pathname.startsWith("/reset-password")
     || pathname.startsWith("/account/update-password")
@@ -64,6 +70,10 @@ export function StorefrontSessionProvider({ children }: { children: React.ReactN
             }
           } catch (error) {
             console.warn("Could not load storefront session state.", getSafeErrorDetails(error));
+            if (isInvalidRefreshTokenError(error)) {
+              clearInvalidStorefrontSession();
+              void client.auth.signOut({ scope: "local" }).catch(() => undefined);
+            }
             if (active && currentGeneration === generation) {
               setSnapshot({ loaded: true, userId, isAdmin: false, isVendor: false, isDriver: false });
             }
@@ -71,7 +81,7 @@ export function StorefrontSessionProvider({ children }: { children: React.ReactN
         };
 
         void loadSession();
-        const { data: { subscription } } = client.auth.onAuthStateChange((event, authSession) => {
+        const { data: { subscription } } = client.auth.onAuthStateChange((event: AuthChangeEvent, authSession: Session | null) => {
           if (event === "INITIAL_SESSION") return;
           void loadSession(authSession?.user.id ?? null);
         });
@@ -98,7 +108,11 @@ export function StorefrontSessionProvider({ children }: { children: React.ReactN
     };
   }, [chromeHidden]);
 
-  const session = chromeHidden ? { ...emptySession, loaded: true } : snapshot ?? emptySession;
+  const session = !hydrated
+    ? emptySession
+    : chromeHidden
+      ? { ...emptySession, loaded: true }
+      : snapshot ?? emptySession;
   return <StorefrontSessionContext.Provider value={session}>{children}</StorefrontSessionContext.Provider>;
 }
 

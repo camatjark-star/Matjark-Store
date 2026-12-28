@@ -30,7 +30,7 @@ export function CartLink({ userId, initialCount }: { userId: string | null; init
         const db = createClient();
         const { data, error } = await db.from("cart_items").select("quantity,carts!inner(user_id)").eq("carts.user_id", userId);
         if (error) throw error;
-        const nextCount = (data ?? []).reduce((total, item) => {
+        const nextCount = (data ?? []).reduce((total: number, item: { quantity: unknown }) => {
           const quantity = Number(item.quantity);
           return total + (Number.isSafeInteger(quantity) && quantity > 0 ? quantity : 0);
         }, 0);

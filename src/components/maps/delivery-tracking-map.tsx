@@ -199,7 +199,7 @@ export function OrderDeliveryMap({ orderId, allowDriverLocation = false, shareLo
     try {
       supabase = createClient();
       const channel = supabase.channel(`delivery-tracking:${orderId}`)
-        .on("postgres_changes", { event: "*", schema: "public", table: "delivery_tracking", filter: `order_id=eq.${orderId}` }, (payload) => {
+        .on("postgres_changes", { event: "*", schema: "public", table: "delivery_tracking", filter: `order_id=eq.${orderId}` }, (payload: { new: Record<string, unknown> }) => {
           const row = payload.new as { latitude?: number; longitude?: number; created_at?: string };
           if (typeof row.latitude !== "number" || typeof row.longitude !== "number") return;
           const driverLocation = { latitude: row.latitude, longitude: row.longitude, updatedAt: row.created_at || new Date().toISOString() };
@@ -208,7 +208,7 @@ export function OrderDeliveryMap({ orderId, allowDriverLocation = false, shareLo
           if (origin && metersBetween(origin, driverLocation) >= 600 && Date.now() - latestRouteRef.current.time >= 60_000) {
             void refreshRoute().catch(() => undefined);
           }
-        }).subscribe((status) => {
+        }).subscribe((status: "SUBSCRIBED" | "TIMED_OUT" | "CLOSED" | "CHANNEL_ERROR") => {
           if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") setMessage((current) => current || "تعذر تفعيل تحديث الموقع المباشر.");
         });
       return () => { if (supabase) void supabase.removeChannel(channel); };
