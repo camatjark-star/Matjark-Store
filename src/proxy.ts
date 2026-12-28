@@ -11,7 +11,7 @@ export async function proxy(request: NextRequest) {
   }
   const separateApp = pathname === appRoutes.controlAdmin || pathname.startsWith(`${appRoutes.controlAdmin}/`)
     || pathname === appRoutes.controlMerchant || pathname.startsWith(`${appRoutes.controlMerchant}/`)
-    || pathname === appRoutes.controlMerchantApplication || pathname === appRoutes.controlMerchantApplicationLegacy
+    || pathname === appRoutes.controlMerchantApplicationLegacy
     ? appOrigins.control
     : pathname === appRoutes.driverPortal || pathname.startsWith(`${appRoutes.driverPortal}/`) ? appOrigins.driver : null;
   if (separateApp) {
@@ -146,5 +146,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/account/:path*", "/cart", "/checkout", "/favorites", "/admin/:path*", "/merchant/:path*", "/driver/:path*", "/become-merchant", "/api/admin/:path*", "/api/merchant/:path*", "/api/drivers/:path*"],
+  matcher: ["/account/:path*", "/cart", "/checkout", "/favorites", "/admin/:path*", "/merchant/:path*", "/driver/:path*", "/api/admin/:path*", "/api/merchant/:path*", "/api/drivers/:path*"],
 };

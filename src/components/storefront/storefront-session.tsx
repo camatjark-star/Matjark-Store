@@ -77,7 +77,6 @@ export function StorefrontSessionProvider({ children }: { children: React.ReactN
             console.warn("Could not load storefront session state.", getSafeErrorDetails(error));
             if (isInvalidRefreshTokenError(error)) {
               clearInvalidStorefrontSession();
-              void client.auth.signOut({ scope: "local" }).catch(() => undefined);
             }
             if (active && currentGeneration === generation) {
               setSnapshot({ loaded: true, userId, isAdmin: false, isVendor: false, isDriver: false });

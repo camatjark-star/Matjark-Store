@@ -1,6 +1,7 @@
 import { createBrowserClient } from "@supabase/ssr";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseCookieOptions } from "@/lib/supabase/cookie-options";
+import { shouldDiscardSupabaseSession } from "@/lib/supabase/auth-errors";
 
 let browserClient: SupabaseClient | null = null;
 
@@ -27,37 +28,21 @@ function clearExpiredSupabaseSession(url: string) {
 
   if (!cookies.size) return;
   const single = cookies.get(prefix);
-  let raw = single ?? [...cookies.entries()]
-    .filter(([name]) => /^sb-.+-auth-token\.\d+$/.test(name))
-    .sort(([left], [right]) => Number(left.split(".").at(-1)) - Number(right.split(".").at(-1)))
-    .map(([, value]) => value)
-    .join("");
-  if (!raw) return;
+  const chunks = [...cookies.entries()]
+    .filter(([name]) => name.startsWith(`${prefix}.`) && /^\d+$/.test(name.slice(prefix.length + 1)))
+    .sort(([left], [right]) => Number(left.slice(prefix.length + 1)) - Number(right.slice(prefix.length + 1)));
+  const hasContinuousChunks = chunks.length > 0
+    && chunks.every(([name], index) => Number(name.slice(prefix.length + 1)) === index);
+  const raw = single ?? (hasContinuousChunks ? chunks.map(([, value]) => value).join("") : "");
+  if (raw && !shouldDiscardSupabaseSession(raw)) return;
 
-  try {
-    if (raw.startsWith("base64-")) raw = atob(raw.slice("base64-".length));
-    const session = JSON.parse(decodeURIComponent(raw));
-    const accessToken = typeof session.access_token === "string" ? session.access_token : "";
-    if (!accessToken) return;
-    const encodedPayload = accessToken.split(".")[1];
-    if (!encodedPayload) return;
-    const payload = JSON.parse(atob(encodedPayload.replace(/-/g, "+").replace(/_/g, "/")));
-    const expiresAt = typeof payload.exp === "number" ? payload.exp * 1000 : 0;
-    if (expiresAt > 0 && expiresAt <= Date.now()) {
-      for (const name of cookies.keys()) {
-        document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
-      }
-    }
-  } catch {
-    for (const name of cookies.keys()) {
-      document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
-    }
+  for (const name of cookies.keys()) {
+    document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
   }
-
   if (typeof window !== "undefined") {
     for (let index = 0; index < window.localStorage.length; index += 1) {
       const key = window.localStorage.key(index);
-      if (key && (/^sb-.+-auth-token(?:\.[0-9]+)?$/.test(key) || key === "matjark-customer-auth")) {
+      if (key && (key === prefix || key.startsWith(`${prefix}.`) || key === "matjark-customer-auth")) {
         window.localStorage.removeItem(key);
         index -= 1;
       }
