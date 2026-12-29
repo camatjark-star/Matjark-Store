@@ -1,7 +1,15 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { resolveAuthCallbackOrigin, safeAuthDestination } from "@/lib/auth-redirect";
+import { createAuthFailureUrl, resolveAuthCallbackOrigin, safeAuthDestination } from "@/lib/auth-redirect";
 import { appOrigins, appRoutes } from "@/lib/app-origins";
 import { createClient } from "@/lib/supabase/server";
+
+function redirectWithoutCaching(destination: URL | string) {
+  const response = NextResponse.redirect(destination);
+  response.headers.set("Cache-Control", "private, no-store, max-age=0");
+  response.headers.set("Expires", "0");
+  response.headers.set("Pragma", "no-cache");
+  return response;
+}
 
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
@@ -17,14 +25,11 @@ export async function GET(request: NextRequest) {
   const destination = safeAuthDestination(next, appRoutes.store, destinationOrigin);
   if (origin !== destinationOrigin) {
     console.warn("Rejected auth callback received on a non-customer app origin.");
-    return NextResponse.redirect(new URL(appRoutes.login, destinationOrigin));
+    return redirectWithoutCaching(createAuthFailureUrl(destination, destinationOrigin));
   }
 
   if (!code || searchParams.has("error")) {
-    const failurePath = destination === appRoutes.updatePassword
-      ? `${appRoutes.resetPassword}?auth=recovery_failed`
-      : `${appRoutes.login}?auth=google_failed`;
-    return NextResponse.redirect(new URL(failurePath, destinationOrigin));
+    return redirectWithoutCaching(createAuthFailureUrl(destination, destinationOrigin));
   }
 
   try {
@@ -37,15 +42,12 @@ export async function GET(request: NextRequest) {
         name: error.name,
       });
     } else {
-      return NextResponse.redirect(new URL(destination, destinationOrigin));
+      return redirectWithoutCaching(new URL(destination, destinationOrigin));
     }
   } catch (error) {
     console.error("Could not complete the auth callback.", error instanceof Error ? error.name : "UnknownError");
   }
 
-  const failurePath = destination === appRoutes.updatePassword
-    ? `${appRoutes.resetPassword}?auth=recovery_failed`
-    : `${appRoutes.login}?auth=google_failed`;
-  return NextResponse.redirect(new URL(failurePath, destinationOrigin));
+  return redirectWithoutCaching(createAuthFailureUrl(destination, destinationOrigin));
 }
 

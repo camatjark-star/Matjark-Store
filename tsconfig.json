@@ -40,6 +40,7 @@
     "mobile-app",
     "control.matjark.store",
     "driver.matjark.store",
-    "extraction-docs"
+    "extraction-docs",
+    ".next-performance-auth-validation"
   ]
 }

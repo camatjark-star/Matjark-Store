@@ -43,3 +43,12 @@ export function createAuthCallbackUrl(next: string | null, origin = appOrigins.c
   callback.searchParams.set("next", safeAuthDestination(next, appRoutes.store));
   return callback.toString();
 }
+
+export function createAuthFailureUrl(next: string | null, origin = appOrigins.customer) {
+  const destination = safeAuthDestination(next, appRoutes.store, origin);
+  const isRecovery = destination === appRoutes.updatePassword;
+  const failure = new URL(isRecovery ? appRoutes.resetPassword : appRoutes.login, origin);
+  failure.searchParams.set("auth", isRecovery ? "recovery_failed" : "google_failed");
+  if (!isRecovery) failure.searchParams.set("next", destination);
+  return failure.toString();
+}

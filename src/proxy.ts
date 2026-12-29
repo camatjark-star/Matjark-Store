@@ -6,6 +6,7 @@ import { supabaseCookieOptions } from "@/lib/supabase/cookie-options";
 
 export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
+  const publicSessionRefreshPath = pathname === appRoutes.register || pathname.startsWith("/used-market/");
   if (/^\/api\/(?:admin|merchant|drivers)(?:\/|$)/.test(pathname)) {
     return NextResponse.json({ error: "not_found" }, { status: 404, headers: { "Cache-Control": "no-store" } });
   }
@@ -59,11 +60,15 @@ export async function proxy(request: NextRequest) {
           cookieMetrics.readMs += performance.now() - cookieStartedAt;
         }
       },
-      setAll(cookiesToSet) {
+      setAll(cookiesToSet, headers) {
         if (!diagnosticsEnabled) {
           cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
           response = NextResponse.next({ request });
           cookiesToSet.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
+          for (const name of ["Cache-Control", "Expires", "Pragma"] as const) {
+            const value = headers[name] ?? headers[name.toLowerCase()];
+            if (value) response.headers.set(name, value);
+          }
           return;
         }
         const cookieStartedAt = performance.now();
@@ -73,6 +78,10 @@ export async function proxy(request: NextRequest) {
           cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
           response = NextResponse.next({ request });
           cookiesToSet.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
+          for (const name of ["Cache-Control", "Expires", "Pragma"] as const) {
+            const value = headers[name] ?? headers[name.toLowerCase()];
+            if (value) response.headers.set(name, value);
+          }
         } finally {
           cookieMetrics.writeMs += performance.now() - cookieStartedAt;
         }
@@ -127,7 +136,7 @@ export async function proxy(request: NextRequest) {
   };
   const decisionStartedAt = performance.now();
   const userId = typeof data?.claims.sub === "string" ? data.claims.sub : null;
-  if (!userId && error && (
+  if (!userId && !publicSessionRefreshPath && error && (
     error.name === "AuthRetryableFetchError"
     || error.status === undefined
     || error.status >= 500
@@ -146,7 +155,7 @@ export async function proxy(request: NextRequest) {
       },
     }), "auth-unavailable");
   }
-  if (!userId) {
+  if (!userId && !publicSessionRefreshPath) {
     const login = new URL(appRoutes.login, request.url);
     login.searchParams.set("next", request.nextUrl.pathname);
     return finish(NextResponse.redirect(login), "login");
@@ -155,5 +164,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/account/:path*", "/cart", "/checkout", "/favorites", "/admin/:path*", "/merchant/:path*", "/driver/:path*", "/become-merchant", "/api/admin/:path*", "/api/merchant/:path*", "/api/drivers/:path*"],
+  matcher: ["/account/:path*", "/cart", "/checkout", "/favorites", "/admin/:path*", "/merchant/:path*", "/driver/:path*", "/become-merchant", "/register", "/used-market/:id", "/api/admin/:path*", "/api/merchant/:path*", "/api/drivers/:path*"],
 };

@@ -5,6 +5,7 @@ node_modules/
 .next/
 .next-local-audit/
 .next-driver-overhaul-check/
+.next-performance-auth-validation/
 out/
 dist/
 coverage/

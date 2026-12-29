@@ -1,7 +1,5 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { createClient } from "@/lib/supabase/server";
-import type { Banner } from "@/lib/marketplace";
 import { BannerCarousel } from "@/components/storefront/banner-carousel";
 import { StorefrontCategories, StorefrontGlobalProductsShelf, StorefrontProductShelf } from "@/components/storefront/storefront-sections";
 import type { Metadata } from "next";
@@ -9,8 +7,8 @@ import { getPublicSeoSettings } from "@/lib/seo";
 import { ArrowLeft, Recycle } from "lucide-react";
 import { t } from "@/i18n";
 import { getSafeErrorDetails } from "@/lib/safe-error-details";
-import { PUBLIC_SUPABASE_READ_TIMEOUT_MS, runPublicSupabaseRead } from "@/lib/supabase/public-read-limits";
-import { logLocalServerPerformance, logLocalSupabasePerformance, monotonicNow } from "@/lib/performance-diagnostics";
+import { logLocalServerPerformance, monotonicNow } from "@/lib/performance-diagnostics";
+import { getCachedHomepageBanners } from "@/lib/storefront-cache";
 
 export const dynamic = "force-dynamic";
 export async function generateMetadata(): Promise<Metadata> {
@@ -37,32 +35,20 @@ export default function HomePage() {
 }
 
 async function HomepageBanners() {
-  let banners: Banner[] = [];
-  let failed = false;
   const queryStartedAt = monotonicNow();
-  const result = await runPublicSupabaseRead("storefront:banners", async () => {
-    const db = await createClient();
-    const now = new Date().toISOString();
-    const {data,error}=await db.from("banners").select("id,title,image_desktop,image_mobile,target_url,display_duration_seconds").eq("is_active",true).or(`starts_at.is.null,starts_at.lte.${now}`).or(`ends_at.is.null,ends_at.gt.${now}`).order("sort_order").order("id").limit(100).abortSignal(AbortSignal.timeout(PUBLIC_SUPABASE_READ_TIMEOUT_MS));
-    if (error) throw error;
-    return { banners: (data ?? []) as Banner[], db };
+  const result = await getCachedHomepageBanners();
+  logLocalServerPerformance("matjark_store_banners_cache", {
+    outcome: result.failed ? "failed_or_cooldown" : "loaded",
+    cacheLookupMs: Number((monotonicNow() - queryStartedAt).toFixed(1)),
+    bannerCount: result.failed ? null : result.banners.length,
+    errorCode: result.error && typeof result.error === "object" && "code" in result.error ? String(result.error.code) : null,
   });
-  const db = result.ok ? result.value.db : null;
-  logLocalSupabasePerformance("matjark_store_banners", db, {
-    outcome: result.ok ? "loaded" : "failed_or_cooldown",
-    queryMs: Number((monotonicNow() - queryStartedAt).toFixed(1)),
-    logicalSupabaseCalls: result.ok || result.shouldLog ? 1 : 0,
-    bannerCount: result.ok ? result.value.banners.length : null,
-    errorCode: result.ok ? null : (result.error as { code?: string } | undefined)?.code ?? null,
-  });
-  if (!result.ok) {
+  if (result.failed) {
     if (result.shouldLog) console.warn("Failed to load homepage banners.", getSafeErrorDetails(result.error));
-    failed = true;
-  } else banners = result.value.banners;
-  if (failed) return <section role="status" aria-label="العروض" className="mx-auto mt-5 max-w-7xl px-4 lg:mt-8 lg:px-8"><div className="grid aspect-[1.35/1] place-items-center rounded-3xl border border-dashed border-[var(--line)] bg-[var(--surface)] text-sm text-[var(--muted)] sm:aspect-[2.8/1]">تعذر تحميل العروض حالياً.</div></section>;
-  return <BannerCarousel banners={banners}/>;
+    return <section role="status" aria-label="العروض" className="mx-auto mt-5 max-w-7xl px-4 lg:mt-8 lg:px-8"><div className="grid aspect-[1.35/1] place-items-center rounded-3xl border border-dashed border-[var(--line)] bg-[var(--surface)] text-sm text-[var(--muted)] sm:aspect-[2.8/1]">تعذر تحميل العروض حالياً.</div></section>;
+  }
+  return <BannerCarousel banners={result.banners}/>;
 }
-
 function BannerSkeleton(){return <section aria-label="تحميل العروض" className="mx-auto mt-5 max-w-7xl px-4 lg:mt-8 lg:px-8"><div className="aspect-[1.35/1] animate-pulse rounded-3xl bg-[var(--surface-muted)] sm:aspect-[2.8/1]"/></section>}
 function CategorySkeleton(){return <section aria-label="تحميل الأقسام" className="mx-auto max-w-7xl px-4 py-7 lg:px-8"><div className="h-7 w-48 animate-pulse rounded bg-[var(--surface-muted)]"/><div className="mt-4 flex gap-3">{Array.from({length:6},(_,i)=><div key={i} className="h-28 w-28 shrink-0 animate-pulse rounded-2xl bg-[var(--surface-muted)]"/>)}</div></section>}
 function ShelfSkeleton(){return <section aria-label="تحميل المنتجات" className="mx-auto max-w-7xl px-4 py-7 lg:px-8"><div className="h-7 w-56 animate-pulse rounded bg-[var(--surface-muted)]"/><div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">{Array.from({length:5},(_,i)=><div key={i} className="aspect-[.78] animate-pulse rounded-2xl bg-[var(--surface-muted)]"/>)}</div></section>}

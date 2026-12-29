@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { appOrigins, appRoutes, CUSTOMER_APP_PRODUCTION_ORIGIN } from "../src/lib/app-origins";
-import { createAuthCallbackUrl, resolveAuthCallbackOrigin, safeAuthDestination } from "../src/lib/auth-redirect";
+import { createAuthCallbackUrl, createAuthFailureUrl, resolveAuthCallbackOrigin, safeAuthDestination } from "../src/lib/auth-redirect";
 import { supabaseCookieOptions } from "../src/lib/supabase/cookie-options";
 
 test("keeps safe app-relative authentication destinations", () => {
@@ -18,6 +18,20 @@ test("builds OAuth callbacks on the customer origin and keeps local destinations
   assert.equal(
     createAuthCallbackUrl("/account/orders?tab=open", "https://matjark.store"),
     "https://matjark.store/auth/callback?next=%2Faccount%2Forders%3Ftab%3Dopen",
+  );
+});
+
+test("preserves a safe return destination when OAuth fails", () => {
+  assert.equal(
+    createAuthFailureUrl("/account/orders?tab=open", "https://matjark.store"),
+    "https://matjark.store/login?auth=google_failed&next=%2Faccount%2Forders%3Ftab%3Dopen",
+  );
+});
+
+test("keeps password recovery failures on the recovery page", () => {
+  assert.equal(
+    createAuthFailureUrl(appRoutes.updatePassword, "https://matjark.store"),
+    "https://matjark.store/reset-password?auth=recovery_failed",
   );
 });
 

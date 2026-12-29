@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
 import { getSafeErrorDetails } from "@/lib/safe-error-details";
@@ -16,10 +16,22 @@ type StorefrontSession = {
 const emptySession: StorefrontSession = { loaded: false, userId: null, isAdmin: false, isVendor: false, isDriver: false };
 const StorefrontSessionContext = createContext<StorefrontSession>(emptySession);
 
+function subscribeToHydration() {
+  return () => {};
+}
+
+function getHydrationSnapshot() {
+  return true;
+}
+
+function getServerHydrationSnapshot() {
+  return false;
+}
+
 export function StorefrontSessionProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [snapshot, setSnapshot] = useState<StorefrontSession | null>(null);
-  const [mounted, setMounted] = useState(false);
+  const mounted = useSyncExternalStore(subscribeToHydration, getHydrationSnapshot, getServerHydrationSnapshot);
   const chromeHidden = pathname === "/"
     || pathname.startsWith("/login") || pathname.startsWith("/register") || pathname.startsWith("/reset-password")
     || pathname.startsWith("/account/update-password")
@@ -27,16 +39,13 @@ export function StorefrontSessionProvider({ children }: { children: React.ReactN
     || pathname.startsWith("/account/orders/") && pathname.endsWith("/invoice/preview");
 
   useEffect(() => {
-    const mountedFrame = window.requestAnimationFrame(() => setMounted(true));
     let active = true;
     let generation = 0;
     let sessionLoadTimer: number | null = null;
-    let queuedUserId: string | null | undefined;
+    let queuedUserId: string | null = null;
     let unsubscribe: (() => void) | undefined;
-    let removeRefreshListeners: (() => void) | undefined;
     if (chromeHidden) {
       return () => {
-        window.cancelAnimationFrame(mountedFrame);
         active = false;
         generation += 1;
       };
@@ -46,15 +55,9 @@ export function StorefrontSessionProvider({ children }: { children: React.ReactN
         const { createClient } = await import("@/lib/supabase/browser");
         if (!active) return;
         const client = createClient();
-        const loadSession = async (knownUserId?: string | null) => {
+        const loadSession = async (userId: string | null) => {
           const currentGeneration = ++generation;
-          let userId = knownUserId ?? null;
           try {
-            if (knownUserId === undefined) {
-              const { data, error } = await client.auth.getSession();
-              if (error) throw error;
-              userId = data.session?.user.id ?? null;
-            }
             if (!userId) {
               if (active && currentGeneration === generation) {
                 setSnapshot({ ...emptySession, loaded: true });
@@ -82,29 +85,21 @@ export function StorefrontSessionProvider({ children }: { children: React.ReactN
         };
 
         const scheduleSessionLoad = (knownUserId?: string | null) => {
-          queuedUserId = knownUserId;
+          queuedUserId = knownUserId ?? null;
           if (sessionLoadTimer !== null) window.clearTimeout(sessionLoadTimer);
           sessionLoadTimer = window.setTimeout(() => {
             sessionLoadTimer = null;
             const userId = queuedUserId;
-            queuedUserId = undefined;
             void loadSession(userId);
           }, 0);
         };
 
-        void loadSession();
         const { data: { subscription } } = client.auth.onAuthStateChange((event: AuthChangeEvent, authSession: Session | null) => {
-          if (event === "INITIAL_SESSION") return;
+          // Supabase emits INITIAL_SESSION after restoring the cookie session.
+          // Consume that snapshot instead of issuing a second getSession() call.
           scheduleSessionLoad(authSession?.user.id ?? null);
         });
         unsubscribe = () => subscription.unsubscribe();
-        const refreshSession = () => scheduleSessionLoad();
-        window.addEventListener("focus", refreshSession);
-        window.addEventListener("matjark:pull-refresh", refreshSession);
-        removeRefreshListeners = () => {
-          window.removeEventListener("focus", refreshSession);
-          window.removeEventListener("matjark:pull-refresh", refreshSession);
-        };
       } catch (error) {
         console.warn("Could not initialize storefront session state.", getSafeErrorDetails(error));
         if (active) setSnapshot({ ...emptySession, loaded: true });
@@ -117,7 +112,6 @@ export function StorefrontSessionProvider({ children }: { children: React.ReactN
       generation += 1;
       if (sessionLoadTimer !== null) window.clearTimeout(sessionLoadTimer);
       unsubscribe?.();
-      removeRefreshListeners?.();
     };
   }, [chromeHidden]);
 
@@ -130,5 +124,7 @@ export function StorefrontSessionProvider({ children }: { children: React.ReactN
 }
 
 export function useStorefrontSession() {
-  return useContext(StorefrontSessionContext);
+  const session = useContext(StorefrontSessionContext);
+  const hydrated = useSyncExternalStore(subscribeToHydration, getHydrationSnapshot, getServerHydrationSnapshot);
+  return hydrated ? session : emptySession;
 }

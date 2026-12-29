@@ -1,16 +1,12 @@
 import Image from "next/image";
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
-import { getCachedBestSellingProductIds, getCachedStorefrontCategories } from "@/lib/storefront-cache";
+import { getCachedBestSellingProductIds, getCachedGlobalProductShelf, getCachedPopularProductDetails, getCachedPublicProductShelf, getCachedStorefrontCategories } from "@/lib/storefront-cache";
 import { localized, safeRemoteImage, type Product } from "@/lib/marketplace";
-import { PRODUCT_CARD_SELECT } from "@/lib/supabase/queries";
 import { ProductSection } from "./product-section";
 import { ProductCard } from "./product-card";
-import { PUBLISHED_VENDOR_STATUS } from "@/lib/storefront-visibility";
 import { diversifyProducts } from "@/lib/product-diversity";
 import { getSafeErrorDetails } from "@/lib/safe-error-details";
-import { PUBLIC_SUPABASE_READ_TIMEOUT_MS, runPublicSupabaseRead } from "@/lib/supabase/public-read-limits";
-import { logLocalServerPerformance, logLocalSupabasePerformance, monotonicNow } from "@/lib/performance-diagnostics";
+import { logLocalServerPerformance, monotonicNow } from "@/lib/performance-diagnostics";
 
 export async function StorefrontCategories() {
   const startedAt = monotonicNow();
@@ -32,7 +28,6 @@ const shelfConfig = {
 type ShelfKind = keyof typeof shelfConfig;
 
 export async function StorefrontProductShelf({ kind }: { kind: ShelfKind }) {
-  const db = await createClient();
   let products: Product[] = [];
   let failed = false;
   if (kind === "popular") {
@@ -46,49 +41,38 @@ export async function StorefrontProductShelf({ kind }: { kind: ShelfKind }) {
     failed = idsFailed;
     if (orderedIds.length) {
       const detailsStartedAt = monotonicNow();
-      const result = await runPublicSupabaseRead("storefront:products:popular-details", async () => {
-        const { data, error } = await db.from("products").select(PRODUCT_CARD_SELECT).in("id", orderedIds).eq("is_available", true).eq("vendor.status", PUBLISHED_VENDOR_STATUS).abortSignal(AbortSignal.timeout(PUBLIC_SUPABASE_READ_TIMEOUT_MS));
-        if (error) throw error;
-        return (data ?? []) as unknown as Product[];
+      const result = await getCachedPopularProductDetails(orderedIds);
+      logLocalServerPerformance("matjark_store_popular_details_cache", {
+        outcome: result.failed ? "failed_or_cooldown" : "loaded",
+        cacheLookupMs: Number((monotonicNow() - detailsStartedAt).toFixed(1)),
+        productCount: result.failed ? null : result.products.length,
+        errorCode: result.error && typeof result.error === "object" && "code" in result.error ? String(result.error.code) : null,
       });
-      logLocalSupabasePerformance("matjark_store_popular_details", db, {
-        outcome: result.ok ? "loaded" : "failed_or_cooldown",
-        queryMs: Number((monotonicNow() - detailsStartedAt).toFixed(1)),
-        logicalSupabaseCalls: result.ok || result.shouldLog ? 1 : 0,
-        productCount: result.ok ? result.value.length : null,
-        errorCode: result.ok ? null : (result.error as { code?: string } | undefined)?.code ?? null,
-      });
-      if (!result.ok) {
-        if (result.shouldLog) console.warn("Popular storefront product details request failed.", getSafeErrorDetails(result.error));
+      if (result.failed) {
+        if (result.shouldLog) {
+          console.warn("Popular storefront product details request failed.", getSafeErrorDetails(result.error));
+        }
         failed = true;
       } else {
-        const byId = new Map(result.value.map(product => [product.id, product]));
+        const byId = new Map(result.products.map(product => [product.id, product]));
         products = orderedIds.map(id => byId.get(id)).filter((product): product is Product => Boolean(product));
       }
     }
   } else {
-    let query = db.from("products").select(PRODUCT_CARD_SELECT).eq("is_available", true).eq("vendor.status", PUBLISHED_VENDOR_STATUS);
-    if (kind === "featured") query = query.eq("is_featured", true);
-    if (kind === "discounts") query = query.not("discount_price", "is", null);
     const queryStartedAt = monotonicNow();
-    const result = await runPublicSupabaseRead(`storefront:products:${kind}`, async () => {
-      const { data, error } = await query.order("created_at", { ascending: false }).order("id", { ascending: true }).limit(60).abortSignal(AbortSignal.timeout(PUBLIC_SUPABASE_READ_TIMEOUT_MS));
-      if (error) throw error;
-      return (data ?? []) as unknown as Product[];
-    });
-    logLocalSupabasePerformance("matjark_store_product_shelf", db, {
+    const result = await getCachedPublicProductShelf(kind);
+    logLocalServerPerformance("matjark_store_product_shelf_cache", {
       kind,
-      outcome: result.ok ? "loaded" : "failed_or_cooldown",
-      queryMs: Number((monotonicNow() - queryStartedAt).toFixed(1)),
-      logicalSupabaseCalls: result.ok || result.shouldLog ? 1 : 0,
-      productCount: result.ok ? result.value.length : null,
-      errorCode: result.ok ? null : (result.error as { code?: string } | undefined)?.code ?? null,
+      outcome: result.failed ? "failed_or_cooldown" : "loaded",
+      cacheLookupMs: Number((monotonicNow() - queryStartedAt).toFixed(1)),
+      productCount: result.failed ? null : result.products.length,
+      errorCode: result.error && typeof result.error === "object" && "code" in result.error ? String(result.error.code) : null,
     });
-    if (!result.ok) {
+    if (result.failed) {
       if (result.shouldLog) console.warn("Storefront product shelf request failed.", { kind, ...getSafeErrorDetails(result.error) });
       failed = true;
     } else {
-      products = result.value.filter(product => kind !== "discounts" || (Number(product.discount_price) > 0 && Number(product.discount_price) < Number(product.price)));
+      products = result.products.filter(product => kind !== "discounts" || (Number(product.discount_price) > 0 && Number(product.discount_price) < Number(product.price)));
     }
   }
   const transformStartedAt = monotonicNow();
@@ -101,20 +85,10 @@ export async function StorefrontProductShelf({ kind }: { kind: ShelfKind }) {
 
 export async function StorefrontGlobalProductsShelf() {
   const startedAt = monotonicNow();
-  const db = await createClient();
-  const result = await runPublicSupabaseRead("storefront:global-products:home", async () => {
-    const { data, error } = await db.from("products")
-      .select("id,slug,name,description,images,price,discount_price,in_stock,vendor_id,category_id,created_at,catalog_scope,global_eta_days_min,global_eta_days_max,variants:product_variants_public(id,name,price_delta,is_available,is_default,sort_order)")
-      .eq("catalog_scope", "global").eq("is_available", true)
-      .order("created_at", { ascending: false }).order("id", { ascending: true }).limit(10)
-      .abortSignal(AbortSignal.timeout(PUBLIC_SUPABASE_READ_TIMEOUT_MS));
-    if (error) throw error;
-    return (data ?? []) as unknown as Product[];
-  });
-  logLocalSupabasePerformance("matjark_store_global_products", db, {
+  const result = await getCachedGlobalProductShelf();
+  logLocalServerPerformance("matjark_store_global_products_cache", {
     outcome: result.ok ? "loaded" : "failed_or_cooldown",
-    queryMs: Number((monotonicNow() - startedAt).toFixed(1)),
-    logicalSupabaseCalls: result.ok || result.shouldLog ? 1 : 0,
+    cacheLookupMs: Number((monotonicNow() - startedAt).toFixed(1)),
     productCount: result.ok ? result.value.length : null,
     errorCode: result.ok ? (null) : (result.error as { code?: string } | undefined)?.code ?? null,
   });

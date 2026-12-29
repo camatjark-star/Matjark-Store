@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/browser";
@@ -10,14 +10,18 @@ import { isValidContactPhone, normalizeContactPhone } from "@/lib/phone";
 import { getSafeErrorDetails } from "@/lib/safe-error-details";
 
 export function AuthForm({ mode }: { mode: "login" | "register" | "reset" }) {
-  const router = useRouter(); const params = useSearchParams(); const [busy, setBusy] = useState(false); const [phoneSaveFailed, setPhoneSaveFailed] = useState(false); const [message, setMessage] = useState(
+  const router = useRouter(); const params = useSearchParams(); const [busy, setBusy] = useState(false); const submitLock = useRef(false); const [phoneSaveFailed, setPhoneSaveFailed] = useState(false); const [message, setMessage] = useState(
     params.get("auth") === "google_failed" ? "تعذر إكمال تسجيل الدخول عبر Google. حاول مرة أخرى."
       : params.get("auth") === "recovery_failed" ? "انتهت صلاحية رابط الاستعادة أو تعذر التحقق منه. اطلب رابطاً جديداً."
+        : params.get("denied") === "inactive" ? "حسابك غير نشط حاليًا. تواصل مع الدعم للمساعدة."
         : "",
   );
   const next = safeAuthDestination(params.get("next"), appRoutes.store);
   async function submit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setBusy(true); setMessage(""); setPhoneSaveFailed(false);
+    event.preventDefault();
+    if (submitLock.current) return;
+    submitLock.current = true;
+    setBusy(true); setMessage(""); setPhoneSaveFailed(false);
     try {
       const form = new FormData(event.currentTarget);
       const email = String(form.get("email") || "").trim().toLowerCase();
@@ -71,9 +75,11 @@ export function AuthForm({ mode }: { mode: "login" | "register" | "reset" }) {
       else if (mode === "login") setMessage("تعذر تسجيل الدخول. تحقق من البريد وكلمة المرور وحاول مجددًا.");
       else if (mode === "reset") setMessage("تعذر إرسال رابط الاستعادة الآن. تحقق من البريد وحاول مجددًا.");
       else setMessage("تعذر إنشاء الحساب الآن. تحقق من اتصالك وحاول مجددًا.");
-    } finally { setBusy(false); }
+    } finally { submitLock.current = false; setBusy(false); }
   }
   async function google() {
+    if (submitLock.current) return;
+    submitLock.current = true;
     setBusy(true);
     setMessage("");
     try {
@@ -86,6 +92,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" | "reset" }) {
     } catch (error) {
       console.error("Could not start Google OAuth.", getSafeErrorDetails(error));
       setMessage("تعذر إكمال الدخول عبر Google. حاول مرة أخرى أو سجّل الدخول بالحساب نفسه.");
+      submitLock.current = false;
       setBusy(false);
     }
   }
