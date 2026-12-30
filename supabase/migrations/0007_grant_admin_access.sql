@@ -9,7 +9,6 @@ where lower(auth_user.email) = 'ca.matjark@gmail.com'
 on conflict (id) do update set
   email = excluded.email,
   role = 'super_admin'::public.user_role;
-
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql

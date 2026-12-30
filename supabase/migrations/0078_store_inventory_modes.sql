@@ -1,94 +1,43 @@
 alter table public.categories
-  add column if not exists default_inventory_mode text;
-update public.categories
-set default_inventory_mode = 'made_to_order'
-where default_inventory_mode is null
-  and (
-    slug in (
-      'مطاعم-و-حلويات',
-      'restaurants',
-      'restaurant',
-      'cafes',
-      'cafe',
-      'bakeries',
-      'bakery',
-      'sweets',
-      'juice',
-      'juices',
-      'prepared-food'
-    )
-    or coalesce(name->>'ar','') ~ '(مطاعم|كافيه|مخبز|حلويات|عصائر|مأكولات جاهزة|وجبات جاهزة)'
-    or lower(coalesce(name->>'en','')) ~ '(restaurant|cafe|bakery|bakeries|sweets|juice|prepared food|ready meals|ready food|takeaway)'
-  );
-update public.categories set default_inventory_mode = 'tracked' where default_inventory_mode is null;
-alter table public.categories
-  alter column default_inventory_mode set default 'tracked',
-  alter column default_inventory_mode set not null;
+  add column if not exists default_inventory_mode text not null default 'tracked';
 alter table public.categories
   drop constraint if exists categories_default_inventory_mode_check;
 alter table public.categories
   add constraint categories_default_inventory_mode_check
   check (default_inventory_mode in ('tracked', 'made_to_order', 'untracked'));
-
-alter table public.categories
-  alter column default_inventory_mode drop default;
-
-create or replace function public.initialize_category_inventory_mode()
-returns trigger
-language plpgsql
-set search_path = public, pg_temp
-as $$
-begin
-  if new.default_inventory_mode is null then
-    new.default_inventory_mode := case
-      when new.slug in ('restaurants', 'restaurant', 'cafes', 'cafe', 'bakeries', 'bakery', 'sweets', 'juice', 'juices', 'prepared-food')
-        or coalesce(new.name->>'ar', '') ~ '(مطاعم|كافيه|مخبز|حلويات|عصائر|مأكولات جاهزة|وجبات جاهزة)'
-        or lower(coalesce(new.name->>'en', '')) ~ '(restaurant|cafe|bakery|bakeries|sweets|juice|prepared food|ready meals|ready food|takeaway)'
-      then 'made_to_order'
-      else 'tracked'
-    end;
-  end if;
-  return new;
-end;
-$$;
-revoke all on function public.initialize_category_inventory_mode() from public, anon, authenticated;
-drop trigger if exists categories_initialize_inventory_mode on public.categories;
-create trigger categories_initialize_inventory_mode
-before insert or update of slug, name, default_inventory_mode on public.categories
-for each row execute function public.initialize_category_inventory_mode();
-
 alter table public.vendors
-  add column if not exists inventory_mode text;
-update public.vendors v
-set inventory_mode = coalesce(c.default_inventory_mode, 'tracked')
-from public.categories c
-where c.id = v.category_id and v.inventory_mode is null;
-update public.vendors set inventory_mode = 'tracked' where inventory_mode is null;
-alter table public.vendors
-  alter column inventory_mode set default 'tracked',
-  alter column inventory_mode set not null;
+  add column if not exists inventory_mode text not null default 'tracked';
 alter table public.vendors
   drop constraint if exists vendors_inventory_mode_check;
 alter table public.vendors
   add constraint vendors_inventory_mode_check
   check (inventory_mode in ('tracked', 'made_to_order', 'untracked'));
-
 alter table public.products
   add column if not exists in_stock boolean generated always as (stock_quantity > 0) stored;
 alter table public.order_items
   add column if not exists inventory_tracked boolean not null default true;
-alter table public.orders
-  add column if not exists inventory_restocked_at timestamptz;
-
-update public.orders
-set inventory_restocked_at = coalesce(updated_at, created_at, now())
-where status = 'cancelled' and inventory_restocked_at is null;
-update public.products
-set specifications = specifications - 'stock_quantity_missing'
-where specifications ? 'stock_quantity_missing';
-
+update public.categories
+set default_inventory_mode = case
+  when slug in (
+    'مطاعم-و-حلويات',
+    'restaurants',
+    'restaurant',
+    'cafes',
+    'cafe',
+    'bakeries',
+    'bakery',
+    'sweets',
+    'juice',
+    'juices',
+    'prepared-food'
+  ) then 'made_to_order'
+  else 'tracked'
+end;
+update public.vendors v
+set inventory_mode = coalesce(c.default_inventory_mode, 'tracked')
+from (select id, default_inventory_mode from public.categories) c
+where c.id = v.category_id;
 grant select (inventory_mode) on public.vendors to anon, authenticated;
-
 create or replace function public.initialize_vendor_inventory_mode()
 returns trigger
 language plpgsql
@@ -109,49 +58,10 @@ begin
   return new;
 end;
 $$;
-
 drop trigger if exists vendors_initialize_inventory_mode on public.vendors;
 create trigger vendors_initialize_inventory_mode
 before insert on public.vendors
 for each row execute function public.initialize_vendor_inventory_mode();
-
-create or replace function public.preserve_optional_import_stock()
-returns trigger
-language plpgsql
-security definer
-set search_path = public, pg_temp
-as $$
-declare
-  store_mode text;
-  quantity_missing boolean;
-begin
-  select v.inventory_mode into store_mode
-  from public.vendors v
-  where v.id = new.vendor_id;
-  if not found then
-    raise exception 'Store not found' using errcode = '23503';
-  end if;
-
-  quantity_missing := coalesce(new.specifications->>'stock_quantity_missing', 'false') = 'true';
-  if quantity_missing and store_mode = 'tracked' then
-    raise exception 'Stock quantity is required for this store' using errcode = '22023';
-  end if;
-  if quantity_missing and tg_op = 'UPDATE' and store_mode <> 'tracked' then
-    new.stock_quantity := old.stock_quantity;
-  end if;
-  if quantity_missing then
-    new.specifications := coalesce(new.specifications, '{}'::jsonb) - 'stock_quantity_missing';
-  end if;
-  return new;
-end;
-$$;
-
-revoke all on function public.preserve_optional_import_stock() from public, anon, authenticated;
-drop trigger if exists products_optional_import_stock on public.products;
-create trigger products_optional_import_stock
-before insert or update of vendor_id, stock_quantity, specifications on public.products
-for each row execute function public.preserve_optional_import_stock();
-
 create or replace function public.set_store_inventory_mode(p_vendor_id uuid, p_inventory_mode text)
 returns void
 language plpgsql
@@ -178,10 +88,8 @@ begin
   end if;
 end;
 $$;
-
 revoke all on function public.set_store_inventory_mode(uuid, text) from public, anon;
 grant execute on function public.set_store_inventory_mode(uuid, text) to authenticated;
-
 create or replace function public.validate_cart_item_inventory()
 returns trigger
 language plpgsql
@@ -204,28 +112,16 @@ begin
     raise exception 'Cart access required' using errcode = '42501';
   end if;
 
-  select p.vendor_id into product_vendor_id
+  select p.vendor_id, p.price, p.discount_price, p.stock_quantity, p.is_available, v.inventory_mode
+  into product_vendor_id, product_price, product_discount, product_stock, product_available, vendor_mode
   from public.products p
-  where p.id = new.product_id;
-  if not found then
-    raise exception 'Product not found' using errcode = '23514';
-  end if;
-  select v.inventory_mode into vendor_mode
-  from public.vendors v
-  where v.id = product_vendor_id
+  join public.vendors v on v.id = p.vendor_id
+  where p.id = new.product_id
     and v.status = 'approved'
     and v.is_open
-  for share;
+  for share of p, v;
   if not found then
-    raise exception 'Store is unavailable' using errcode = '23514';
-  end if;
-  select p.price, p.discount_price, p.stock_quantity, p.is_available
-  into product_price, product_discount, product_stock, product_available
-  from public.products p
-  where p.id = new.product_id and p.vendor_id = product_vendor_id
-  for share;
-  if not found then
-    raise exception 'Product changed stores' using errcode = '23514';
+    raise exception 'Product or store is unavailable' using errcode = '23514';
   end if;
   if product_vendor_id is distinct from cart_vendor_id then
     raise exception 'Product belongs to a different store' using errcode = '23514';
@@ -234,7 +130,7 @@ begin
     raise exception 'Product is unavailable' using errcode = '23514';
   end if;
   if vendor_mode = 'tracked' and product_stock < new.quantity then
-    raise exception 'Insufficient stock' using errcode = 'P0001';
+    raise exception 'Insufficient stock' using errcode = '23514';
   end if;
 
   new.unit_price := case
@@ -244,13 +140,11 @@ begin
   return new;
 end;
 $$;
-
 revoke all on function public.validate_cart_item_inventory() from public, anon, authenticated;
 drop trigger if exists cart_items_inventory_guard on public.cart_items;
 create trigger cart_items_inventory_guard
 before insert or update of cart_id, product_id, quantity on public.cart_items
 for each row execute function public.validate_cart_item_inventory();
-
 create or replace function public.create_parent_order_with_options(
   p_address_id uuid,
   p_notes text default null,
@@ -485,10 +379,8 @@ begin
   return query select v_parent_id,v_order_number,v_total;
 end;
 $$;
-
 revoke all on function public.create_parent_order_with_options(uuid, text, text) from public, anon;
 grant execute on function public.create_parent_order_with_options(uuid, text, text) to authenticated;
-
 create or replace function public.restore_cancelled_order_inventory()
 returns trigger
 language plpgsql
@@ -496,9 +388,7 @@ security definer
 set search_path = ''
 as $$
 begin
-  if new.status = 'cancelled'
-    and old.status is distinct from new.status
-    and new.inventory_restocked_at is null then
+  if new.status = 'cancelled' and old.status is distinct from new.status then
     perform p.id
     from public.products p
     join (
@@ -525,18 +415,15 @@ begin
       group by oi.product_id
     ) cancelled_items
     where p.id = cancelled_items.product_id;
-    new.inventory_restocked_at := now();
   end if;
   return new;
 end;
 $$;
-
 revoke all on function public.restore_cancelled_order_inventory() from public, anon, authenticated;
 drop trigger if exists trg_restock_cancelled_order on public.orders;
 create trigger trg_restock_cancelled_order
-before update of status on public.orders
+after update of status on public.orders
 for each row execute function public.restore_cancelled_order_inventory();
-
 create or replace function public.get_merchant_dashboard_summary(p_vendor_id uuid,p_from timestamptz,p_to timestamptz)
 returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$
 declare result jsonb;
@@ -560,7 +447,6 @@ end;
 $$;
 revoke all on function public.get_merchant_dashboard_summary(uuid,timestamptz,timestamptz) from public,anon;
 grant execute on function public.get_merchant_dashboard_summary(uuid,timestamptz,timestamptz) to authenticated;
-
 create or replace function public.get_admin_dashboard_summary(p_from timestamptz, p_to timestamptz)
 returns jsonb language plpgsql stable security definer set search_path=public,pg_temp as $$
 declare result jsonb;
@@ -591,64 +477,3 @@ end;
 $$;
 revoke all on function public.get_admin_dashboard_summary(timestamptz,timestamptz) from public,anon;
 grant execute on function public.get_admin_dashboard_summary(timestamptz,timestamptz) to authenticated;
-
-create or replace function public.get_authorized_product_inventory(
-  p_vendor_id uuid default null,
-  p_product_ids uuid[] default null,
-  p_stock_filter text default null
-)
-returns table(product_id uuid, vendor_id uuid, stock_quantity integer, inventory_mode text)
-language plpgsql
-security definer
-set search_path = public, pg_temp
-as $$
-begin
-  if p_stock_filter is not null and p_stock_filter not in ('out', 'low', 'in') then
-    raise exception 'Invalid stock filter' using errcode = '22023';
-  end if;
-  if auth.uid() is null then
-    raise exception 'Authentication required' using errcode = '42501';
-  end if;
-  if p_vendor_id is not null then
-    if not (
-      public.owns_vendor(p_vendor_id)
-      or public.is_admin()
-      or public.has_staff_permission('inventory.manage')
-      or public.has_staff_permission('catalog.manage')
-      or public.has_staff_permission('stores.manage')
-    ) then
-      raise exception 'Store inventory access required' using errcode = '42501';
-    end if;
-  elsif not (
-    public.is_admin()
-    or public.has_staff_permission('inventory.manage')
-    or public.has_staff_permission('catalog.manage')
-  ) then
-    raise exception 'Inventory access required' using errcode = '42501';
-  end if;
-
-  return query
-  select p.id, p.vendor_id, p.stock_quantity, v.inventory_mode
-  from public.products p
-  join public.vendors v on v.id = p.vendor_id
-  where (p_vendor_id is null or p.vendor_id = p_vendor_id)
-    and (p_product_ids is null or p.id = any(p_product_ids))
-    and (
-      p_stock_filter is null
-      or (p_stock_filter = 'out' and p.stock_quantity = 0)
-      or (p_stock_filter = 'low' and p.stock_quantity between 1 and 5)
-      or (p_stock_filter = 'in' and p.stock_quantity > 0)
-    );
-end;
-$$;
-
-revoke all on function public.get_authorized_product_inventory(uuid, uuid[], text) from public, anon, service_role;
-grant execute on function public.get_authorized_product_inventory(uuid, uuid[], text) to authenticated;
-
-revoke select on public.products from public, anon, authenticated;
-revoke select (stock_quantity) on public.products from public, anon, authenticated;
-grant select (
-  id, vendor_id, category_id, vendor_product_category_id, name, description, images,
-  sku, barcode, price, discount_price, tax_rate, preparation_minutes, in_stock,
-  is_available, created_at, updated_at, slug, is_featured, specifications, currency
-) on public.products to anon, authenticated;

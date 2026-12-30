@@ -1,7 +1,6 @@
 -- Preserve financial invoice history when a child order is removed or archived.
 alter table public.invoices drop constraint if exists invoices_order_id_fkey;
 alter table public.invoices add constraint invoices_order_id_fkey foreign key(order_id) references public.orders(id) on delete restrict;
-
 create or replace function public.admin_set_customer_active(p_customer_id uuid,p_active boolean)
 returns boolean
 language plpgsql

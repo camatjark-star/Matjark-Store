@@ -14,6 +14,5 @@ as $$
     and v.status = 'approved'::public.approval_status
     and public.is_active_account();
 $$;
-
 revoke all on function public.get_merchant_order_customer_contacts(uuid[]) from public, anon;
 grant execute on function public.get_merchant_order_customer_contacts(uuid[]) to authenticated;

@@ -17,6 +17,16 @@ type Method = { id: "cash" | "vodafone_cash" | "instapay"; label: string; descri
 type Config = { minimum_order_amount: number; shipping_enabled: boolean; default_delivery_fee: number; free_shipping_enabled: boolean; free_shipping_minimum: number; delivery_fee_mode?: string; shipping_paid_by?: string; eta_days_min?: number; eta_days_max?: number; methods: Method[]; zones: DeliveryFeeZone[] };
 type Coupon = { discount_type: string; discount_value: number; min_order_amount: number; max_discount_amount: number | null; category_id: string | null; product_id: string | null };
 type CheckoutVariant = { id: string; name: unknown; price_delta: number; is_available: boolean };
+type GlobalPaymentPreview = {
+  has_global_items: boolean;
+  product_amount_egp: number;
+  international_shipping_egp: number;
+  cod_deposit_percent: number;
+  cod_deposit_egp: number;
+  cod_due_at_delivery_egp: number;
+  prepaid_due_now_egp: number;
+};
+type LocalPaymentPolicy = { has_local_dropship_items: boolean; cash_allowed: boolean; blocked_provider_names: string[] };
 type CheckoutProduct = { id: string; catalog_scope?: "local" | "global"; category_id: string | null; price: number; discount_price: number | null; tax_rate: number; variants?: CheckoutVariant[] };
 type CheckoutItem = { id: string; variant_id: string | null; quantity: number; variant: CheckoutVariant | CheckoutVariant[] | null; product: CheckoutProduct | CheckoutProduct[] | null; cart: { id: string; vendor_id: string | null; coupon_id: string | null; coupon: (Coupon & { id: string }) | ((Coupon & { id: string })[]) | null } | { id: string; vendor_id: string | null; coupon_id: string | null; coupon: (Coupon & { id: string }) | ((Coupon & { id: string })[]) | null }[] };
 
@@ -78,11 +88,13 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
     }
   };
   const dataReadsStartedAt = monotonicNow();
-  const [{ data: addresses }, { data: rows }, { data: profile }, configResult] = await Promise.all([
+  const [{ data: addresses }, { data: rows }, { data: profile }, configResult, globalPreviewResult, localPaymentPolicyResult] = await Promise.all([
     timedQuery("addresses", () => db.from("addresses").select("id,label,line1,city,phone,is_default").eq("user_id", user.id).order("is_default", { ascending: false })),
     timedQuery("cartItemsWithProductsVariantsAndCoupons", () => db.from("cart_items").select("id,variant_id,quantity,product:products(id,catalog_scope,category_id,price,discount_price,tax_rate,variants:product_variants_public!product_variants_product_id_fkey(id,name,price_delta,is_available)),cart:carts!inner(id,vendor_id,coupon_id,coupon:coupons(id,discount_type,discount_value,min_order_amount,max_discount_amount,category_id,product_id))").eq("cart.user_id", user.id)),
     timedQuery("profilePhone", () => db.from("profiles").select("phone").eq("id", user.id).maybeSingle()),
     timedQuery("checkoutConfigPaymentMethodsAndZones", () => db.rpc("get_public_checkout_details")),
+    timedQuery("globalPaymentPreview", () => db.rpc("get_global_checkout_payment_preview")),
+    timedQuery("localSupplierPaymentPolicy", () => db.rpc("local_dropship_get_cart_payment_policy")),
   ]);
   const dataFanoutWallMs = Number((monotonicNow() - dataReadsStartedAt).toFixed(1));
   if (!rows?.length) {
@@ -102,6 +114,14 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
   }
   const config = configResult.data as unknown as Config | null;
   const items = rows as unknown as CheckoutItem[];
+  const globalPaymentPreview = globalPreviewResult.data as GlobalPaymentPreview | null;
+  const localPaymentPolicy = localPaymentPolicyResult.data as LocalPaymentPolicy | null;
+  const localCashAllowed = !localPaymentPolicyResult.error && localPaymentPolicy?.cash_allowed === true;
+  const localCodMessage = localPaymentPolicyResult.error
+    ? "تعذر تحميل سياسة الدفع للمورد المحلي. أعد المحاولة قبل تأكيد الطلب."
+    : localPaymentPolicy?.has_local_dropship_items && !localCashAllowed
+      ? `الدفع عند الاستلام غير متاح لهذا الطلب؛ لم يؤكد المورد دعم التحصيل${localPaymentPolicy.blocked_provider_names?.length ? ` (${localPaymentPolicy.blocked_provider_names.join("، ")})` : ""}. اختر وسيلة دفع إلكترونية.`
+      : null;
   const checkoutIdempotencyKey = createCheckoutOperationKey(user.id, items.map((item) => {
     const cart = one(item.cart);
     if (!cart) throw new Error("Checkout cart relationship is missing.");
@@ -225,6 +245,18 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
         mode: deliverySettings.delivery_fee_mode,
         chargeDelivery,
       }}
+      globalPaymentPreview={globalPaymentPreview ?? {
+        has_global_items: items.some((item) => one(item.product)?.catalog_scope === "global"),
+        product_amount_egp: 0,
+        international_shipping_egp: 0,
+        cod_deposit_percent: 50,
+        cod_deposit_egp: 0,
+        cod_due_at_delivery_egp: 0,
+        prepaid_due_now_egp: 0,
+      }}
+      globalPolicyUnavailable={Boolean(globalPreviewResult.error && items.some((item) => one(item.product)?.catalog_scope === "global"))}
+      localCashAllowed={localCashAllowed}
+      localCodMessage={localCodMessage}
       summary={<section className="grid gap-2 rounded-xl bg-[var(--surface)] p-4 text-sm"><h2 className="font-extrabold">ملخص الفاتورة التقديري</h2><p className="flex justify-between"><span>المنتجات</span><b>{formatPrice(productSubtotal)}</b></p><p className="flex justify-between"><span>الضريبة</span><b>{formatPrice(tax)}</b></p><p className="flex justify-between"><span>الخصم</span><b>−{formatPrice(discount)}</b></p></section>}
     />
     <details className="mt-4 rounded-2xl border border-[var(--line)] p-5"><summary className="cursor-pointer font-extrabold">إضافة عنوان جديد</summary><form action={createAddress} className="mt-4 grid gap-3 sm:grid-cols-2"><input type="hidden" name="return_to" value="/checkout"/><input name="label" defaultValue="المنزل" required aria-label="اسم العنوان" className="rounded-xl border border-[var(--line)] px-3 py-3" /><input name="city" required placeholder="المحافظة أو المدينة" aria-label="المحافظة أو المدينة" className="rounded-xl border border-[var(--line)] px-3 py-3" /><input name="line1" required placeholder="العنوان بالتفصيل" aria-label="العنوان بالتفصيل" className="rounded-xl border border-[var(--line)] px-3 py-3 sm:col-span-2" /><input name="line2" placeholder="علامة مميزة (اختياري)" aria-label="علامة مميزة" className="rounded-xl border border-[var(--line)] px-3 py-3 sm:col-span-2" /><input name="phone" type="tel" inputMode="tel" autoComplete="tel" dir="ltr" defaultValue={profile?.phone || user.phone || ""} placeholder="رقم الهاتف للتواصل على هذا العنوان" aria-label="رقم الهاتف للتواصل على هذا العنوان" required minLength={7} maxLength={24} className="rounded-xl border border-[var(--line)] px-3 py-3 text-left sm:col-span-2" /><button className="rounded-xl border border-[var(--line)] px-4 py-3 text-sm font-bold sm:col-span-2">حفظ العنوان</button></form></details>

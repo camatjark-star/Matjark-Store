@@ -18,7 +18,6 @@ create policy web_push_subscription_owner_read on public.web_push_subscriptions 
 create policy web_push_subscription_owner_insert on public.web_push_subscriptions for insert to authenticated with check(user_id=auth.uid() and public.is_active_account());
 create policy web_push_subscription_owner_update on public.web_push_subscriptions for update to authenticated using(user_id=auth.uid() and public.is_active_account()) with check(user_id=auth.uid() and public.is_active_account());
 create policy web_push_subscription_owner_delete on public.web_push_subscriptions for delete to authenticated using(user_id=auth.uid() and public.is_active_account());
-
 create table if not exists public.push_delivery_outbox (
   id bigint generated always as identity primary key,
   notification_id uuid not null unique references public.notifications(id) on delete cascade,
@@ -35,7 +34,6 @@ create index if not exists push_delivery_due_idx on public.push_delivery_outbox(
 alter table public.push_delivery_outbox enable row level security;
 revoke all on public.push_delivery_outbox from public,anon,authenticated;
 grant select,insert,update,delete on public.push_delivery_outbox to service_role;
-
 create or replace function public.enqueue_notification_push()
 returns trigger language plpgsql security definer set search_path='' as $$
 begin
@@ -62,7 +60,6 @@ end;
 $$;
 revoke all on function public.claim_push_delivery_batch(integer) from public,anon,authenticated;
 grant execute on function public.claim_push_delivery_batch(integer) to service_role;
-
 -- A private bucket; storage names are ticket-id/user-id/random-id.ext.
 insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
 values('support-attachments','support-attachments',false,10485760,array['image/jpeg','image/png','image/webp','application/pdf','text/plain'])
@@ -85,7 +82,6 @@ create policy support_attachments_linked_read on storage.objects for select to a
     where m.attachment_path=name and (t.requester_id=auth.uid() or (t.vendor_id is not null and public.owns_vendor(t.vendor_id)))
   ))
 );
-
 create or replace function public.reply_support_ticket_with_attachment(p_ticket_id uuid,p_body text,p_attachment_path text)
 returns uuid language plpgsql security definer set search_path='' as $$
 declare t public.support_tickets%rowtype; v_message uuid;
@@ -107,7 +103,6 @@ end;
 $$;
 revoke all on function public.reply_support_ticket_with_attachment(uuid,text,text) from public,anon;
 grant execute on function public.reply_support_ticket_with_attachment(uuid,text,text) to authenticated;
-
 alter table public.invoices add column if not exists pdf_storage_path text;
 alter table public.invoices add column if not exists pdf_sha256 text;
 alter table public.invoices add column if not exists archived_at timestamptz;
@@ -134,4 +129,3 @@ create policy invoices_related on public.invoices for select to authenticated us
     or public.has_staff_permission('orders.manage')
   ))
 );
-

@@ -1,5 +1,4 @@
 begin;
-
 create or replace function public.notify_order_change()
 returns trigger
 language plpgsql
@@ -122,8 +121,6 @@ begin
   return new;
 end;
 $$;
-
 revoke all on function public.notify_order_change() from public, anon;
 grant execute on function public.notify_order_change() to authenticated, service_role;
-
 commit;

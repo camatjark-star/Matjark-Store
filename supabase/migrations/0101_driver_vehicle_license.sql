@@ -1,11 +1,9 @@
 begin;
-
 alter table public.driver_documents
   drop constraint if exists driver_documents_document_type_check;
 alter table public.driver_documents
   add constraint driver_documents_document_type_check
   check (document_type in ('profile_photo','national_id','driving_license','vehicle_license'));
-
 create or replace function public.submit_driver_application(
   p_application_id uuid,
   p_full_name text,
@@ -111,8 +109,6 @@ begin
   return v_application_id;
 end;
 $$;
-
 revoke all on function public.submit_driver_application(uuid,text,text,text,text,text,text,text,text,text,text[],jsonb,boolean) from public,anon;
 grant execute on function public.submit_driver_application(uuid,text,text,text,text,text,text,text,text,text,text[],jsonb,boolean) to authenticated;
-
 commit;

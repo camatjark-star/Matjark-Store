@@ -30,7 +30,6 @@ end;
 $$;
 revoke all on function public.get_merchant_sales_report(uuid,timestamptz,timestamptz,text,text) from public,anon;
 grant execute on function public.get_merchant_sales_report(uuid,timestamptz,timestamptz,text,text) to authenticated;
-
 create or replace function public.get_merchant_dashboard_summary(p_vendor_id uuid,p_from timestamptz,p_to timestamptz)
 returns jsonb language plpgsql stable security definer set search_path=public,pg_temp as $$
 declare result jsonb;
@@ -54,7 +53,6 @@ end;
 $$;
 revoke all on function public.get_merchant_dashboard_summary(uuid,timestamptz,timestamptz) from public,anon;
 grant execute on function public.get_merchant_dashboard_summary(uuid,timestamptz,timestamptz) to authenticated;
-
 create or replace function public.get_merchant_sales_series(p_vendor_id uuid,p_from timestamptz,p_to timestamptz)
 returns table(day date,order_count bigint,delivered_sales numeric)
 language plpgsql stable security definer set search_path=public,pg_temp as $$
@@ -73,7 +71,6 @@ end;
 $$;
 revoke all on function public.get_merchant_sales_series(uuid,timestamptz,timestamptz) from public,anon;
 grant execute on function public.get_merchant_sales_series(uuid,timestamptz,timestamptz) to authenticated;
-
 create or replace function public.get_admin_dashboard_summary(p_from timestamptz, p_to timestamptz)
 returns jsonb language plpgsql stable security definer set search_path=public,pg_temp as $$
 declare result jsonb;
@@ -104,7 +101,6 @@ end;
 $$;
 revoke all on function public.get_admin_dashboard_summary(timestamptz,timestamptz) from public,anon;
 grant execute on function public.get_admin_dashboard_summary(timestamptz,timestamptz) to authenticated;
-
 create or replace function public.get_admin_sales_series(p_from timestamptz, p_to timestamptz)
 returns table(day date, order_count bigint, delivered_sales numeric)
 language plpgsql stable security definer set search_path=public,pg_temp as $$
@@ -126,7 +122,6 @@ end;
 $$;
 revoke all on function public.get_admin_sales_series(timestamptz,timestamptz) from public,anon;
 grant execute on function public.get_admin_sales_series(timestamptz,timestamptz) to authenticated;
-
 create or replace function public.get_admin_sales_summary(
   p_from timestamptz,
   p_to timestamptz,
@@ -157,7 +152,6 @@ end;
 $$;
 revoke all on function public.get_admin_sales_summary(timestamptz,timestamptz,uuid,text,text) from public,anon;
 grant execute on function public.get_admin_sales_summary(timestamptz,timestamptz,uuid,text,text) to authenticated;
-
 create or replace function public.get_admin_sales_series_filtered(
   p_from timestamptz,
   p_to timestamptz,
@@ -191,7 +185,6 @@ end;
 $$;
 revoke all on function public.get_admin_sales_series_filtered(timestamptz,timestamptz,uuid,text,text) from public,anon;
 grant execute on function public.get_admin_sales_series_filtered(timestamptz,timestamptz,uuid,text,text) to authenticated;
-
 alter table public.printer_settings
   add column if not exists copies integer not null default 1,
   add column if not exists orientation text not null default 'portrait',
@@ -199,7 +192,6 @@ alter table public.printer_settings
   add column if not exists show_barcode boolean not null default false,
   add column if not exists is_default boolean not null default true,
   add column if not exists auto_print boolean not null default false;
-
 alter table public.printer_settings drop constraint if exists printer_settings_copies_check;
 alter table public.printer_settings add constraint printer_settings_copies_check check (copies between 1 and 10);
 alter table public.printer_settings drop constraint if exists printer_settings_orientation_check;
@@ -208,7 +200,6 @@ alter table public.printer_settings drop constraint if exists printer_settings_p
 alter table public.printer_settings add constraint printer_settings_paper_width_check check (paper_width_mm in (58,80,210));
 revoke all on public.printer_settings from anon;
 grant select,insert,update,delete on public.printer_settings to authenticated;
-
 create or replace function public.get_merchant_internal_category_usage(p_vendor_id uuid)
 returns table(category_id uuid,product_count bigint)
 language plpgsql stable security definer set search_path=public,pg_temp as $$

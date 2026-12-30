@@ -7,7 +7,6 @@ alter table public.staff_permission_grants
     'catalog.manage','orders.manage','customers.manage','inventory.manage',
     'marketing.manage','shipping.manage','reports.view','payments.manage','stores.manage'
   ));
-
 create or replace function public.set_staff_permissions(
   p_profile_id uuid, p_full_access boolean, p_permission_keys text[] default array[]::text[]
 )
@@ -34,7 +33,6 @@ begin
   return true;
 end;
 $$;
-
 -- RLS grants store access to approved store rows only. Protected approval/ownership columns remain guarded by existing trigger.
 drop policy if exists vendors_staff_operational_read on public.vendors;
 create policy vendors_staff_operational_read on public.vendors for select to authenticated
@@ -43,7 +41,6 @@ drop policy if exists vendors_staff_operational_update on public.vendors;
 create policy vendors_staff_operational_update on public.vendors for update to authenticated
   using (public.has_staff_permission('stores.manage') and status='approved'::public.approval_status)
   with check (public.has_staff_permission('stores.manage') and status='approved'::public.approval_status);
-
 create or replace function public.enforce_scoped_store_fields()
 returns trigger language plpgsql security definer set search_path='' as $$
 begin
@@ -67,13 +64,11 @@ $$;
 revoke all on function public.enforce_scoped_store_fields() from public,anon,authenticated;
 drop trigger if exists enforce_scoped_store_fields on public.vendors;
 create trigger enforce_scoped_store_fields before update on public.vendors for each row execute function public.enforce_scoped_store_fields();
-
 -- Store-category assignment is within stores.manage; used categories remain protected by the existing trigger.
 drop policy if exists vendor_categories_admin_write on public.vendor_categories;
 create policy vendor_categories_admin_write on public.vendor_categories for all to authenticated
   using (public.is_admin() or (public.has_staff_permission('stores.manage') and exists(select 1 from public.vendors v where v.id=vendor_categories.vendor_id and v.status='approved'::public.approval_status)))
   with check (public.is_admin() or (public.has_staff_permission('stores.manage') and exists(select 1 from public.vendors v where v.id=vendor_categories.vendor_id and v.status='approved'::public.approval_status)));
-
 drop function if exists public.set_vendor_categories(uuid,uuid[]);
 create function public.set_vendor_categories(p_vendor_id uuid,p_category_ids uuid[])
 returns void language plpgsql security invoker set search_path=public,pg_temp as $$
@@ -94,7 +89,6 @@ end;
 $$;
 revoke all on function public.set_vendor_categories(uuid,uuid[]) from public,anon;
 grant execute on function public.set_vendor_categories(uuid,uuid[]) to authenticated;
-
 -- Save operational store fields, category links, and an optional owner transfer atomically.
 create or replace function public.update_admin_store(
   p_vendor_id uuid, p_business_name text, p_slug text, p_description jsonb,
@@ -137,7 +131,6 @@ end;
 $$;
 revoke all on function public.update_admin_store(uuid,text,text,jsonb,text,text,text,text,text,boolean,uuid[],uuid) from public,anon;
 grant execute on function public.update_admin_store(uuid,text,text,jsonb,text,text,text,text,text,boolean,uuid[],uuid) to authenticated;
-
 create or replace function public.get_admin_vendor_summary()
 returns table(vendor_id uuid,product_count bigint,order_count bigint,delivered_sales numeric)
 language plpgsql stable security definer set search_path='' as $$
@@ -154,7 +147,6 @@ end;
 $$;
 revoke all on function public.get_admin_vendor_summary() from public,anon;
 grant execute on function public.get_admin_vendor_summary() to authenticated;
-
 -- Store managers upload only into the media folder for an approved store they can manage.
 drop policy if exists storage_store_media_upload on storage.objects;
 create policy storage_store_media_upload on storage.objects for insert to authenticated

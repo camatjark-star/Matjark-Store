@@ -1,9 +1,7 @@
 -- Row-level security does not apply to TRUNCATE. Keep API roles on row-scoped operations.
 revoke truncate, references, trigger on all tables in schema public from anon, authenticated;
-
 alter default privileges for role postgres in schema public
   revoke truncate, references, trigger on tables from anon, authenticated;
-
 -- Scope Storage writes to the authenticated user's own media folder or an owned store.
 drop policy if exists storage_authenticated_upload on storage.objects;
 drop policy if exists merchant_documents_upload on storage.objects;

@@ -55,6 +55,5 @@ begin
     jsonb_build_object('order_id', v_order.id, 'reason', v_reason, 'refund_reference', v_reference, 'amount', v_payment.amount));
 end;
 $$;
-
 revoke all on function public.review_payment_refund(uuid, text, text) from public, anon;
 grant execute on function public.review_payment_refund(uuid, text, text) to authenticated;

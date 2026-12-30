@@ -21,7 +21,6 @@ end;
 $$;
 revoke all on function public.reply_support_ticket_with_attachment(uuid,text,text,boolean) from public,anon;
 grant execute on function public.reply_support_ticket_with_attachment(uuid,text,text,boolean) to authenticated;
-
 create or replace function public.notify_support_activity()
 returns trigger language plpgsql security definer set search_path='' as $$
 declare t public.support_tickets%rowtype;

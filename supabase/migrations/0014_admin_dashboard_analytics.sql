@@ -27,7 +27,6 @@ end;
 $$;
 revoke all on function public.get_admin_dashboard_summary(timestamptz,timestamptz) from public,anon;
 grant execute on function public.get_admin_dashboard_summary(timestamptz,timestamptz) to authenticated;
-
 create or replace function public.get_admin_sales_series(p_from timestamptz, p_to timestamptz)
 returns table(day date, order_count bigint, delivered_sales numeric)
 language plpgsql stable security definer set search_path=public,pg_temp as $$

@@ -1,14 +1,11 @@
 alter table public.products
   add column if not exists admin_deleted_at timestamptz,
-  add column if not exists admin_deleted_by uuid;
-
+  add column if not exists admin_deleted_by uuid references public.profiles(id) on delete set null;
 create index if not exists products_visible_vendor_created_idx
   on public.products(vendor_id,created_at desc) where admin_deleted_at is null;
-
 drop policy if exists products_hide_admin_removed on public.products;
 create policy products_hide_admin_removed on public.products
   as restrictive for select to authenticated using (admin_deleted_at is null);
-
 create or replace function public.guard_admin_removed_product()
 returns trigger
 language plpgsql
@@ -16,29 +13,20 @@ security definer
 set search_path=''
 as $$
 begin
-  if tg_op='INSERT' then
-    if new.admin_deleted_at is not null or new.admin_deleted_by is not null then
-      raise exception 'Products cannot be created in the removed state' using errcode='42501';
-    end if;
-    return new;
-  elsif tg_op='DELETE' then
-    if old.admin_deleted_at is not null then
-      raise exception 'Removed products are retained for historical records' using errcode='23514';
-    end if;
-    return old;
+  if tg_op='INSERT' and (new.admin_deleted_at is not null or new.admin_deleted_by is not null) then
+    raise exception 'Products cannot be created in the removed state' using errcode='42501';
   end if;
-
-  if old.admin_deleted_at is not null then
+  if tg_op='DELETE' and old.admin_deleted_at is not null then
+    raise exception 'Removed products are retained for historical records' using errcode='23514';
+  end if;
+  if tg_op='UPDATE' and old.admin_deleted_at is not null then
     raise exception 'Removed products cannot be changed' using errcode='23514';
   end if;
-  if (new.admin_deleted_at is distinct from old.admin_deleted_at or new.admin_deleted_by is distinct from old.admin_deleted_by)
-    and (
-      not public.has_staff_permission('catalog.manage')
-      or new.admin_deleted_at is null
-      or new.admin_deleted_by is distinct from auth.uid()
-    ) then
+  if tg_op='UPDATE' and new.admin_deleted_at is distinct from old.admin_deleted_at
+    and (not public.has_staff_permission('catalog.manage') or new.admin_deleted_by is distinct from auth.uid()) then
     raise exception 'Catalog permission required to remove a product' using errcode='42501';
   end if;
+  if tg_op='DELETE' then return old; end if;
   return new;
 end;
 $$;
@@ -47,7 +35,6 @@ drop trigger if exists guard_admin_removed_product on public.products;
 create trigger guard_admin_removed_product
 before insert or update or delete on public.products
 for each row execute function public.guard_admin_removed_product();
-
 create or replace function public.admin_bulk_delete_products(
   p_product_ids uuid[] default null,
   p_delete_all boolean default false
@@ -148,7 +135,6 @@ end;
 $$;
 revoke all on function public.admin_bulk_delete_products(uuid[],boolean) from public,anon;
 grant execute on function public.admin_bulk_delete_products(uuid[],boolean) to authenticated;
-
 create or replace function public.get_merchant_dashboard_summary(p_vendor_id uuid,p_from timestamptz,p_to timestamptz)
 returns jsonb
 language plpgsql
@@ -177,7 +163,6 @@ end;
 $$;
 revoke all on function public.get_merchant_dashboard_summary(uuid,timestamptz,timestamptz) from public,anon;
 grant execute on function public.get_merchant_dashboard_summary(uuid,timestamptz,timestamptz) to authenticated;
-
 create or replace function public.get_admin_dashboard_summary(p_from timestamptz,p_to timestamptz)
 returns jsonb
 language plpgsql
@@ -213,7 +198,6 @@ end;
 $$;
 revoke all on function public.get_admin_dashboard_summary(timestamptz,timestamptz) from public,anon;
 grant execute on function public.get_admin_dashboard_summary(timestamptz,timestamptz) to authenticated;
-
 create or replace function public.get_admin_vendor_summary()
 returns table(vendor_id uuid,product_count bigint,order_count bigint,delivered_order_count bigint,delivered_sales numeric)
 language plpgsql
@@ -245,7 +229,6 @@ end;
 $$;
 revoke all on function public.get_admin_vendor_summary() from public,anon;
 grant execute on function public.get_admin_vendor_summary() to authenticated;
-
 create or replace function public.get_authorized_product_inventory(
   p_vendor_id uuid default null,
   p_product_ids uuid[] default null,
@@ -289,5 +272,4 @@ end;
 $$;
 revoke all on function public.get_authorized_product_inventory(uuid,uuid[],text) from public,anon,service_role;
 grant execute on function public.get_authorized_product_inventory(uuid,uuid[],text) to authenticated;
-
 select pg_notify('pgrst','reload schema');

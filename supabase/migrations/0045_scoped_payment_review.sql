@@ -7,7 +7,6 @@ alter table public.staff_permission_grants
     'catalog.manage','orders.manage','customers.manage','inventory.manage',
     'marketing.manage','shipping.manage','reports.view','payments.manage'
   ));
-
 create or replace function public.set_staff_permissions(
   p_profile_id uuid, p_full_access boolean, p_permission_keys text[] default array[]::text[]
 )
@@ -34,7 +33,6 @@ begin
   return true;
 end;
 $$;
-
 -- Payment reviewers may read payment rows, but refunds remain protected by their owner-only RPC.
 drop policy if exists payments_related_read on public.payments;
 create policy payments_related_read on public.payments for select to authenticated using (
@@ -47,7 +45,6 @@ create policy payments_related_read on public.payments for select to authenticat
     )
   )
 );
-
 create or replace function public.enforce_order_workflow()
 returns trigger language plpgsql security definer set search_path='' as $$
 declare
@@ -82,7 +79,6 @@ begin
   return new;
 end;
 $$;
-
 create or replace function public.review_payment(p_payment_id uuid,p_status public.payment_status,p_reason text default null)
 returns void language plpgsql security definer set search_path=public,pg_temp as $$
 declare
@@ -107,7 +103,6 @@ end;
 $$;
 revoke all on function public.review_payment(uuid,public.payment_status,text) from public,anon;
 grant execute on function public.review_payment(uuid,public.payment_status,text) to authenticated;
-
 -- Keep the payments screen limited to payment and shipment summary fields.
 create or replace function public.get_admin_payments_page(
   p_status text default 'all', p_page integer default 1, p_page_size integer default 25

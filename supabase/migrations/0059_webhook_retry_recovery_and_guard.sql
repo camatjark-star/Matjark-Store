@@ -13,7 +13,6 @@ end;
 $$;
 revoke all on function public.claim_payment_webhook_retries(integer) from public,anon,authenticated;
 grant execute on function public.claim_payment_webhook_retries(integer) to service_role;
-
 create or replace function public.enforce_order_workflow()
 returns trigger language plpgsql security definer set search_path='' as $$
 declare

@@ -12,12 +12,10 @@ create table if not exists public.currencies (
   updated_at timestamptz not null default now(),
   check(rate_to_base is null or rate_to_base>0),
   check(not is_active or rate_to_base is not null),
-  check(not is_default or is_active),
   check(not is_base or (code='EGP' and rate_to_base=1))
 );
 create unique index if not exists currencies_one_default_idx on public.currencies(is_default) where is_default;
 create unique index if not exists currencies_one_base_idx on public.currencies(is_base) where is_base;
-
 create table if not exists public.currency_rate_history (
   id uuid primary key default gen_random_uuid(),
   currency_code text not null references public.currencies(code) on delete restrict,
@@ -28,7 +26,6 @@ create table if not exists public.currency_rate_history (
   created_at timestamptz not null default now()
 );
 create index if not exists currency_rate_history_currency_time_idx on public.currency_rate_history(currency_code,created_at desc);
-
 -- Preserve old currency codes without inventing missing historical exchange rates.
 with existing_codes as (
   select currency as code from public.payments union
@@ -43,7 +40,6 @@ insert into public.currencies(code,name_ar,name_en,symbol,decimal_places,rate_to
 values('EGP','جنيه مصري','Egyptian pound','ج.م',2,1,true,true,true)
 on conflict(code) do update set name_ar=excluded.name_ar,name_en=excluded.name_en,symbol=excluded.symbol,decimal_places=2,rate_to_base=1,is_active=true,is_default=true,is_base=true,updated_at=now();
 update public.currencies set is_default=false where code<>'EGP' and is_default;
-
 alter table public.products add column if not exists currency text not null default 'EGP';
 alter table public.product_variants add column if not exists currency text not null default 'EGP';
 alter table public.orders add column if not exists currency text not null default 'EGP';
@@ -51,11 +47,11 @@ alter table public.orders add column if not exists exchange_rate_to_base numeric
 alter table public.order_items add column if not exists currency text not null default 'EGP';
 alter table public.order_items add column if not exists exchange_rate_to_base numeric(20,8) not null default 1;
 alter table public.payments alter column currency set default 'EGP';
-alter table public.payments add column if not exists exchange_rate_to_base numeric(20,8) not null default 1;
+alter table public.payments add column if not exists exchange_rate_to_base numeric(20,8);
 alter table public.invoices add column if not exists currency text not null default 'EGP';
 alter table public.invoices add column if not exists exchange_rate_to_base numeric(20,8) not null default 1;
-alter table public.merchant_ledger_entries add column if not exists exchange_rate_to_base numeric(20,8) not null default 1;
-alter table public.merchant_settlements add column if not exists exchange_rate_to_base numeric(20,8) not null default 1;
+alter table public.merchant_ledger_entries add column if not exists exchange_rate_to_base numeric(20,8);
+alter table public.merchant_settlements add column if not exists exchange_rate_to_base numeric(20,8);
 alter table public.coupons add column if not exists currency text not null default 'EGP';
 alter table public.delivery_zones add column if not exists currency text not null default 'EGP';
 alter table public.wallets alter column currency set default 'EGP';
@@ -65,11 +61,11 @@ alter table public.wallet_transactions add column if not exists exchange_rate_to
 update public.wallet_transactions wt set currency=w.currency from public.wallets w where wt.wallet_id=w.id and wt.currency is null;
 update public.wallet_transactions set currency='EGP' where currency is null;
 alter table public.wallet_transactions alter column currency set default 'EGP';
-
--- New EGP snapshots default to the known 1:1 base rate. Append-only financial
--- rows are never rewritten. Legacy non-EGP wallets retain a null FX snapshot
--- where their original rate is unknown instead of inventing an exchange rate.
-
+update public.payments p set exchange_rate_to_base=c.rate_to_base from public.currencies c where c.code=p.currency and p.exchange_rate_to_base is null;
+update public.merchant_ledger_entries e set exchange_rate_to_base=c.rate_to_base from public.currencies c where c.code=e.currency and e.exchange_rate_to_base is null;
+update public.merchant_settlements s set exchange_rate_to_base=c.rate_to_base from public.currencies c where c.code=s.currency and s.exchange_rate_to_base is null;
+update public.wallets w set exchange_rate_to_base=c.rate_to_base from public.currencies c where c.code=w.currency and w.exchange_rate_to_base is null;
+update public.wallet_transactions wt set exchange_rate_to_base=c.rate_to_base from public.currencies c where c.code=wt.currency and wt.exchange_rate_to_base is null;
 do $$
 declare item record;
 begin
@@ -88,7 +84,6 @@ begin
   end loop;
 end;
 $$;
-
 alter table public.currencies enable row level security;
 alter table public.currency_rate_history enable row level security;
 revoke all on public.currencies,public.currency_rate_history from anon,authenticated;
@@ -98,7 +93,6 @@ drop policy if exists currencies_active_read on public.currencies;
 create policy currencies_active_read on public.currencies for select to anon,authenticated using(is_active or is_default or is_base or public.has_staff_permission('system.manage'));
 drop policy if exists currency_rate_history_admin_read on public.currency_rate_history;
 create policy currency_rate_history_admin_read on public.currency_rate_history for select to authenticated using(public.has_staff_permission('system.manage'));
-
 create or replace function public.admin_save_currency(
   p_code text,p_name_ar text,p_name_en text,p_symbol text,p_decimal_places smallint,
   p_rate_to_base numeric,p_is_active boolean,p_make_default boolean,p_note text default null
@@ -115,7 +109,6 @@ begin
   if p_make_default and not coalesce(p_is_active,false) then raise exception 'The default currency must be active' using errcode='22023'; end if;
   select rate_to_base into v_old_rate from public.currencies where code=p_code for update;
   v_is_new:=not found;
-  if exists(select 1 from public.currencies where code=p_code and is_default) and not coalesce(p_is_active,false) then raise exception 'Select another active default currency before disabling this one' using errcode='22023'; end if;
   if p_make_default then update public.currencies set is_default=false,updated_at=now() where is_default and code<>p_code; end if;
   insert into public.currencies(code,name_ar,name_en,symbol,decimal_places,rate_to_base,is_active,is_default,is_base,updated_at)
   values(p_code,btrim(p_name_ar),btrim(p_name_en),btrim(p_symbol),p_decimal_places,p_rate_to_base,p_is_active,
@@ -136,7 +129,6 @@ end;
 $$;
 revoke all on function public.admin_save_currency(text,text,text,text,smallint,numeric,boolean,boolean,text) from public,anon;
 grant execute on function public.admin_save_currency(text,text,text,text,smallint,numeric,boolean,boolean,text) to authenticated;
-
 create or replace function public.guard_currency_delete() returns trigger language plpgsql set search_path='' as $$
 begin
   if old.is_default or old.is_base then raise exception 'Default and base currencies cannot be deleted; deactivate a non-base currency instead' using errcode='23514'; end if;
@@ -145,7 +137,6 @@ end;
 $$;
 drop trigger if exists currencies_protect_base_delete on public.currencies;
 create trigger currencies_protect_base_delete before delete on public.currencies for each row execute function public.guard_currency_delete();
-
 create or replace function public.snapshot_financial_currency() returns trigger language plpgsql set search_path='' as $$
 declare v_code text; v_rate numeric(20,8); v_active boolean;
 begin
@@ -178,6 +169,8 @@ drop trigger if exists merchant_ledger_currency_snapshot on public.merchant_ledg
 create trigger merchant_ledger_currency_snapshot before insert on public.merchant_ledger_entries for each row execute function public.snapshot_financial_currency();
 drop trigger if exists merchant_settlements_currency_snapshot on public.merchant_settlements;
 create trigger merchant_settlements_currency_snapshot before insert on public.merchant_settlements for each row execute function public.snapshot_financial_currency();
+drop trigger if exists wallet_transactions_currency_snapshot on public.wallet_transactions;
+create trigger wallet_transactions_currency_snapshot before insert on public.wallet_transactions for each row execute function public.snapshot_financial_currency();
 insert into public.currency_rate_history(currency_code,rate_to_base,note)
 select 'EGP',1,'Initial EGP base rate'
 where not exists(select 1 from public.currency_rate_history where currency_code='EGP');

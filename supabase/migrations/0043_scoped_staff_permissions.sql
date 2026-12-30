@@ -1,7 +1,6 @@
 -- Add scoped staff grants without changing existing administrator access by default.
 alter table public.profiles
   add column if not exists staff_permissions_enforced boolean not null default false;
-
 create table if not exists public.staff_permission_grants (
   profile_id uuid not null references public.profiles(id) on delete cascade,
   permission_key text not null check (permission_key in ('catalog.manage','orders.manage','customers.manage')),
@@ -9,14 +8,12 @@ create table if not exists public.staff_permission_grants (
   created_at timestamptz not null default now(),
   primary key (profile_id, permission_key)
 );
-
 alter table public.staff_permission_grants enable row level security;
 revoke all on public.staff_permission_grants from anon, authenticated;
 grant select on public.staff_permission_grants to authenticated;
 drop policy if exists staff_permission_grants_owner_read on public.staff_permission_grants;
 create policy staff_permission_grants_owner_read on public.staff_permission_grants
   for select to authenticated using (public.current_app_role() = 'super_admin'::public.user_role);
-
 create or replace function public.has_staff_permission(p_permission text)
 returns boolean
 language sql
@@ -39,7 +36,6 @@ as $$
     )
   end;
 $$;
-
 create or replace function public.get_my_staff_permissions()
 returns text[]
 language sql
@@ -58,7 +54,6 @@ as $$
     )
   end;
 $$;
-
 create or replace function public.is_admin()
 returns boolean
 language sql
@@ -72,7 +67,6 @@ as $$
       and not coalesce((select p.staff_permissions_enforced from public.profiles p where p.id = auth.uid()), false)
     );
 $$;
-
 create or replace function public.protect_profile_role()
 returns trigger
 language plpgsql
@@ -113,7 +107,6 @@ begin
 end;
 $$;
 revoke all on function public.protect_profile_role() from public, anon, authenticated;
-
 create or replace function public.set_staff_permissions(
   p_profile_id uuid,
   p_full_access boolean,
@@ -166,7 +159,6 @@ begin
   return true;
 end;
 $$;
-
 -- Existing admin accounts retain their current full access until the owner applies a scoped set.
 revoke all on function public.has_staff_permission(text) from public, anon;
 revoke all on function public.get_my_staff_permissions() from public, anon;
@@ -174,7 +166,6 @@ revoke all on function public.set_staff_permissions(uuid,boolean,text[]) from pu
 grant execute on function public.has_staff_permission(text) to authenticated;
 grant execute on function public.get_my_staff_permissions() to authenticated;
 grant execute on function public.set_staff_permissions(uuid,boolean,text[]) to authenticated;
-
 -- Scoped catalog access.
 drop policy if exists categories_staff_catalog_manage on public.categories;
 create policy categories_staff_catalog_manage on public.categories for all to authenticated
@@ -199,7 +190,6 @@ create policy vendor_categories_staff_catalog_read on public.vendor_categories f
       where v.id = vendor_categories.vendor_id and v.status = 'approved'::public.approval_status and c.is_active
     )
   );
-
 drop policy if exists storage_store_media_upload on storage.objects;
 create policy storage_store_media_upload on storage.objects for insert to authenticated
 with check (
@@ -214,7 +204,6 @@ with check (
     end
   )
 );
-
 create or replace function public.guard_product_featured_flag()
 returns trigger
 language plpgsql
@@ -233,7 +222,6 @@ begin
 end;
 $$;
 revoke all on function public.guard_product_featured_flag() from public, anon, authenticated;
-
 -- Scoped order access; payment verification remains reserved to full administrators.
 drop policy if exists orders_staff_manage_read on public.orders;
 create policy orders_staff_manage_read on public.orders for select to authenticated
@@ -248,7 +236,6 @@ create policy parent_orders_staff_manage_read on public.parent_orders for select
 drop policy if exists order_items_staff_manage_read on public.order_items;
 create policy order_items_staff_manage_read on public.order_items for select to authenticated
   using (exists (select 1 from public.orders o where o.id = order_items.order_id and public.has_staff_permission('orders.manage')));
-
 create or replace function public.enforce_order_workflow()
 returns trigger
 language plpgsql
@@ -289,7 +276,6 @@ begin
 end;
 $$;
 revoke all on function public.enforce_order_workflow() from public, anon, authenticated;
-
 -- Scoped customer access without granting visibility into employee profiles.
 drop policy if exists profiles_staff_customer_read on public.profiles;
 create policy profiles_staff_customer_read on public.profiles for select to authenticated
@@ -331,7 +317,6 @@ create policy audit_customer_staff_read on public.audit_logs for select to authe
     public.has_staff_permission('customers.manage') and entity_type = 'profile'
     and exists (select 1 from public.profiles p where p.id = audit_logs.entity_id and p.role = 'customer'::public.user_role)
   );
-
 create or replace function public.admin_set_customer_active(p_customer_id uuid, p_active boolean)
 returns boolean
 language plpgsql

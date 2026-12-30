@@ -12,5 +12,4 @@ end;
 $$;
 revoke all on function public.get_admin_merchant_finance_statement(uuid,timestamptz,timestamptz,integer,integer) from public,anon;
 grant execute on function public.get_admin_merchant_finance_statement(uuid,timestamptz,timestamptz,integer,integer) to authenticated;
-
 select pg_notify('pgrst','reload schema');

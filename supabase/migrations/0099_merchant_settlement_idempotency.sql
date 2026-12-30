@@ -1,5 +1,4 @@
 begin;
-
 -- Earlier versions allowed these trailing arguments to be omitted. PostgreSQL
 -- does not let CREATE OR REPLACE remove those defaults from an existing function.
 drop function if exists public.create_merchant_settlement(uuid, numeric, text, text, uuid);
@@ -79,10 +78,8 @@ begin
   return v_id;
 end;
 $$;
-
 revoke all on function public.create_merchant_settlement(uuid, numeric, text, text, uuid) from public, anon;
 grant execute on function public.create_merchant_settlement(uuid, numeric, text, text, uuid) to authenticated;
-
 drop function if exists public.post_merchant_finance_correction(uuid, numeric, text, uuid, uuid);
 create or replace function public.post_merchant_finance_correction(
   p_vendor_id uuid,
@@ -170,10 +167,7 @@ begin
   return v_id;
 end;
 $$;
-
 revoke all on function public.post_merchant_finance_correction(uuid, numeric, text, uuid, uuid) from public, anon;
 grant execute on function public.post_merchant_finance_correction(uuid, numeric, text, uuid, uuid) to authenticated;
-
 notify pgrst, 'reload schema';
-
 commit;

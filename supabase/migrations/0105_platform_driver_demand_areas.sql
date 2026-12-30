@@ -1,5 +1,4 @@
 begin;
-
 -- Expose only coarse, aggregated pickup-demand cells to approved platform drivers.
 -- No customer coordinates, addresses, order IDs, or vendor names are returned.
 create or replace function public.get_platform_driver_demand_areas()
@@ -52,8 +51,6 @@ begin
     limit 80;
 end;
 $$;
-
 revoke all on function public.get_platform_driver_demand_areas() from public, anon;
 grant execute on function public.get_platform_driver_demand_areas() to authenticated;
-
 commit;

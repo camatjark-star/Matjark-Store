@@ -9,7 +9,6 @@ alter table public.staff_permission_grants
     'payments.manage','marketing.manage','inventory.manage','shipping.manage','notifications.manage',
     'activity.read','system.manage','support.manage','commissions.manage','settlements.manage','used_listings.manage'
   ));
-
 create or replace function public.has_staff_permission(p_permission text)
 returns boolean language sql stable security definer set search_path='' as $$
   select case
@@ -24,7 +23,6 @@ returns boolean language sql stable security definer set search_path='' as $$
 $$;
 revoke all on function public.has_staff_permission(text) from public,anon;
 grant execute on function public.has_staff_permission(text) to authenticated;
-
 create or replace function public.get_my_staff_permissions()
 returns text[] language sql stable security definer set search_path='' as $$
   select case
@@ -36,7 +34,6 @@ returns text[] language sql stable security definer set search_path='' as $$
 $$;
 revoke all on function public.get_my_staff_permissions() from public,anon;
 grant execute on function public.get_my_staff_permissions() to authenticated;
-
 create or replace function public.set_staff_permissions(p_profile_id uuid,p_full_access boolean,p_permission_keys text[] default array[]::text[])
 returns boolean language plpgsql security definer set search_path='' as $$
 declare v_keys text[]:=coalesce(p_permission_keys,array[]::text[]);
@@ -56,7 +53,6 @@ begin
 end $$;
 revoke all on function public.set_staff_permissions(uuid,boolean,text[]) from public,anon;
 grant execute on function public.set_staff_permissions(uuid,boolean,text[]) to authenticated;
-
 create table public.used_listing_categories (
   id uuid primary key default gen_random_uuid(),
   slug text not null unique check (slug ~ '^[a-z0-9-]{2,50}$'),
@@ -75,7 +71,6 @@ insert into public.used_listing_categories(slug,name,sort_order) values
   ('books','{"ar":"كتب وتعليم","en":"Books & learning"}',6),
   ('other','{"ar":"أخرى","en":"Other"}',7)
 on conflict(slug) do nothing;
-
 create table public.used_market_settings (
   singleton boolean primary key default true check (singleton),
   listing_duration_days integer not null default 90 check (listing_duration_days between 7 and 180),
@@ -83,7 +78,6 @@ create table public.used_market_settings (
   updated_at timestamptz not null default now()
 );
 insert into public.used_market_settings(singleton) values(true) on conflict(singleton) do nothing;
-
 create table public.used_listings (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null references public.profiles(id) on delete cascade,
@@ -91,14 +85,12 @@ create table public.used_listings (
   title text not null check (length(btrim(title)) between 3 and 160),
   description text not null check (length(btrim(description)) between 10 and 5000),
   price numeric(12,2) not null check (price > 0 and price <= 100000000),
-  contact_phone text not null check (contact_phone ~ '^\+[1-9][0-9]{7,14}$'),
-  contact_phone_consent_at timestamptz not null,
   condition text not null check (condition in ('like_new','very_good','good','needs_repair','new')),
   brand text check (brand is null or length(brand) <= 100),
   model text check (model is null or length(model) <= 100),
   location text check (location is null or length(location) <= 120),
-  contact_method text not null default 'phone' check (contact_method in ('phone','in_app','both')),
-  status text not null default 'pending' check (status in ('pending','published','rejected','paused','sold','suspended','expired')),
+  contact_method text not null default 'in_app' check (contact_method='in_app'),
+  status text not null default 'pending' check (status in ('pending','published','rejected','paused','sold','suspended')),
   rejection_reason text check (rejection_reason is null or length(rejection_reason) <= 1000),
   featured boolean not null default false,
   view_count bigint not null default 0 check (view_count >= 0),
@@ -113,8 +105,6 @@ create index used_listings_public_feed_idx on public.used_listings(status,featur
 create index used_listings_owner_idx on public.used_listings(owner_id,created_at desc);
 create index used_listings_category_idx on public.used_listings(category_id,status,created_at desc);
 create index used_listings_price_idx on public.used_listings(price) where status='published';
-create index used_listings_expiry_idx on public.used_listings(expires_at) where status='published' and expires_at is not null;
-
 create table public.used_listing_images (
   id uuid primary key default gen_random_uuid(),
   listing_id uuid not null references public.used_listings(id) on delete cascade,
@@ -125,7 +115,6 @@ create table public.used_listing_images (
 );
 create index used_listing_images_listing_idx on public.used_listing_images(listing_id,is_primary desc,sort_order);
 create unique index used_listing_one_primary_idx on public.used_listing_images(listing_id) where is_primary;
-
 create table public.used_listing_inquiries (
   id uuid primary key default gen_random_uuid(),
   listing_id uuid not null references public.used_listings(id) on delete cascade,
@@ -139,7 +128,6 @@ create table public.used_listing_inquiries (
 );
 create index used_listing_inquiries_seller_idx on public.used_listing_inquiries(seller_id,updated_at desc);
 create index used_listing_inquiries_buyer_idx on public.used_listing_inquiries(buyer_id,updated_at desc);
-
 create table public.used_listing_messages (
   id uuid primary key default gen_random_uuid(),
   inquiry_id uuid not null references public.used_listing_inquiries(id) on delete cascade,
@@ -149,7 +137,6 @@ create table public.used_listing_messages (
   read_at timestamptz
 );
 create index used_listing_messages_thread_idx on public.used_listing_messages(inquiry_id,created_at);
-
 create table public.used_listing_reports (
   id uuid primary key default gen_random_uuid(),
   listing_id uuid not null references public.used_listings(id) on delete cascade,
@@ -163,7 +150,6 @@ create table public.used_listing_reports (
   unique(listing_id,reporter_id)
 );
 create index used_listing_reports_status_idx on public.used_listing_reports(status,created_at desc);
-
 create table public.used_listing_status_history (
   id bigint generated always as identity primary key,
   listing_id uuid not null references public.used_listings(id) on delete cascade,
@@ -174,7 +160,6 @@ create table public.used_listing_status_history (
   created_at timestamptz not null default now()
 );
 create index used_listing_history_listing_idx on public.used_listing_status_history(listing_id,created_at desc);
-
 alter table public.used_listing_categories enable row level security;
 alter table public.used_market_settings enable row level security;
 alter table public.used_listings enable row level security;
@@ -183,7 +168,6 @@ alter table public.used_listing_inquiries enable row level security;
 alter table public.used_listing_messages enable row level security;
 alter table public.used_listing_reports enable row level security;
 alter table public.used_listing_status_history enable row level security;
-
 revoke all on public.used_listing_categories,public.used_market_settings,public.used_listings,public.used_listing_images,
   public.used_listing_inquiries,public.used_listing_messages,public.used_listing_reports,public.used_listing_status_history from public,anon,authenticated;
 grant select on public.used_listing_categories,public.used_listings,public.used_listing_images to anon,authenticated;
@@ -192,7 +176,6 @@ grant select on public.used_listing_inquiries,public.used_listing_messages,publi
 grant select,insert,update on public.used_listing_categories to authenticated;
 grant select on public.used_market_settings to authenticated;
 grant usage,select on sequence public.used_listing_status_history_id_seq to authenticated;
-
 create policy used_listing_categories_read on public.used_listing_categories for select to anon,authenticated using (is_active);
 create policy used_listing_categories_manage on public.used_listing_categories for all to authenticated using (public.has_staff_permission('used_listings.manage')) with check (public.has_staff_permission('used_listings.manage'));
 create policy used_market_settings_admin_read on public.used_market_settings for select to authenticated using (public.has_staff_permission('used_listings.manage'));
@@ -223,7 +206,6 @@ create policy used_listing_messages_participant_read on public.used_listing_mess
 );
 create policy used_listing_reports_owner_read on public.used_listing_reports for select to authenticated using (reporter_id=auth.uid() or public.has_staff_permission('used_listings.manage'));
 create policy used_listing_history_admin_read on public.used_listing_status_history for select to authenticated using (public.has_staff_permission('used_listings.manage'));
-
 create or replace function public.guard_used_listing_write()
 returns trigger language plpgsql security definer set search_path='' as $$
 declare content_changed boolean:=false;
@@ -239,7 +221,7 @@ begin
   end if;
   if new.owner_id is distinct from old.owner_id then raise exception 'Listing owner cannot be changed' using errcode='42501'; end if;
   content_changed:=new.category_id is distinct from old.category_id or new.title is distinct from old.title or new.description is distinct from old.description
-    or new.price is distinct from old.price or new.contact_phone is distinct from old.contact_phone or new.condition is distinct from old.condition or new.brand is distinct from old.brand
+    or new.price is distinct from old.price or new.condition is distinct from old.condition or new.brand is distinct from old.brand
     or new.model is distinct from old.model or new.location is distinct from old.location or new.contact_method is distinct from old.contact_method;
   if auth.uid()=old.owner_id and current_setting('matjark.used_listing_action',true) is distinct from 'on' then
     if new.status is distinct from old.status or new.featured is distinct from old.featured or new.view_count is distinct from old.view_count
@@ -258,7 +240,6 @@ begin
 end $$;
 revoke all on function public.guard_used_listing_write() from public,anon,authenticated;
 create trigger used_listings_guard_write before insert or update on public.used_listings for each row execute function public.guard_used_listing_write();
-
 create or replace function public.guard_used_listing_image()
 returns trigger language plpgsql security definer set search_path='' as $$
 declare listing_owner uuid; image_count integer;
@@ -272,7 +253,6 @@ begin
 end $$;
 revoke all on function public.guard_used_listing_image() from public,anon,authenticated;
 create trigger used_listing_images_guard_write before insert or update on public.used_listing_images for each row execute function public.guard_used_listing_image();
-
 create or replace function public.record_used_listing_status_change()
 returns trigger language plpgsql security definer set search_path='' as $$
 begin
@@ -284,37 +264,12 @@ begin
 end $$;
 revoke all on function public.record_used_listing_status_change() from public,anon,authenticated;
 create trigger used_listing_status_audit after update of status on public.used_listings for each row execute function public.record_used_listing_status_change();
-create or replace function public.record_used_listing_initial_status()
-returns trigger language plpgsql security definer set search_path='' as $$
-begin
-  insert into public.used_listing_status_history(listing_id,actor_id,old_status,new_status) values(new.id,auth.uid(),null,new.status);
-  return new;
-end $$;
-revoke all on function public.record_used_listing_initial_status() from public,anon,authenticated;
-create trigger used_listing_status_initial_audit after insert on public.used_listings for each row execute function public.record_used_listing_initial_status();
-
-create or replace function public.mark_used_listing_images_changed()
-returns trigger language plpgsql security definer set search_path='' as $$
-declare target_listing uuid;
-begin
-  target_listing:=case when tg_op='DELETE' then old.listing_id else new.listing_id end;
-  if current_setting('matjark.used_listing_action',true) is distinct from 'on'
-     and exists(select 1 from public.used_listings l where l.id=target_listing and l.owner_id=auth.uid() and l.status<>'pending') then
-    perform set_config('matjark.used_listing_action','on',true);
-    update public.used_listings set status='pending',featured=false,reviewed_by=null,reviewed_at=null,published_at=null,expires_at=null,rejection_reason=null,updated_at=now() where id=target_listing;
-  end if;
-  return case when tg_op='DELETE' then old else new end;
-end $$;
-revoke all on function public.mark_used_listing_images_changed() from public,anon,authenticated;
-create trigger used_listing_images_resubmit after insert or update or delete on public.used_listing_images for each row execute function public.mark_used_listing_images_changed();
-
 create or replace function public.create_used_listing_inquiry(p_listing_id uuid,p_message text)
 returns uuid language plpgsql security definer set search_path='' as $$
 declare listing_row public.used_listings%rowtype; inquiry_id uuid; safe_body text:=left(btrim(coalesce(p_message,'')),2000);
 begin
   if auth.uid() is null or not public.is_active_account() then raise exception 'Active sign-in required' using errcode='42501'; end if;
   if length(safe_body)<1 then raise exception 'Message is required' using errcode='22023'; end if;
-  if (select count(*) from public.used_listing_inquiries i where i.buyer_id=auth.uid() and i.created_at>now()-interval '24 hours')>=20 then raise exception 'Inquiry rate limit exceeded' using errcode='54000'; end if;
   select * into listing_row from public.used_listings l where l.id=p_listing_id and l.status='published' and (l.expires_at is null or l.expires_at>now());
   if not found or listing_row.owner_id=auth.uid() then raise exception 'Listing is unavailable for inquiry' using errcode='P0002'; end if;
   insert into public.used_listing_inquiries(listing_id,seller_id,buyer_id) values(listing_row.id,listing_row.owner_id,auth.uid())
@@ -329,7 +284,6 @@ begin
 end $$;
 revoke all on function public.create_used_listing_inquiry(uuid,text) from public,anon;
 grant execute on function public.create_used_listing_inquiry(uuid,text) to authenticated;
-
 create or replace function public.send_used_listing_message(p_inquiry_id uuid,p_message text)
 returns uuid language plpgsql security definer set search_path='' as $$
 declare thread public.used_listing_inquiries%rowtype; msg_id uuid; recipient uuid; safe_body text:=left(btrim(coalesce(p_message,'')),2000);
@@ -339,8 +293,6 @@ begin
   select * into thread from public.used_listing_inquiries i where i.id=p_inquiry_id and (i.seller_id=auth.uid() or i.buyer_id=auth.uid()) for update;
   if not found then raise exception 'Inquiry not found' using errcode='P0002'; end if;
   if thread.status<>'open' then raise exception 'Inquiry is closed' using errcode='55000'; end if;
-  if (select count(*) from public.used_listing_messages m where m.sender_id=auth.uid() and m.created_at>now()-interval '1 hour')>=40 then raise exception 'Message rate limit exceeded' using errcode='54000'; end if;
-  if exists(select 1 from public.used_listings l where l.id=thread.listing_id and l.status='sold') then raise exception 'Listing is sold' using errcode='55000'; end if;
   recipient:=case when thread.seller_id=auth.uid() then thread.buyer_id else thread.seller_id end;
   insert into public.used_listing_messages(inquiry_id,sender_id,body) values(thread.id,auth.uid(),safe_body) returning id into msg_id;
   update public.used_listing_inquiries set updated_at=now() where id=thread.id;
@@ -353,7 +305,6 @@ begin
 end $$;
 revoke all on function public.send_used_listing_message(uuid,text) from public,anon;
 grant execute on function public.send_used_listing_message(uuid,text) to authenticated;
-
 create or replace function public.report_used_listing(p_listing_id uuid,p_reason text,p_details text default null)
 returns uuid language plpgsql security definer set search_path='' as $$
 declare report_id uuid;
@@ -367,7 +318,6 @@ begin
 end $$;
 revoke all on function public.report_used_listing(uuid,text,text) from public,anon;
 grant execute on function public.report_used_listing(uuid,text,text) to authenticated;
-
 create or replace function public.review_used_listing(p_listing_id uuid,p_status text,p_reason text default null,p_featured boolean default false)
 returns boolean language plpgsql security definer set search_path='' as $$
 declare item public.used_listings%rowtype; note text:=left(btrim(coalesce(p_reason,'')),1000); duration_days integer;
@@ -384,7 +334,6 @@ begin
     reviewed_by=auth.uid(),reviewed_at=now(),published_at=case when p_status='published' then coalesce(published_at,now()) else null end,
     expires_at=case when p_status='published' then now()+make_interval(days=>duration_days) else null end,
     updated_at=now() where id=p_listing_id;
-  if p_status='sold' then update public.used_listing_inquiries set status='closed',updated_at=now() where listing_id=p_listing_id and status='open'; end if;
   insert into public.audit_logs(actor_id,action,entity_type,entity_id,metadata)
     values(auth.uid(),'used_listing_'||p_status,'used_listing',p_listing_id,jsonb_build_object('reason',nullif(note,''),'featured',p_status='published' and p_featured));
   insert into public.notifications(user_id,title,body,category,recipient_role,data)
@@ -397,7 +346,6 @@ begin
 end $$;
 revoke all on function public.review_used_listing(uuid,text,text,boolean) from public,anon;
 grant execute on function public.review_used_listing(uuid,text,text,boolean) to authenticated;
-
 create or replace function public.set_used_listing_owner_status(p_listing_id uuid,p_status text)
 returns boolean language plpgsql security definer set search_path='' as $$
 declare item public.used_listings%rowtype; duration_days integer;
@@ -411,8 +359,7 @@ begin
   elsif p_status='sold' and item.status in ('published','paused','pending') then
     perform set_config('matjark.used_listing_action','on',true);
     update public.used_listings set status='sold',featured=false,expires_at=null,updated_at=now() where id=item.id;
-    update public.used_listing_inquiries set status='closed',updated_at=now() where listing_id=item.id and status='open';
-  elsif p_status='pending' and (item.status in ('paused','rejected','suspended','expired') or (item.status='published' and item.expires_at<=now())) then
+  elsif p_status='pending' and (item.status in ('paused','rejected','suspended') or (item.status='published' and item.expires_at<=now())) then
     select listing_duration_days into duration_days from public.used_market_settings where singleton;
     perform set_config('matjark.used_listing_action','on',true);
     update public.used_listings set status='pending',featured=false,rejection_reason=null,reviewed_by=null,reviewed_at=null,published_at=null,expires_at=now()+make_interval(days=>duration_days),updated_at=now() where id=item.id;
@@ -421,7 +368,6 @@ begin
 end $$;
 revoke all on function public.set_used_listing_owner_status(uuid,text) from public,anon;
 grant execute on function public.set_used_listing_owner_status(uuid,text) to authenticated;
-
 create or replace function public.record_used_listing_view(p_listing_id uuid)
 returns void language sql security definer set search_path='' as $$
   update public.used_listings set view_count=view_count+1
@@ -429,28 +375,6 @@ returns void language sql security definer set search_path='' as $$
 $$;
 revoke all on function public.record_used_listing_view(uuid) from public,anon;
 grant execute on function public.record_used_listing_view(uuid) to anon,authenticated;
-
-create or replace function public.expire_used_listings()
-returns integer language plpgsql security definer set search_path='' as $$
-declare expired_item record; expired_count integer:=0;
-begin
-  if not public.has_staff_permission('used_listings.manage') then raise exception 'Marketplace review permission required' using errcode='42501'; end if;
-  for expired_item in update public.used_listings set status='expired',featured=false,updated_at=now()
-    where status='published' and expires_at is not null and expires_at<=now()
-    returning id,owner_id,title
-  loop
-    expired_count:=expired_count+1;
-    insert into public.notifications(user_id,title,body,category,recipient_role,data)
-      select p.id,jsonb_build_object('ar','انتهت صلاحية إعلانك','en','Your listing expired'),
-        jsonb_build_object('ar','انتهت مدة عرض الإعلان: '||left(expired_item.title,100),'en','This listing expired: '||left(expired_item.title,100)),
-        'important',p.role,jsonb_build_object('href','/used-market/my-listings','listing_id',expired_item.id)
-      from public.profiles p where p.id=expired_item.owner_id and p.is_active;
-  end loop;
-  return expired_count;
-end $$;
-revoke all on function public.expire_used_listings() from public;
-grant execute on function public.expire_used_listings() to authenticated;
-
 create or replace function public.update_used_market_duration(p_days integer)
 returns boolean language plpgsql security definer set search_path='' as $$
 begin
@@ -462,7 +386,6 @@ begin
 end $$;
 revoke all on function public.update_used_market_duration(integer) from public,anon;
 grant execute on function public.update_used_market_duration(integer) to authenticated;
-
 create or replace function public.review_used_listing_report(p_report_id uuid,p_status text)
 returns boolean language plpgsql security definer set search_path='' as $$
 declare report public.used_listing_reports%rowtype;
@@ -476,24 +399,19 @@ begin
 end $$;
 revoke all on function public.review_used_listing_report(uuid,text) from public,anon;
 grant execute on function public.review_used_listing_report(uuid,text) to authenticated;
-
 create or replace function public.get_used_listing_seller(p_listing_id uuid)
 returns table(full_name text) language sql stable security definer set search_path='' as $$
   select p.full_name from public.used_listings l join public.profiles p on p.id=l.owner_id
-  where l.id=p_listing_id and l.status='published' and (l.expires_at is null or l.expires_at>now())
-    and auth.uid() is not null and public.is_active_account()
-    and exists(select 1 from public.used_listing_inquiries i where i.listing_id=l.id and i.buyer_id=auth.uid());
+  where l.id=p_listing_id and l.status='published' and (l.expires_at is null or l.expires_at>now()) and auth.uid() is not null and public.is_active_account();
 $$;
 revoke all on function public.get_used_listing_seller(uuid) from public,anon;
 grant execute on function public.get_used_listing_seller(uuid) to authenticated;
-
 create or replace function public.get_used_listing_owner(p_owner_id uuid)
 returns table(full_name text,email text,phone text) language sql stable security definer set search_path='' as $$
   select p.full_name,p.email,p.phone from public.profiles p where p.id=p_owner_id and public.has_staff_permission('used_listings.manage');
 $$;
 revoke all on function public.get_used_listing_owner(uuid) from public,anon;
 grant execute on function public.get_used_listing_owner(uuid) to authenticated;
-
 create or replace function public.get_used_listing_inquiry_details(p_inquiry_id uuid)
 returns table(listing_id uuid,listing_title text,listing_status text,seller_id uuid,seller_name text,buyer_id uuid,buyer_name text)
 language sql stable security definer set search_path='' as $$
@@ -504,7 +422,6 @@ language sql stable security definer set search_path='' as $$
 $$;
 revoke all on function public.get_used_listing_inquiry_details(uuid) from public,anon;
 grant execute on function public.get_used_listing_inquiry_details(uuid) to authenticated;
-
 create or replace function public.notify_used_listing_moderators()
 returns trigger language plpgsql security definer set search_path='' as $$
 declare staff_user record; alert_title jsonb; alert_body jsonb; target_href text;
@@ -527,7 +444,6 @@ begin
   return new;
 end $$;
 revoke all on function public.notify_used_listing_moderators() from public,anon,authenticated;
-
 -- Check a permission for a target staff account without impersonating the current session.
 create or replace function public.has_staff_permission_for_user(p_profile_id uuid,p_permission text)
 returns boolean language sql stable security definer set search_path='' as $$
@@ -540,7 +456,6 @@ $$;
 revoke all on function public.has_staff_permission_for_user(uuid,text) from public,anon,authenticated;
 create trigger used_listing_new_moderation_alert after insert on public.used_listings for each row when (new.status='pending') execute function public.notify_used_listing_moderators();
 create trigger used_listing_report_moderation_alert after insert on public.used_listing_reports for each row execute function public.notify_used_listing_moderators();
-
 alter table public.notification_preferences drop constraint if exists notification_preferences_category_check;
 alter table public.notification_preferences add constraint notification_preferences_category_check check(category in (
   'marketing_offers','order_updates','payment_updates','support_updates','important','used_market_updates',
@@ -572,7 +487,6 @@ begin
   new.email_enabled:=false; new.updated_at:=now(); return new;
 end $$;
 revoke all on function public.guard_notification_preference() from public,anon,authenticated;
-
 insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
   values('used-listings','used-listings',false,5242880,array['image/jpeg','image/png','image/webp','image/avif'])
 on conflict(id) do update set public=false,file_size_limit=5242880,allowed_mime_types=array['image/jpeg','image/png','image/webp','image/avif'];

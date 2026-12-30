@@ -1,10 +1,8 @@
 alter table public.product_import_jobs
   add column if not exists idempotency_hash text;
-
 create unique index if not exists product_import_jobs_vendor_idempotency_key
   on public.product_import_jobs(vendor_id,idempotency_hash)
   where idempotency_hash is not null;
-
 create or replace function public.import_product_catalog(
   p_vendor_id uuid,
   p_rows jsonb,
@@ -99,8 +97,7 @@ begin
       item_stock := (item->>'stock_quantity')::integer;
       stock_missing := false;
     else
-      item_stock := 0;
-      stock_missing := true;
+      raise exception 'A selected product quantity is invalid' using errcode='22023';
     end if;
 
     item_barcode := nullif(btrim(item->>'barcode'),'');
@@ -133,11 +130,8 @@ begin
       where c.vendor_id=p_vendor_id
         and c.is_active
         and lower(regexp_replace(
-          regexp_replace(
-            regexp_replace(coalesce(c.name->>'ar',c.name->>'en',''), '[[:space:]_-]+', ' ', 'g'),
-            '[[:punct:]]', '', 'g'
-          ),
-          '[ًٌٍَُِْـ]', '', 'g'
+          regexp_replace(coalesce(c.name->>'ar',c.name->>'en',''), '[[:space:]_-]+', ' ', 'g'),
+          '[[:punct:]]', '', 'g'
         )) = category_key
       order by c.created_at
       limit 1;
@@ -149,9 +143,6 @@ begin
         returning id into internal_category;
         created_categories := created_categories + 1;
       end if;
-    end if;
-    if internal_category is null then
-      raise exception 'A store category could not be determined' using errcode='22023';
     end if;
 
     platform_category := nullif(item->>'category_id','')::uuid;
@@ -250,6 +241,5 @@ begin
   return query select inserted,skipped,updated,created_categories,job;
 end;
 $$;
-
 revoke all on function public.import_product_catalog(uuid,jsonb,text,text,text) from public,anon;
 grant execute on function public.import_product_catalog(uuid,jsonb,text,text,text) to authenticated;

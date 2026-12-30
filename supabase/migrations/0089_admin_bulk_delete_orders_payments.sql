@@ -81,7 +81,6 @@ end;
 $$;
 revoke all on function public.admin_bulk_delete_orders(uuid[],boolean) from public,anon;
 grant execute on function public.admin_bulk_delete_orders(uuid[],boolean) to authenticated;
-
 create or replace function public.admin_bulk_delete_payments(
   p_payment_ids uuid[] default null,
   p_delete_all boolean default false
@@ -144,5 +143,4 @@ end;
 $$;
 revoke all on function public.admin_bulk_delete_payments(uuid[],boolean) from public,anon;
 grant execute on function public.admin_bulk_delete_payments(uuid[],boolean) to authenticated;
-
 select pg_notify('pgrst','reload schema');

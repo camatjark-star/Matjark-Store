@@ -2,10 +2,8 @@
 -- have this column, which made the post-create list query fail with 42703.
 alter table public.coupons
   add column if not exists created_at timestamptz not null default now();
-
 create index if not exists coupons_created_at_idx
   on public.coupons(created_at desc);
-
 -- A newly created coupon enters the in-app inbox of active customers who
 -- explicitly consented to marketing offers. The notification insert also
 -- enters the existing push-delivery outbox through its notifications trigger.
@@ -69,7 +67,6 @@ begin
   return new;
 end;
 $$;
-
 revoke all on function public.notify_customers_of_new_coupon() from public, anon, authenticated;
 drop trigger if exists coupons_notify_opted_in_customers on public.coupons;
 create trigger coupons_notify_opted_in_customers

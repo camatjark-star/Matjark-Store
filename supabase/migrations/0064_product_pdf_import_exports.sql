@@ -14,7 +14,6 @@ grant select on public.product_import_jobs to authenticated;
 drop policy if exists product_import_jobs_owner_read on public.product_import_jobs;
 create policy product_import_jobs_owner_read on public.product_import_jobs for select to authenticated
   using (public.owns_vendor(vendor_id));
-
 create or replace function public.import_vendor_products(p_rows jsonb,p_mode text,p_source_name text)
 returns table(imported_count integer, skipped_count integer, updated_count integer, job_id uuid)
 language plpgsql security definer set search_path='' as $$
@@ -22,13 +21,13 @@ declare
   caller uuid := auth.uid(); vendor uuid; item jsonb; product_name text; product_price numeric; product_stock integer;
   product_barcode text; product_sku text; platform_category uuid; internal_category uuid;
   existing_id uuid; inserted integer:=0; skipped integer:=0; updated integer:=0; job uuid;
-  seen_codes jsonb := '{}'::jsonb;
+  seen_codes text[] := array[]::text[];
 begin
   select v.id into vendor from public.vendors v join public.profiles p on p.id=v.owner_id
   where v.owner_id=caller and v.status='approved' and p.is_active and p.role='vendor'::public.user_role;
   if vendor is null then raise exception 'Approved merchant account required' using errcode='42501'; end if;
-  if jsonb_typeof(p_rows)<>'array' or jsonb_array_length(p_rows)<1 then raise exception 'Invalid import rows' using errcode='22023'; end if;
-  if p_mode is null or p_mode not in ('skip','update') then raise exception 'Invalid duplicate handling mode' using errcode='22023'; end if;
+  if jsonb_typeof(p_rows)<>'array' or jsonb_array_length(p_rows)<1 or jsonb_array_length(p_rows)>500 then raise exception 'Invalid import rows' using errcode='22023'; end if;
+  if p_mode not in ('skip','update') then raise exception 'Invalid duplicate handling mode' using errcode='22023'; end if;
   for item in select value from jsonb_array_elements(p_rows) loop
     product_name:=btrim(coalesce(item->>'name',''));
     if product_name='' or length(product_name)>160 then raise exception 'A selected product name is invalid' using errcode='22023'; end if;
@@ -39,12 +38,10 @@ begin
     product_stock:=(item->>'stock_quantity')::integer;
     product_barcode:=nullif(btrim(item->>'barcode'),''); product_sku:=nullif(btrim(item->>'sku'),'');
     if length(coalesce(product_barcode,''))>80 or length(coalesce(product_sku,''))>80 then raise exception 'Product code is too long' using errcode='22023'; end if;
-    if (product_barcode is not null and seen_codes ? ('barcode:'||product_barcode))
-      or (product_sku is not null and seen_codes ? ('sku:'||product_sku)) then
-      skipped:=skipped+1;continue;
-    end if;
-    if product_barcode is not null then seen_codes:=seen_codes||jsonb_build_object('barcode:'||product_barcode,true); end if;
-    if product_sku is not null then seen_codes:=seen_codes||jsonb_build_object('sku:'||product_sku,true); end if;
+    if product_barcode is not null and ('barcode:'||product_barcode)=any(seen_codes) then raise exception 'Duplicate barcode within import' using errcode='23505'; end if;
+    if product_sku is not null and ('sku:'||product_sku)=any(seen_codes) then raise exception 'Duplicate SKU within import' using errcode='23505'; end if;
+    if product_barcode is not null then seen_codes:=array_append(seen_codes,'barcode:'||product_barcode); end if;
+    if product_sku is not null then seen_codes:=array_append(seen_codes,'sku:'||product_sku); end if;
     platform_category:=nullif(item->>'category_id','')::uuid; internal_category:=nullif(item->>'vendor_product_category_id','')::uuid;
     if platform_category is null then raise exception 'An active platform category assigned to this store is required' using errcode='22023'; end if;
     if internal_category is not null and not exists(select 1 from public.vendor_product_categories c where c.id=internal_category and c.vendor_id=vendor and c.is_active) then
@@ -77,7 +74,7 @@ begin
     existing_id:=null;
   end loop;
   insert into public.product_import_jobs(vendor_id,actor_id,source_name,imported_count,skipped_count,updated_count)
-  values(vendor,caller,coalesce(nullif(left(regexp_replace(coalesce(p_source_name,'products.pdf'),'[^[:alnum:]_. -]','','g'),180),''),'products.pdf'),inserted,skipped,updated)
+  values(vendor,caller,left(regexp_replace(coalesce(p_source_name,'products.pdf'),'[^[:alnum:]_. -]','','g'),180),inserted,skipped,updated)
   returning id into job;
   return query select inserted,skipped,updated,job;
 end $$;

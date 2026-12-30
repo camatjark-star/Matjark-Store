@@ -12,7 +12,6 @@ using (
     )
   )
 );
-
 drop policy if exists storage_owner_update_delete on storage.objects;
 create policy storage_owner_update_delete on storage.objects for update to public
 using (
@@ -35,7 +34,6 @@ with check (
     )
   )
 );
-
 drop policy if exists storage_private_owner_read on storage.objects;
 create policy storage_private_owner_read on storage.objects for select to public
 using (

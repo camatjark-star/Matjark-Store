@@ -2,10 +2,8 @@
 alter table public.payments
   add column if not exists receipt_path text,
   add column if not exists receipt_submitted_at timestamptz;
-
 create unique index if not exists payments_receipt_path_unique
   on public.payments(receipt_path) where receipt_path is not null;
-
 insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
 values ('payment-receipts','payment-receipts',false,5242880,array['image/jpeg','image/png','image/webp'])
 on conflict (id) do update set
@@ -13,7 +11,6 @@ on conflict (id) do update set
   public=false,
   file_size_limit=excluded.file_size_limit,
   allowed_mime_types=excluded.allowed_mime_types;
-
 drop policy if exists payment_receipts_customer_insert on storage.objects;
 create policy payment_receipts_customer_insert on storage.objects
 for insert to authenticated
@@ -33,7 +30,6 @@ with check (
       and public.is_active_account()
   )
 );
-
 drop policy if exists payment_receipts_customer_update on storage.objects;
 create policy payment_receipts_customer_update on storage.objects
 for update to authenticated
@@ -65,7 +61,6 @@ with check (
       and public.is_active_account()
   )
 );
-
 drop policy if exists payment_receipts_related_read on storage.objects;
 create policy payment_receipts_related_read on storage.objects
 for select to authenticated
@@ -81,7 +76,6 @@ using (
       )
   )
 );
-
 create or replace function public.submit_payment_receipt(p_order_id uuid,p_storage_path text)
 returns void
 language plpgsql
@@ -148,7 +142,6 @@ end;
 $$;
 revoke all on function public.submit_payment_receipt(uuid,text) from public,anon;
 grant execute on function public.submit_payment_receipt(uuid,text) to authenticated;
-
 create or replace function public.get_admin_payments_page(
   p_status text default 'all', p_page integer default 1, p_page_size integer default 25
 )
@@ -177,7 +170,6 @@ end;
 $$;
 revoke all on function public.get_admin_payments_page(text,integer,integer) from public,anon;
 grant execute on function public.get_admin_payments_page(text,integer,integer) to authenticated;
-
 create or replace function public.review_payment(p_payment_id uuid,p_status public.payment_status,p_reason text default null)
 returns void language plpgsql security definer set search_path=public,pg_temp as $$
 declare

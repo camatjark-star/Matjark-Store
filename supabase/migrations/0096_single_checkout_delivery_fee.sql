@@ -3,7 +3,6 @@
 insert into public.app_settings(key,value)
 values('shipping.delivery_fee_mode','"single_per_order"'::jsonb)
 on conflict(key) do nothing;
-
 create or replace function public.create_parent_order_with_options(
   p_address_id uuid,
   p_notes text default null,
@@ -298,12 +297,9 @@ begin
   return query select v_parent_id,v_order_number,v_total;
 end;
 $$;
-
 revoke all on function public.create_parent_order_with_options(uuid,text,text) from public, anon;
 grant execute on function public.create_parent_order_with_options(uuid,text,text) to authenticated;
-
 notify pgrst, 'reload schema';
-
 create or replace function public.get_public_checkout_details()
 returns jsonb language sql stable security definer set search_path = '' as $$
   select public.get_public_checkout_settings() || jsonb_build_object(

@@ -7,7 +7,6 @@ alter table public.merchant_ledger_entries alter column effective_at set default
 alter table public.merchant_ledger_entries alter column effective_at set not null;
 create trigger merchant_ledger_immutable before update or delete on public.merchant_ledger_entries for each row execute function public.prevent_finance_mutation();
 create index if not exists merchant_ledger_vendor_effective_idx on public.merchant_ledger_entries(vendor_id,effective_at desc);
-
 create table if not exists public.merchant_ledger_backfill_runs(
   id uuid primary key default gen_random_uuid(),
   vendor_id uuid references public.vendors(id) on delete restrict,
@@ -43,7 +42,6 @@ revoke all on public.merchant_ledger_backfill_runs,public.merchant_ledger_backfi
 grant select on public.merchant_ledger_backfill_runs,public.merchant_ledger_backfill_candidates to authenticated;
 create policy ledger_backfill_staff_read on public.merchant_ledger_backfill_runs for select to authenticated using(public.has_staff_permission('settlements.manage'));
 create policy ledger_backfill_candidate_staff_read on public.merchant_ledger_backfill_candidates for select to authenticated using(public.has_staff_permission('settlements.manage'));
-
 create or replace function public.preview_merchant_ledger_backfill(p_vendor_id uuid default null,p_fallback_rate numeric default null)
 returns table(run_id uuid,eligible_count integer,skipped_count integer,gross_total numeric,commission_total numeric,net_total numeric)
 language plpgsql security definer set search_path='' as $$
@@ -89,7 +87,6 @@ begin
   return query select v_run,v_eligible,v_skipped,v_gross,v_commission,v_net;
 end;
 $$;
-
 create or replace function public.commit_merchant_ledger_backfill(p_run_id uuid)
 returns table(posted_count integer,gross_total numeric,commission_total numeric,net_total numeric)
 language plpgsql security definer set search_path='' as $$

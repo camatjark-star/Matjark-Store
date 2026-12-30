@@ -1,5 +1,4 @@
 begin;
-
 -- Checkout creates orders in pending state. Do not notify platform drivers until
 -- the store accepts the order; from that point dispatch remains available while
 -- the store prepares it, until a driver starts the delivery.
@@ -29,20 +28,11 @@ begin
   select d.* into v_driver from public.driver_profiles d join public.profiles p on p.id=d.user_id
     where d.driver_type='platform' and d.availability_status='available' and d.last_seen_at>now()-interval '2 minutes'
       and p.role='driver'::public.user_role and p.is_active
-      and d.last_latitude between -90 and 90 and d.last_longitude between -180 and 180
       and exists(select 1 from unnest(d.work_areas) a where lower(btrim(a)) in (lower(btrim(v_vendor.city)),lower(btrim(v_vendor.region))))
       and not exists(select 1 from public.orders active where active.driver_id=d.user_id and active.status not in ('delivered','cancelled','refunded'))
       and not exists(select 1 from public.driver_delivery_offers existing where existing.driver_id=d.user_id and existing.status='offered')
       and not exists(select 1 from public.driver_delivery_offers prior where prior.order_id=p_order_id and prior.driver_id=d.user_id)
-    order by
-      case when v_vendor.latitude between -90 and 90 and v_vendor.longitude between -180 and 180 then
-        6371000 * acos(least(1::double precision,greatest(-1::double precision,
-          sin(radians(d.last_latitude::double precision))*sin(radians(v_vendor.latitude::double precision))
-          + cos(radians(d.last_latitude::double precision))*cos(radians(v_vendor.latitude::double precision))
-            * cos(radians(v_vendor.longitude::double precision-d.last_longitude::double precision)))))
-        else 0 end,
-      d.last_seen_at desc,d.user_id
-    limit 1 for update of d skip locked;
+    order by d.last_seen_at desc,d.user_id limit 1 for update of d skip locked;
   if v_driver.user_id is null then
     v_was_manual:=v_dispatch.status='manual_required';
     update public.platform_delivery_dispatches set status='manual_required',current_offer_id=null,updated_at=now() where order_id=p_order_id;
@@ -80,9 +70,7 @@ begin
   return 'offered';
 end;
 $$;
-
 drop trigger if exists orders_start_platform_driver_dispatch on public.orders;
-
 create or replace function public.dispatch_platform_order_after_confirmation()
 returns trigger language plpgsql security definer set search_path='' as $$
 begin
@@ -95,7 +83,6 @@ $$;
 drop trigger if exists orders_dispatch_platform_driver_after_confirmation on public.orders;
 create trigger orders_dispatch_platform_driver_after_confirmation after update of status on public.orders
   for each row execute function public.dispatch_platform_order_after_confirmation();
-
 create or replace function public.get_platform_driver_manual_queue()
 returns table(order_id uuid,order_number text,vendor_id uuid,store_name text,city text,region text,
   created_at timestamptz,driver_id uuid,dispatch_status text,attempt_count integer)
@@ -114,10 +101,8 @@ begin
     order by o.created_at asc limit 300;
 end;
 $$;
-
 revoke all on function public.dispatch_platform_order_after_confirmation() from public,anon,authenticated;
 grant execute on function public.get_platform_driver_manual_queue() to authenticated;
-
 -- Resume dispatch for active orders already confirmed before this migration.
 do $$
 declare v_order_id uuid;
@@ -132,5 +117,4 @@ begin
   end loop;
 end;
 $$;
-
 commit;

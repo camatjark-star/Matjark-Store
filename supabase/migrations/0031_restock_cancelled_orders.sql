@@ -32,7 +32,6 @@ begin
   return new;
 end;
 $$;
-
 revoke all on function public.restore_cancelled_order_inventory() from public, anon, authenticated;
 drop trigger if exists trg_restock_cancelled_order on public.orders;
 create trigger trg_restock_cancelled_order

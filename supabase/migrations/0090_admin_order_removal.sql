@@ -1,12 +1,10 @@
 alter table public.orders
   add column if not exists admin_deleted_at timestamptz,
   add column if not exists admin_deleted_by uuid references public.profiles(id) on delete set null;
-
 create index if not exists orders_visible_vendor_created_idx
   on public.orders(vendor_id,created_at desc) where admin_deleted_at is null;
 create index if not exists orders_visible_customer_created_idx
   on public.orders(customer_id,created_at desc) where admin_deleted_at is null;
-
 drop policy if exists orders_hide_admin_removed on public.orders;
 create policy orders_hide_admin_removed on public.orders
   as restrictive for select to authenticated using (admin_deleted_at is null);
@@ -14,7 +12,6 @@ drop policy if exists orders_hide_admin_removed_update on public.orders;
 create policy orders_hide_admin_removed_update on public.orders
   as restrictive for update to authenticated
   using (admin_deleted_at is null) with check (admin_deleted_at is null);
-
 drop policy if exists parent_orders_hide_admin_removed on public.parent_orders;
 create policy parent_orders_hide_admin_removed on public.parent_orders
   as restrictive for select to authenticated
@@ -22,7 +19,6 @@ create policy parent_orders_hide_admin_removed on public.parent_orders
     select 1 from public.orders o
     where o.parent_order_id=parent_orders.id and o.admin_deleted_at is null
   ));
-
 drop policy if exists order_items_hide_admin_removed on public.order_items;
 create policy order_items_hide_admin_removed on public.order_items
   as restrictive for select to authenticated
@@ -30,7 +26,6 @@ create policy order_items_hide_admin_removed on public.order_items
     select 1 from public.orders o
     where o.id=order_items.order_id and o.admin_deleted_at is null
   ));
-
 drop policy if exists payments_hide_admin_removed on public.payments;
 create policy payments_hide_admin_removed on public.payments
   as restrictive for select to authenticated
@@ -38,7 +33,6 @@ create policy payments_hide_admin_removed on public.payments
     select 1 from public.orders o
     where o.id=payments.order_id and o.admin_deleted_at is null
   ));
-
 drop policy if exists invoices_hide_admin_removed on public.invoices;
 create policy invoices_hide_admin_removed on public.invoices
   as restrictive for select to authenticated
@@ -46,7 +40,6 @@ create policy invoices_hide_admin_removed on public.invoices
     select 1 from public.orders o
     where o.id=invoices.order_id and o.admin_deleted_at is null
   ));
-
 drop policy if exists delivery_tracking_hide_admin_removed on public.delivery_tracking;
 create policy delivery_tracking_hide_admin_removed on public.delivery_tracking
   as restrictive for select to authenticated
@@ -54,7 +47,6 @@ create policy delivery_tracking_hide_admin_removed on public.delivery_tracking
     select 1 from public.orders o
     where o.id=delivery_tracking.order_id and o.admin_deleted_at is null
   ));
-
 drop policy if exists order_status_history_hide_admin_removed on public.order_status_history;
 create policy order_status_history_hide_admin_removed on public.order_status_history
   as restrictive for select to authenticated
@@ -62,7 +54,6 @@ create policy order_status_history_hide_admin_removed on public.order_status_his
     select 1 from public.orders o
     where o.id=order_status_history.order_id and o.admin_deleted_at is null
   ));
-
 create or replace function public.prevent_removed_order_mutation()
 returns trigger
 language plpgsql
@@ -102,7 +93,6 @@ drop trigger if exists prevent_removed_payment_mutation on public.payments;
 create trigger prevent_removed_payment_mutation
 before update on public.payments
 for each row execute function public.prevent_removed_order_mutation();
-
 create or replace function public.admin_delete_order(p_order_id uuid)
 returns jsonb
 language plpgsql
@@ -189,7 +179,6 @@ end;
 $$;
 revoke all on function public.admin_delete_order(uuid) from public,anon;
 grant execute on function public.admin_delete_order(uuid) to authenticated;
-
 create or replace function public.admin_bulk_delete_orders(
   p_order_ids uuid[] default null,
   p_delete_all boolean default false
@@ -272,7 +261,6 @@ end;
 $$;
 revoke all on function public.admin_bulk_delete_orders(uuid[],boolean) from public,anon;
 grant execute on function public.admin_bulk_delete_orders(uuid[],boolean) to authenticated;
-
 create or replace function public.admin_bulk_delete_payments(
   p_payment_ids uuid[] default null,
   p_delete_all boolean default false
@@ -340,7 +328,6 @@ end;
 $$;
 revoke all on function public.admin_bulk_delete_payments(uuid[],boolean) from public,anon;
 grant execute on function public.admin_bulk_delete_payments(uuid[],boolean) to authenticated;
-
 create or replace function public.get_admin_payments_page(
   p_status text default 'all',p_page integer default 1,p_page_size integer default 25
 )
@@ -384,7 +371,6 @@ end;
 $$;
 revoke all on function public.get_admin_payments_page(text,integer,integer) from public,anon;
 grant execute on function public.get_admin_payments_page(text,integer,integer) to authenticated;
-
 create or replace function public.get_admin_order_customer_contacts(p_order_ids uuid[])
 returns table(order_id uuid,customer_name text,customer_email text,customer_phone text)
 language sql
@@ -400,7 +386,6 @@ as $$
 $$;
 revoke all on function public.get_admin_order_customer_contacts(uuid[]) from public,anon;
 grant execute on function public.get_admin_order_customer_contacts(uuid[]) to authenticated;
-
 create or replace function public.get_merchant_order_customer_contacts(p_order_ids uuid[])
 returns table(order_id uuid,customer_name text,customer_email text,customer_phone text)
 language sql
@@ -418,7 +403,6 @@ as $$
 $$;
 revoke all on function public.get_merchant_order_customer_contacts(uuid[]) from public,anon;
 grant execute on function public.get_merchant_order_customer_contacts(uuid[]) to authenticated;
-
 create or replace function public.get_merchant_sales_report(
   p_vendor_id uuid,p_from timestamptz,p_to timestamptz,p_status text default null,p_payment_method text default null
 )
@@ -448,7 +432,6 @@ end;
 $$;
 revoke all on function public.get_merchant_sales_report(uuid,timestamptz,timestamptz,text,text) from public,anon;
 grant execute on function public.get_merchant_sales_report(uuid,timestamptz,timestamptz,text,text) to authenticated;
-
 create or replace function public.get_merchant_dashboard_summary(p_vendor_id uuid,p_from timestamptz,p_to timestamptz)
 returns jsonb
 language plpgsql
@@ -477,7 +460,6 @@ end;
 $$;
 revoke all on function public.get_merchant_dashboard_summary(uuid,timestamptz,timestamptz) from public,anon;
 grant execute on function public.get_merchant_dashboard_summary(uuid,timestamptz,timestamptz) to authenticated;
-
 create or replace function public.get_merchant_sales_series(p_vendor_id uuid,p_from timestamptz,p_to timestamptz)
 returns table(day date,order_count bigint,delivered_sales numeric)
 language plpgsql
@@ -504,7 +486,6 @@ end;
 $$;
 revoke all on function public.get_merchant_sales_series(uuid,timestamptz,timestamptz) from public,anon;
 grant execute on function public.get_merchant_sales_series(uuid,timestamptz,timestamptz) to authenticated;
-
 create or replace function public.get_admin_dashboard_summary(p_from timestamptz,p_to timestamptz)
 returns jsonb
 language plpgsql
@@ -540,7 +521,6 @@ end;
 $$;
 revoke all on function public.get_admin_dashboard_summary(timestamptz,timestamptz) from public,anon;
 grant execute on function public.get_admin_dashboard_summary(timestamptz,timestamptz) to authenticated;
-
 create or replace function public.get_admin_sales_series(p_from timestamptz,p_to timestamptz)
 returns table(day date,order_count bigint,delivered_sales numeric)
 language plpgsql
@@ -569,7 +549,6 @@ end;
 $$;
 revoke all on function public.get_admin_sales_series(timestamptz,timestamptz) from public,anon;
 grant execute on function public.get_admin_sales_series(timestamptz,timestamptz) to authenticated;
-
 create or replace function public.get_admin_sales_summary(
   p_from timestamptz,p_to timestamptz,p_vendor_id uuid default null,p_status text default null,p_payment_method text default null
 )
@@ -602,7 +581,6 @@ end;
 $$;
 revoke all on function public.get_admin_sales_summary(timestamptz,timestamptz,uuid,text,text) from public,anon;
 grant execute on function public.get_admin_sales_summary(timestamptz,timestamptz,uuid,text,text) to authenticated;
-
 create or replace function public.get_admin_sales_series_filtered(
   p_from timestamptz,p_to timestamptz,p_vendor_id uuid default null,p_status text default null,p_payment_method text default null
 )
@@ -636,7 +614,6 @@ end;
 $$;
 revoke all on function public.get_admin_sales_series_filtered(timestamptz,timestamptz,uuid,text,text) from public,anon;
 grant execute on function public.get_admin_sales_series_filtered(timestamptz,timestamptz,uuid,text,text) to authenticated;
-
 create or replace function public.get_admin_vendor_summary()
 returns table(vendor_id uuid,product_count bigint,order_count bigint,delivered_order_count bigint,delivered_sales numeric)
 language plpgsql
@@ -667,7 +644,6 @@ end;
 $$;
 revoke all on function public.get_admin_vendor_summary() from public,anon;
 grant execute on function public.get_admin_vendor_summary() to authenticated;
-
 create or replace function public.get_best_selling_products(p_limit int default 8)
 returns table(product_id uuid,units_sold bigint)
 language sql
@@ -686,7 +662,6 @@ as $$
 $$;
 revoke all on function public.get_best_selling_products(int) from public;
 grant execute on function public.get_best_selling_products(int) to anon,authenticated;
-
 create or replace function public.get_invoice_archive_queue(p_limit integer default 10)
 returns table(invoice_id uuid)
 language sql
@@ -703,5 +678,4 @@ as $$
 $$;
 revoke all on function public.get_invoice_archive_queue(integer) from public,anon,authenticated;
 grant execute on function public.get_invoice_archive_queue(integer) to service_role;
-
 select pg_notify('pgrst','reload schema');

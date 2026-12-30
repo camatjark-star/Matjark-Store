@@ -19,7 +19,6 @@ revoke all on public.commission_rules from anon, authenticated;
 grant select,insert,update on public.commission_rules to authenticated;
 create policy commission_rules_admin_read on public.commission_rules for select to authenticated using (public.has_staff_permission('commissions.manage'));
 create policy commission_rules_owner_write on public.commission_rules for all to authenticated using (public.has_staff_permission('commissions.manage')) with check (public.has_staff_permission('commissions.manage'));
-
 create table if not exists public.merchant_ledger_entries (
   id uuid primary key default gen_random_uuid(),
   vendor_id uuid not null references public.vendors(id) on delete restrict,
@@ -48,7 +47,6 @@ alter table public.merchant_ledger_entries enable row level security;
 revoke all on public.merchant_ledger_entries from anon, authenticated;
 grant select on public.merchant_ledger_entries to authenticated;
 create policy merchant_ledger_read on public.merchant_ledger_entries for select to authenticated using (public.is_admin() or public.has_staff_permission('settlements.manage') or public.owns_vendor(vendor_id));
-
 create table if not exists public.merchant_settlements (
   id uuid primary key default gen_random_uuid(),
   vendor_id uuid not null references public.vendors(id) on delete restrict,
@@ -70,7 +68,6 @@ revoke all on public.merchant_settlements from anon, authenticated;
 grant select on public.merchant_settlements to authenticated;
 create policy merchant_settlements_read on public.merchant_settlements for select to authenticated using (public.has_staff_permission('settlements.manage') or public.owns_vendor(vendor_id));
 alter table public.merchant_ledger_entries add constraint merchant_ledger_settlement_fk foreign key(settlement_id) references public.merchant_settlements(id) on delete restrict;
-
 create or replace function public.get_merchant_finance_summary(p_vendor_id uuid)
 returns table(gross_sales numeric,commission_total numeric,fees_total numeric,paid_out numeric,reserved numeric,balance numeric,available numeric)
 language plpgsql stable security definer set search_path='' as $$
@@ -85,7 +82,6 @@ begin
 end $$;
 revoke all on function public.get_merchant_finance_summary(uuid) from public,anon;
 grant execute on function public.get_merchant_finance_summary(uuid) to authenticated;
-
 create or replace function public.get_admin_merchant_finance_balances()
 returns table(vendor_id uuid,balance numeric,reserved numeric,available numeric)
 language plpgsql stable security definer set search_path='' as $$
@@ -99,7 +95,6 @@ begin
 end $$;
 revoke all on function public.get_admin_merchant_finance_balances() from public,anon;
 grant execute on function public.get_admin_merchant_finance_balances() to authenticated;
-
 create or replace function public.prevent_finance_mutation()
 returns trigger language plpgsql security definer set search_path='' as $$
 begin raise exception 'Financial records are append-only' using errcode='42501'; end;
@@ -109,7 +104,6 @@ drop trigger if exists merchant_ledger_immutable on public.merchant_ledger_entri
 create trigger merchant_ledger_immutable before update or delete on public.merchant_ledger_entries for each row execute function public.prevent_finance_mutation();
 drop trigger if exists paid_settlement_immutable on public.merchant_settlements;
 create trigger paid_settlement_immutable before delete on public.merchant_settlements for each row execute function public.prevent_finance_mutation();
-
 create table if not exists public.support_tickets (
   id uuid primary key default gen_random_uuid(),
   ticket_number text not null unique default ('SUP-'||upper(substr(replace(gen_random_uuid()::text,'-',''),1,10))),
@@ -173,7 +167,6 @@ create policy support_message_participant_insert on public.support_messages for 
  author_id=auth.uid() and not is_internal and exists(select 1 from public.support_tickets t where t.id=ticket_id and t.status not in ('resolved','closed') and (t.requester_id=auth.uid() or (t.vendor_id is not null and public.owns_vendor(t.vendor_id))))
 );
 create policy support_message_admin_insert on public.support_messages for insert to authenticated with check (author_id=auth.uid() and public.is_admin());
-
 create or replace function public.create_support_ticket(p_requester_role text,p_vendor_id uuid,p_order_id uuid,p_subject text,p_category text,p_body text)
 returns uuid language plpgsql security definer set search_path='' as $$
 declare v_id uuid; v_role public.user_role;
@@ -193,7 +186,6 @@ begin
  insert into public.support_messages(ticket_id,author_id,body) values(v_id,auth.uid(),btrim(p_body));
  return v_id;
 end $$;
-
 create or replace function public.admin_support_reply(p_ticket_id uuid,p_body text,p_internal boolean,p_status text,p_priority text,p_assigned_to uuid default null)
 returns boolean language plpgsql security definer set search_path='' as $$
 declare t public.support_tickets%rowtype;
@@ -234,7 +226,6 @@ grant execute on function public.create_support_ticket(text,uuid,uuid,text,text,
 grant execute on function public.admin_support_reply(uuid,text,boolean,text,text,uuid) to authenticated;
 grant execute on function public.reply_support_ticket(uuid,text) to authenticated;
 grant execute on function public.get_support_assignees() to authenticated;
-
 create or replace function public.accrue_merchant_order()
 returns trigger language plpgsql security definer set search_path='' as $$
 declare v_rate numeric(7,4):=0; v_fixed numeric(12,2):=0; v_currency text:='EGP'; v_basis numeric(12,2); v_commission numeric(12,2); v_category uuid;
@@ -258,11 +249,9 @@ begin
  end if;
  return new;
 end $$;
-
 revoke all on function public.accrue_merchant_order() from public,anon,authenticated;
 drop trigger if exists accrue_merchant_order on public.orders;
 create trigger accrue_merchant_order after update of status on public.orders for each row execute function public.accrue_merchant_order();
-
 create or replace function public.create_merchant_settlement(p_vendor_id uuid,p_amount numeric,p_method text,p_notes text default null)
 returns uuid language plpgsql security definer set search_path='' as $$
 declare v_balance numeric(12,2); v_reserved numeric(12,2); v_id uuid; v_owner uuid;
@@ -279,7 +268,6 @@ begin
  insert into public.notifications(user_id,title,body,data) values(v_owner,jsonb_build_object('ar','تسوية قيد الإعداد','en','Settlement being prepared'),jsonb_build_object('ar','بدأت الإدارة إعداد تسوية مالية لمتجرك.','en','The administration started preparing a settlement for your store.'),jsonb_build_object('href','/merchant/finances','settlement_id',v_id));
  return v_id;
 end $$;
-
 create or replace function public.confirm_merchant_settlement(p_settlement_id uuid,p_reference text,p_proof_path text default null)
 returns boolean language plpgsql security definer set search_path='' as $$
 declare s public.merchant_settlements%rowtype; v_balance numeric(12,2); v_reserved numeric(12,2);
@@ -318,7 +306,6 @@ revoke all on function public.reject_merchant_settlement(uuid,text) from public,
 grant execute on function public.create_merchant_settlement(uuid,numeric,text,text) to authenticated;
 grant execute on function public.confirm_merchant_settlement(uuid,text,text) to authenticated;
 grant execute on function public.reject_merchant_settlement(uuid,text) to authenticated;
-
 create or replace function public.post_merchant_finance_correction(p_vendor_id uuid,p_amount numeric,p_notes text,p_reversal_of uuid default null)
 returns uuid language plpgsql security definer set search_path='' as $$
 declare v_id uuid; v_balance numeric(12,2); v_reserved numeric(12,2); original public.merchant_ledger_entries%rowtype; v_kind text;
@@ -345,7 +332,6 @@ begin
 end $$;
 revoke all on function public.post_merchant_finance_correction(uuid,numeric,text,uuid) from public,anon;
 grant execute on function public.post_merchant_finance_correction(uuid,numeric,text,uuid) to authenticated;
-
 create or replace function public.has_staff_permission(p_permission text)
 returns boolean language sql stable security definer set search_path='' as $$
  select case when public.current_app_role()='super_admin'::public.user_role then true
@@ -377,7 +363,6 @@ drop policy if exists commission_rules_admin_read on public.commission_rules;
 create policy commission_rules_admin_read on public.commission_rules for select to authenticated using (public.has_staff_permission('commissions.manage'));
 grant update(status,priority,assigned_to,updated_at) on public.support_tickets to authenticated;
 create policy merchant_settlement_owner_manage on public.merchant_settlements for all to authenticated using (public.has_staff_permission('settlements.manage')) with check (public.has_staff_permission('settlements.manage'));
-
 drop policy if exists support_ticket_participant_read on public.support_tickets;
 create policy support_ticket_participant_read on public.support_tickets for select to authenticated using (
  requester_id=auth.uid() or public.has_staff_permission('support.manage') or (vendor_id is not null and public.owns_vendor(vendor_id))
@@ -390,7 +375,6 @@ create policy support_message_participant_read on public.support_messages for se
 );
 drop policy if exists support_message_admin_insert on public.support_messages;
 create policy support_message_admin_insert on public.support_messages for insert to authenticated with check (author_id=auth.uid() and public.has_staff_permission('support.manage'));
-
 create or replace function public.record_order_status_history()
 returns trigger language plpgsql security definer set search_path='' as $$
 begin
@@ -402,7 +386,6 @@ end $$;
 revoke all on function public.record_order_status_history() from public,anon,authenticated;
 drop trigger if exists record_order_status_history on public.orders;
 create trigger record_order_status_history after update of status on public.orders for each row execute function public.record_order_status_history();
-
 create or replace function public.notify_support_activity()
 returns trigger language plpgsql security definer set search_path='' as $$
 declare t public.support_tickets%rowtype;

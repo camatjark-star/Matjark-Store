@@ -11,7 +11,6 @@ begin
   select * from public.create_parent_order_with_options(p_address_id, p_notes, 'cash');
 end;
 $$;
-
 revoke all on function public.create_parent_order(uuid, text) from public, anon;
 grant execute on function public.create_parent_order(uuid, text) to authenticated;
 comment on function public.create_parent_order(uuid, text) is

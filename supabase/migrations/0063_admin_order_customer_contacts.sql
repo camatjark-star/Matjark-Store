@@ -15,6 +15,5 @@ as $$
       or public.has_staff_permission('orders.manage')
     );
 $$;
-
 revoke all on function public.get_admin_order_customer_contacts(uuid[]) from public, anon;
 grant execute on function public.get_admin_order_customer_contacts(uuid[]) to authenticated;

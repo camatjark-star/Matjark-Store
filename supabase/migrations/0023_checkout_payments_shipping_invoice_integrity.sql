@@ -2,12 +2,9 @@ alter table public.orders
   add column if not exists delivery_zone_id uuid references public.delivery_zones(id) on delete set null,
   add column if not exists coupon_id uuid references public.coupons(id) on delete set null,
   add column if not exists coupon_code text;
-
 alter table public.parent_orders
   add column if not exists coupon_codes jsonb not null default '[]'::jsonb;
-
 create index if not exists orders_delivery_zone_created_idx on public.orders(delivery_zone_id,created_at desc);
-
 create or replace function public.create_parent_order_with_options(
   p_address_id uuid,
   p_notes text default null,
@@ -175,16 +172,13 @@ begin
   return query select v_parent_id,v_order_number,v_total;
 end;
 $$;
-
 revoke all on function public.create_parent_order_with_options(uuid,text,text) from public,anon;
 grant execute on function public.create_parent_order_with_options(uuid,text,text) to authenticated;
-
 create or replace function public.get_public_checkout_details()
 returns jsonb language sql stable security definer set search_path = '' as $$
   select public.get_public_checkout_settings() || jsonb_build_object(
     'zones', coalesce((select jsonb_agg(jsonb_build_object('name',z.name,'vendor_id',z.vendor_id,'fee',z.fee,'min_order_amount',z.min_order_amount,'free_shipping_minimum',z.free_shipping_minimum,'eta_days_min',z.eta_days_min,'eta_days_max',z.eta_days_max) order by z.name) from public.delivery_zones z where z.is_active),'[]'::jsonb)
   );
 $$;
-
 revoke all on function public.get_public_checkout_details() from public;
 grant execute on function public.get_public_checkout_details() to anon, authenticated;

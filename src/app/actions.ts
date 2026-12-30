@@ -25,6 +25,7 @@ export async function createParentOrder(form: FormData) {
   const addressId = String(form.get("address_id") || "");
   const notes = String(form.get("notes") || "").slice(0, 1000);
   const paymentMethod = String(form.get("payment_method") || "cash");
+  const depositPaymentMethod = String(form.get("global_deposit_payment_method") || "cash");
   const phone = normalizeCustomerPhone(String(form.get("customer_phone") || ""));
   const stagedReceiptPath = String(form.get("staged_receipt_path") || "");
   const idempotencyKey = String(form.get("checkout_idempotency_key") || "").trim().toLowerCase();
@@ -34,8 +35,35 @@ export async function createParentOrder(form: FormData) {
   if (!addressId) return { status: "error" as const, error: "address" };
   if (!/^[0-9a-f]{32}$/.test(idempotencyKey)) return { status: "error" as const, error: "order" };
   if (!isValidCustomerPhone(phone)) return { status: "error" as const, error: "phone" };
-  if (!["cash", "vodafone_cash", "instapay"].includes(paymentMethod)) return { status: "error" as const, error: "payment" };
-  if (paymentMethod !== "cash") {
+  if (!["cash", "vodafone_cash", "instapay", "global_cod"].includes(paymentMethod)) return { status: "error" as const, error: "payment" };
+  if (!["cash", "vodafone_cash", "instapay"].includes(depositPaymentMethod)) return { status: "error" as const, error: "payment" };
+  const effectivePaymentMethod = paymentMethod === "global_cod" ? depositPaymentMethod : paymentMethod;
+  const { data: globalCartItems, error: globalCartError } = await db
+    .from("cart_items")
+    .select("id,product:products!inner(catalog_scope),cart:carts!inner(user_id)")
+    .eq("cart.user_id", user.id)
+    .eq("product.catalog_scope", "global");
+  if (globalCartError) {
+    console.error("Could not verify global checkout items", { code: globalCartError.code, message: globalCartError.message });
+    return { status: "error" as const, error: "order" };
+  }
+  const hasGlobalItems = Boolean(globalCartItems?.length);
+  if (paymentMethod === "global_cod" && !hasGlobalItems) return { status: "error" as const, error: "payment" };
+  if (hasGlobalItems) {
+    const { data: preview, error: previewError } = await db.rpc("get_global_checkout_payment_preview");
+    const internationalShipping = Number(preview?.international_shipping_egp);
+    if (previewError || !preview?.has_global_items || preview.international_shipping_egp == null
+      || !Number.isFinite(internationalShipping) || internationalShipping < 0) {
+      console.error("Global checkout shipping preview unavailable", { code: previewError?.code, message: previewError?.message });
+      return { status: "error" as const, error: "global_shipping" };
+    }
+  }
+  if (paymentMethod === "cash" || paymentMethod === "global_cod") {
+    const { data: localPolicy, error: localPolicyError } = await db.rpc("local_dropship_get_cart_payment_policy");
+    if (localPolicyError) return { status: "error" as const, error: "payment" };
+    if (localPolicy?.has_local_dropship_items && !localPolicy.cash_allowed) return { status: "error" as const, error: "local_cod" };
+  }
+  if (effectivePaymentMethod !== "cash") {
     const stagedPathPattern = new RegExp(`^staging/${user.id}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.receipt$`, "i");
     if (!stagedPathPattern.test(stagedReceiptPath)) return { status: "error" as const, error: "receipt" };
     const { data: stagedReceipt, error: stagedReceiptError } = await db.storage.from("payment-receipts").download(stagedReceiptPath);
@@ -49,12 +77,19 @@ export async function createParentOrder(form: FormData) {
   if (!address) return { status: "error" as const, error: "address" };
   const { data: profile, error: profileError } = await db.from("profiles").update({ phone }).eq("id", user.id).select("id").maybeSingle();
   if (profileError || !profile) return { status: "error" as const, error: "phone" };
-  const { data, error } = await db.rpc("create_parent_order_with_options", {
-    p_address_id: addressId,
-    p_notes: notes || null,
-    p_payment_method: paymentMethod,
-    p_idempotency_key: idempotencyKey,
-  });
+  const { data, error } = paymentMethod === "global_cod"
+    ? await db.rpc("create_parent_order_with_global_cod_deposit", {
+        p_address_id: addressId,
+        p_notes: notes || null,
+        p_idempotency_key: idempotencyKey,
+        p_deposit_payment_method: depositPaymentMethod,
+      })
+    : await db.rpc("create_parent_order_with_options", {
+        p_address_id: addressId,
+        p_notes: notes || null,
+        p_payment_method: paymentMethod,
+        p_idempotency_key: idempotencyKey,
+      });
   if (error || !data?.length) {
     console.error("Checkout order creation failed", { code: error?.code, message: error?.message });
     if (error?.code === "22023" && /idempotency key was reused with different checkout details/i.test(error.message)) {
@@ -70,10 +105,10 @@ export async function createParentOrder(form: FormData) {
   }
 
   const orderNumber = data[0].order_number as string;
-  if (paymentMethod !== "cash") {
+  if (effectivePaymentMethod !== "cash") {
     const { data: childOrders, error: childOrdersError } = await db
       .from("orders")
-      .select("id,payments:payments!payments_order_id_fkey(id,method,status)")
+      .select("id,fulfillment_type,payments:payments!payments_order_id_fkey(id,method,status)")
       .eq("parent_order_id", data[0].parent_order_id)
       .eq("customer_id", user.id);
     if (childOrdersError || !childOrders?.length) {
@@ -81,20 +116,23 @@ export async function createParentOrder(form: FormData) {
       revalidatePath("/cart");
       revalidatePath("/account/orders");
       revalidatePath("/account/profile");
-      return { status: "receipt_setup_error" as const, orderNumber, paymentMethod };
+      return { status: "receipt_setup_error" as const, orderNumber, paymentMethod: effectivePaymentMethod };
     }
 
-    const paymentsByOrder = new Map(childOrders.flatMap((order) =>
+    const relevantOrders = paymentMethod === "global_cod"
+      ? childOrders.filter((order) => order.fulfillment_type === "global")
+      : childOrders;
+    const paymentsByOrder = new Map(relevantOrders.flatMap((order) =>
       (order.payments ?? [])
-        .filter((payment) => payment.method === paymentMethod && ["pending", "failed"].includes(payment.status))
+        .filter((payment) => payment.method === effectivePaymentMethod && ["pending", "failed"].includes(payment.status))
         .map((payment) => [order.id, payment.id] as const),
     ));
-    if (childOrders.some((order) => !paymentsByOrder.has(order.id))) {
+    if (!relevantOrders.length || relevantOrders.some((order) => !paymentsByOrder.has(order.id))) {
       console.error("Could not resolve checkout receipt payments", { parentOrderId: data[0].parent_order_id });
       revalidatePath("/cart");
       revalidatePath("/account/orders");
       revalidatePath("/account/profile");
-      return { status: "receipt_setup_error" as const, orderNumber, paymentMethod };
+      return { status: "receipt_setup_error" as const, orderNumber, paymentMethod: effectivePaymentMethod };
     }
 
     revalidatePath("/cart");
@@ -103,15 +141,15 @@ export async function createParentOrder(form: FormData) {
     return {
       status: "created" as const,
       orderNumber,
-      paymentMethod,
-      receiptTargets: childOrders.map((order) => ({ orderId: order.id, paymentId: paymentsByOrder.get(order.id)! })),
+      paymentMethod: effectivePaymentMethod,
+      receiptTargets: relevantOrders.map((order) => ({ orderId: order.id, paymentId: paymentsByOrder.get(order.id)! })),
     };
   }
 
   revalidatePath("/cart");
   revalidatePath("/account/orders");
   revalidatePath("/account/profile");
-  return { status: "created" as const, orderNumber, paymentMethod, receiptTargets: [] };
+  return { status: "created" as const, orderNumber, paymentMethod: effectivePaymentMethod, receiptTargets: [] };
 }
 
 export async function applyCouponToCart(form: FormData) {

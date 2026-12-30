@@ -21,7 +21,7 @@ function publicStoreRouteId(store: { id: string; slug: string | null }) {
 const loadStore = cache(async (id: string) => {
   const db = await createClient();
   const query = db.from("vendors")
-    .select("id,slug,business_name,store_address,phone,email,logo_url,banner_url,description,is_open,specialization,category:categories!vendors_category_id_fkey(name)")
+    .select("id,slug,business_name,store_address,phone,email,logo_url,banner_url,description,is_open,specialization,settings,category:categories!vendors_category_id_fkey(name)")
     .eq("status", PUBLISHED_VENDOR_STATUS);
   return (uuidPattern.test(id) ? query.eq("id", id) : query.eq("slug", id)).maybeSingle();
 });
@@ -64,11 +64,18 @@ export default async function StorePage({ params, searchParams }: {
   if (!store) notFound();
 
   const db = await createClient();
+  const unifiedLocalCatalog = Boolean(
+    store.settings
+    && typeof store.settings === "object"
+    && !Array.isArray(store.settings)
+    && (store.settings as Record<string, unknown>).platform_unified_store === true,
+  );
   const categoriesRequest = db.from("vendor_product_categories")
     .select("id,name").eq("vendor_id", store.id).eq("is_active", true).order("sort_order").order("created_at");
   let productQuery = db.from("products").select(PRODUCT_CARD_SELECT)
     .eq("vendor_id", store.id).eq("is_available", true).order("created_at", { ascending: false }).range(0, 23);
   if (q) productQuery = productQuery.or(`name->>ar.ilike.%${q}%,name->>en.ilike.%${q}%`);
+  const shouldLoadInitialProducts = !unifiedLocalCatalog || Boolean(requestedCategoryId || q);
 
   let categoriesError;
   let categories: StoreCategory[];
@@ -82,11 +89,16 @@ export default async function StorePage({ params, searchParams }: {
     result = selectedCategory
       ? await productQuery.eq("vendor_product_category_id", selectedCategory.id)
       : { data: [], error: null };
-  } else {
+  } else if (shouldLoadInitialProducts) {
     const [categoryResult, productResult] = await Promise.all([categoriesRequest, productQuery]);
     categoriesError = categoryResult.error;
     categories = (categoryResult.data ?? []) as StoreCategory[];
     result = productResult;
+  } else {
+    const categoryResult = await categoriesRequest;
+    categoriesError = categoryResult.error;
+    categories = (categoryResult.data ?? []) as StoreCategory[];
+    result = { data: [], error: null };
   }
   const products = (result.data ?? []) as unknown as Product[];
   const category = Array.isArray(store.category) ? store.category[0] : store.category;
@@ -128,6 +140,7 @@ export default async function StorePage({ params, searchParams }: {
 
     <StoreProductFilter
       storeId={store.id}
+      unifiedLocalCatalog={unifiedLocalCatalog}
       categories={categories.map((item) => ({ id: item.id, label: localizedStoreValue(item.name) }))}
       categoriesError={Boolean(categoriesError)}
       initialCategoryId={requestedCategoryId}

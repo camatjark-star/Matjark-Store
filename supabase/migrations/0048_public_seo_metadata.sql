@@ -14,6 +14,5 @@ as $$
     'indexing', coalesce((select (value #>> '{}')::boolean from public.app_settings where key='seo.indexing'), true)
   );
 $$;
-
 revoke all on function public.get_public_seo_settings() from public;
 grant execute on function public.get_public_seo_settings() to anon, authenticated;

@@ -29,6 +29,5 @@ as $$
     )
   );
 $$;
-
 revoke all on function public.get_public_platform_settings() from public;
 grant execute on function public.get_public_platform_settings() to anon, authenticated;

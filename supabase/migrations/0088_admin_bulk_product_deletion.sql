@@ -92,5 +92,4 @@ end;
 $$;
 revoke all on function public.admin_bulk_delete_products(uuid[],boolean) from public,anon;
 grant execute on function public.admin_bulk_delete_products(uuid[],boolean) to authenticated;
-
 select pg_notify('pgrst','reload schema');

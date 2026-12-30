@@ -1,9 +1,7 @@
 alter table public.notifications
   add column if not exists is_archived boolean not null default false;
-
 create index if not exists idx_notifications_inbox
   on public.notifications (user_id, is_archived, created_at desc);
-
 create or replace function public.notify_order_change()
 returns trigger
 language plpgsql
@@ -58,7 +56,6 @@ begin
   return new;
 end;
 $$;
-
 create or replace function public.notify_payment_change()
 returns trigger
 language plpgsql
@@ -96,12 +93,10 @@ begin
   return new;
 end;
 $$;
-
 drop trigger if exists trg_payment_status_notify on public.payments;
 create trigger trg_payment_status_notify
 after update of status on public.payments
 for each row execute function public.notify_payment_change();
-
 create or replace function public.send_admin_notification(p_audience text,p_user_id uuid,p_title text,p_body text)
 returns integer
 language plpgsql
@@ -137,10 +132,8 @@ begin
   return inserted_count;
 end;
 $$;
-
 revoke all on function public.send_admin_notification(text,uuid,text,text) from public,anon;
 grant execute on function public.send_admin_notification(text,uuid,text,text) to authenticated;
-
 do $$
 begin
   if exists (select 1 from pg_publication where pubname='supabase_realtime')

@@ -10,5 +10,4 @@ alter table public.merchant_ledger_entries
   add column if not exists delivery_amount numeric(12,2) not null default 0,
   add column if not exists service_fee_amount numeric(12,2) not null default 0,
   add column if not exists component_policy jsonb not null default '{}'::jsonb;
-
 select pg_notify('pgrst','reload schema');

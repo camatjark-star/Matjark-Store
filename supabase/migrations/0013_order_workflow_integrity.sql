@@ -32,7 +32,6 @@ revoke all on function public.enforce_order_workflow() from public, anon, authen
 drop trigger if exists orders_workflow_guard on public.orders;
 create trigger orders_workflow_guard before update on public.orders
   for each row execute function public.enforce_order_workflow();
-
 create or replace function public.transition_order_status(p_order_id uuid, p_status public.order_status)
 returns void language plpgsql security invoker set search_path=public,pg_temp as $$
 begin

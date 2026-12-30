@@ -6,7 +6,6 @@ alter table public.orders
   add column if not exists driver_arrived_store_at timestamptz,
   add column if not exists driver_arrived_customer_at timestamptz,
   add column if not exists delivery_proof_path text;
-
 create table if not exists public.driver_delivery_stage_events (
   id uuid primary key default gen_random_uuid(),
   order_id uuid not null references public.orders(id) on delete cascade,
@@ -17,7 +16,6 @@ create table if not exists public.driver_delivery_stage_events (
 );
 create index if not exists driver_delivery_stage_events_driver_time_idx
   on public.driver_delivery_stage_events(driver_id, occurred_at desc);
-
 alter table public.driver_delivery_stage_events enable row level security;
 revoke all on public.driver_delivery_stage_events from public, anon, authenticated;
 grant select on public.driver_delivery_stage_events to authenticated;
@@ -31,11 +29,9 @@ create policy driver_delivery_stage_events_related_read on public.driver_deliver
         and (o.customer_id=auth.uid() or o.driver_id=auth.uid())
     )
   );
-
 insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
 values ('driver-delivery-proofs','driver-delivery-proofs',false,5242880,array['image/jpeg','image/png','image/webp'])
 on conflict (id) do update set public=false,file_size_limit=excluded.file_size_limit,allowed_mime_types=excluded.allowed_mime_types;
-
 drop policy if exists driver_delivery_proof_upload on storage.objects;
 create policy driver_delivery_proof_upload on storage.objects for insert to authenticated
   with check (
@@ -49,7 +45,6 @@ create policy driver_delivery_proof_upload on storage.objects for insert to auth
         and o.status='out_for_delivery' and o.admin_deleted_at is null
     )
   );
-
 drop policy if exists driver_delivery_proof_read on storage.objects;
 create policy driver_delivery_proof_read on storage.objects for select to authenticated
   using (
@@ -64,7 +59,6 @@ create policy driver_delivery_proof_read on storage.objects for select to authen
         )
     )
   );
-
 drop policy if exists driver_delivery_proof_orphan_cleanup on storage.objects;
 create policy driver_delivery_proof_orphan_cleanup on storage.objects for delete to authenticated
   using (
@@ -77,7 +71,6 @@ create policy driver_delivery_proof_orphan_cleanup on storage.objects for delete
         and o.delivery_proof_path is distinct from storage.objects.name
     )
   );
-
 create or replace function public.guard_driver_delivery_progress()
 returns trigger language plpgsql security definer set search_path='' as $$
 begin
@@ -105,7 +98,6 @@ revoke all on function public.guard_driver_delivery_progress() from public,anon,
 drop trigger if exists orders_guard_driver_delivery_progress on public.orders;
 create trigger orders_guard_driver_delivery_progress before update on public.orders
   for each row execute function public.guard_driver_delivery_progress();
-
 create or replace function public.record_driver_delivery_stage(p_order_id uuid,p_stage text)
 returns boolean language plpgsql security definer set search_path='' as $$
 declare v_order public.orders%rowtype;
@@ -155,7 +147,6 @@ begin
   return true;
 end;
 $$;
-
 create or replace function public.set_driver_delivery_proof(p_order_id uuid,p_storage_path text)
 returns boolean language plpgsql security definer set search_path='' as $$
 declare v_order public.orders%rowtype;
@@ -184,13 +175,11 @@ begin
   return true;
 end;
 $$;
-
 revoke all on function public.guard_driver_delivery_progress() from public,anon,authenticated;
 revoke all on function public.record_driver_delivery_stage(uuid,text) from public,anon;
 revoke all on function public.set_driver_delivery_proof(uuid,text) from public,anon;
 grant execute on function public.record_driver_delivery_stage(uuid,text) to authenticated;
 grant execute on function public.set_driver_delivery_proof(uuid,text) to authenticated;
-
 do $$
 begin
   if not exists(select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='driver_delivery_stage_events') then

@@ -1,13 +1,11 @@
 -- Apply follow-up changes to an already-applied 0083 migration.
 alter table public.payments
   add column if not exists refund_party text;
-
 alter table public.payments
   drop constraint if exists payments_refund_party_check;
 alter table public.payments
   add constraint payments_refund_party_check
   check (refund_party is null or refund_party in ('merchant','admin'));
-
 alter table public.merchant_ledger_entries
   add column if not exists refund_party text;
 alter table public.merchant_ledger_entries
@@ -15,7 +13,6 @@ alter table public.merchant_ledger_entries
 alter table public.merchant_ledger_entries
   add constraint merchant_ledger_refund_party_check
   check (refund_party is null or refund_party in ('merchant','admin'));
-
 create or replace function public.guard_payment_collection_fields()
 returns trigger language plpgsql security definer set search_path='' as $$
 begin
@@ -58,7 +55,6 @@ begin
 end;
 $$;
 revoke all on function public.guard_payment_collection_fields() from public,anon,authenticated;
-
 create or replace function public.post_merchant_payment_event()
 returns trigger language plpgsql security definer set search_path='' as $$
 declare
@@ -119,7 +115,6 @@ begin
 end;
 $$;
 revoke all on function public.post_merchant_payment_event() from public,anon,authenticated;
-
 drop function if exists public.review_payment_refund(uuid,text,text);
 drop function if exists public.review_payment_refund(uuid,text,text,text);
 create function public.review_payment_refund(
@@ -170,7 +165,6 @@ end;
 $$;
 revoke all on function public.review_payment_refund(uuid,text,text,text) from public,anon;
 grant execute on function public.review_payment_refund(uuid,text,text,text) to authenticated;
-
 drop function if exists public.record_admin_cod_receipt(uuid,numeric,text,text,uuid);
 create function public.record_admin_cod_receipt(
   p_vendor_id uuid,p_amount_base numeric,p_reference text,p_notes text,p_idempotency_key uuid
@@ -289,7 +283,6 @@ end;
 $$;
 revoke all on function public.record_admin_cod_receipt(uuid,numeric,text,text,uuid) from public,anon;
 grant execute on function public.record_admin_cod_receipt(uuid,numeric,text,text,uuid) to authenticated;
-
 create or replace function public.get_admin_cod_receipt_summary(p_vendor_id uuid)
 returns table(cod_due_base numeric,cod_received_base numeric)
 language plpgsql stable security definer set search_path='' as $$
@@ -321,7 +314,6 @@ end;
 $$;
 revoke all on function public.get_admin_cod_receipt_summary(uuid) from public,anon;
 grant execute on function public.get_admin_cod_receipt_summary(uuid) to authenticated;
-
 create or replace function public.get_merchant_finance_statement(
   p_vendor_id uuid,p_from timestamptz default null,p_to timestamptz default null,
   p_page integer default 1,p_page_size integer default 50
@@ -388,7 +380,6 @@ end;
 $$;
 revoke all on function public.get_merchant_finance_statement(uuid,timestamptz,timestamptz,integer,integer) from public,anon;
 grant execute on function public.get_merchant_finance_statement(uuid,timestamptz,timestamptz,integer,integer) to authenticated;
-
 create or replace function public.get_admin_payments_page(
   p_status text default 'all',p_page integer default 1,p_page_size integer default 25
 )
@@ -420,5 +411,4 @@ end;
 $$;
 revoke all on function public.get_admin_payments_page(text,integer,integer) from public,anon;
 grant execute on function public.get_admin_payments_page(text,integer,integer) to authenticated;
-
 select pg_notify('pgrst','reload schema');

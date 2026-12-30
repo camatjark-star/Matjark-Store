@@ -29,7 +29,6 @@ grant select on public.vendor_product_categories to anon;
 drop trigger if exists vendor_product_categories_updated_at on public.vendor_product_categories;
 create trigger vendor_product_categories_updated_at before update on public.vendor_product_categories
   for each row execute function public.set_updated_at();
-
 alter table public.products add column if not exists vendor_product_category_id uuid;
 create index if not exists products_vendor_internal_category_idx
   on public.products(vendor_id, vendor_product_category_id);
@@ -40,7 +39,6 @@ do $$ begin
       references public.vendor_product_categories(id, vendor_id) on delete set null (vendor_product_category_id);
   end if;
 end $$;
-
 create table if not exists public.inventory_movements (
   id uuid primary key default gen_random_uuid(),
   product_id uuid references public.products(id) on delete set null,
@@ -62,7 +60,6 @@ create policy inventory_movements_read on public.inventory_movements
   for select to authenticated using (public.is_admin() or public.owns_vendor(vendor_id));
 grant select on public.inventory_movements to authenticated;
 revoke insert, update, delete, truncate, references, trigger on public.inventory_movements from anon, authenticated;
-
 create or replace function public.log_product_inventory_movement()
 returns trigger language plpgsql security definer set search_path=public,pg_temp as $$
 declare
@@ -88,6 +85,5 @@ revoke all on function public.log_product_inventory_movement() from public, anon
 drop trigger if exists products_inventory_movement_log on public.products;
 create trigger products_inventory_movement_log after insert or update of stock_quantity on public.products
   for each row execute function public.log_product_inventory_movement();
-
 comment on table public.vendor_product_categories is 'Merchant-defined categories scoped to one store; distinct from platform categories.';
 comment on table public.inventory_movements is 'Append-only stock movement history captured by a database trigger.';

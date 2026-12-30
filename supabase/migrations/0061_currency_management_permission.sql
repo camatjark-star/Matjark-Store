@@ -5,7 +5,6 @@ alter table public.staff_permission_grants
     'catalog.manage','orders.manage','customers.manage','inventory.manage','marketing.manage','shipping.manage',
     'reports.view','payments.manage','stores.manage','support.manage','commissions.manage','settlements.manage','system.manage'
   ));
-
 create or replace function public.set_staff_permissions(
   p_profile_id uuid,p_full_access boolean,p_permission_keys text[] default array[]::text[]
 ) returns boolean language plpgsql security definer set search_path='' as $$

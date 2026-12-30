@@ -3,38 +3,30 @@
 
 alter table public.categories
   add column if not exists description jsonb not null default '{}'::jsonb;
-
 alter table public.vendors
   add column if not exists description jsonb not null default '{}'::jsonb;
 alter table public.vendors add column if not exists slug text;
-
 alter table public.products
   add column if not exists specifications jsonb not null default '{}'::jsonb;
-
 update public.vendors set slug='store-' || left(id::text, 8) where slug is null or btrim(slug)='';
 alter table public.vendors alter column slug set not null;
 alter table public.vendors alter column slug set default ('store-' || left(gen_random_uuid()::text, 8));
 create unique index if not exists vendors_slug_key on public.vendors(slug);
-
 create table if not exists public.vendor_categories (
   vendor_id uuid not null references public.vendors(id) on delete cascade,
   category_id uuid not null references public.categories(id) on delete restrict,
   created_at timestamptz not null default now(),
   primary key (vendor_id, category_id)
 );
-
 create index if not exists vendor_categories_category_id_idx
   on public.vendor_categories(category_id, vendor_id);
-
 insert into public.vendor_categories(vendor_id, category_id)
 select id, category_id from public.vendors where category_id is not null
 on conflict do nothing;
-
 -- Legacy product assignments are valid evidence that a store used that category.
 insert into public.vendor_categories(vendor_id, category_id)
 select distinct vendor_id, category_id from public.products where category_id is not null
 on conflict do nothing;
-
 alter table public.vendor_categories enable row level security;
 drop policy if exists vendor_categories_read_public on public.vendor_categories;
 create policy vendor_categories_read_public on public.vendor_categories
@@ -56,7 +48,6 @@ drop policy if exists vendors_insert_owner_pending on public.vendors;
 create policy vendors_insert_owner_pending on public.vendors for insert to authenticated with check (
   owner_id=auth.uid() and status='pending' and approved_by is null and approved_at is null and not is_open
 );
-
 -- Row policies alone cannot hide private columns from approved-store reads.
 revoke select on public.vendors from anon, authenticated;
 grant select (id, owner_id, business_name, owner_name, phone, email, category_id, store_address,
@@ -69,14 +60,12 @@ language sql stable security definer set search_path=public,pg_temp as $$
   from public.vendors v where v.id=p_vendor_id and v.owner_id=auth.uid()
 $$;
 grant execute on function public.get_owned_vendor_registration(uuid) to authenticated;
-
 drop policy if exists merchant_documents_upload on storage.objects;
 create policy merchant_documents_upload on storage.objects for insert to authenticated
 with check (bucket_id='vendor-documents' and ((storage.foldername(name))[1]=auth.uid()::text or public.is_admin()));
 drop policy if exists merchant_documents_admin_delete on storage.objects;
 create policy merchant_documents_admin_delete on storage.objects for delete to authenticated
 using (bucket_id='vendor-documents' and public.is_admin());
-
 create or replace function public.set_vendor_categories(p_vendor_id uuid, p_category_ids uuid[])
 returns void language plpgsql security invoker set search_path=public,pg_temp as $$
 begin
@@ -94,7 +83,6 @@ begin
 end;
 $$;
 grant execute on function public.set_vendor_categories(uuid, uuid[]) to authenticated;
-
 create or replace function public.enforce_product_vendor_category()
 returns trigger language plpgsql security definer set search_path=public,pg_temp as $$
 begin
@@ -112,7 +100,6 @@ begin
   return new;
 end;
 $$;
-
 create or replace function public.prevent_removing_used_vendor_category()
 returns trigger language plpgsql security definer set search_path=public,pg_temp as $$
 begin
@@ -126,12 +113,10 @@ $$;
 drop trigger if exists vendor_category_used_guard on public.vendor_categories;
 create trigger vendor_category_used_guard before delete or update on public.vendor_categories
   for each row execute function public.prevent_removing_used_vendor_category();
-
 drop trigger if exists products_vendor_category_guard on public.products;
 create trigger products_vendor_category_guard
   before insert or update of vendor_id, category_id on public.products
   for each row execute function public.enforce_product_vendor_category();
-
 create or replace function public.prevent_vendor_owner_escalation()
 returns trigger language plpgsql security definer set search_path=public,pg_temp as $$
 begin
@@ -156,7 +141,6 @@ $$;
 drop trigger if exists vendors_protect_owner_fields on public.vendors;
 create trigger vendors_protect_owner_fields before update on public.vendors
   for each row execute function public.prevent_vendor_owner_escalation();
-
 create or replace function public.prevent_product_store_transfer()
 returns trigger language plpgsql security definer set search_path=public,pg_temp as $$
 begin
@@ -169,7 +153,6 @@ $$;
 drop trigger if exists products_protect_vendor_id on public.products;
 create trigger products_protect_vendor_id before update of vendor_id on public.products
   for each row execute function public.prevent_product_store_transfer();
-
 create or replace function public.prevent_profile_role_escalation()
 returns trigger language plpgsql security definer set search_path=public,pg_temp as $$
 begin
@@ -183,7 +166,6 @@ $$;
 drop trigger if exists profiles_protect_role on public.profiles;
 create trigger profiles_protect_role before update on public.profiles
   for each row execute function public.prevent_profile_role_escalation();
-
 -- Replace the broad owner policy with role and approval scoped policies.
 drop policy if exists products_vendor_write on public.products;
 drop policy if exists products_vendor_insert_approved on public.products;
@@ -208,5 +190,4 @@ create policy products_vendor_delete_approved on public.products for delete to a
     select 1 from public.vendors v where v.id=products.vendor_id
       and v.owner_id=auth.uid() and v.status='approved'
   ));
-
 comment on table public.vendor_categories is 'Categories assigned to a vendor/store; products may only use one of these categories.';

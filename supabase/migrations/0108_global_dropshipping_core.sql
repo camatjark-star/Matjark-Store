@@ -1,5 +1,4 @@
 begin;
-
 -- Global catalog rows live in the existing sellable catalog, with an explicit
 -- scope and no merchant owner. Local catalog rows keep their current ownership.
 alter table public.products alter column vendor_id drop not null;
@@ -16,12 +15,10 @@ alter table public.products add constraint products_global_eta_check
     and global_eta_days_max is not null and global_eta_days_max>=global_eta_days_min));
 create index if not exists products_global_public_idx
   on public.products(category_id,created_at desc,id) where catalog_scope='global' and is_available;
-
 alter table public.carts alter column vendor_id drop not null;
 alter table public.carts drop constraint if exists carts_vendor_scope_coupon_check;
 alter table public.carts add constraint carts_vendor_scope_coupon_check check (vendor_id is not null or coupon_id is null);
 create unique index if not exists carts_user_global_unique on public.carts(user_id) where vendor_id is null;
-
 alter table public.orders alter column vendor_id drop not null;
 alter table public.orders add column if not exists fulfillment_type text not null default 'local';
 alter table public.orders drop constraint if exists orders_fulfillment_type_check;
@@ -44,7 +41,6 @@ alter table public.orders add constraint orders_fulfillment_delivery_mode_check 
 );
 create index if not exists orders_global_status_created_idx
   on public.orders(status,created_at desc) where fulfillment_type='global';
-
 create table if not exists public.global_dropship_providers (
   id text primary key check (id in ('aliexpress','alibaba','dsers')),
   display_name text not null,
@@ -62,7 +58,6 @@ insert into public.global_dropship_providers(id,display_name,integration_status,
   ('alibaba','Alibaba','awaiting_access','{}'::jsonb,'بانتظار اعتماد التطبيق وصلاحيات واجهة التوريد الرسمية.'),
   ('dsers','DSers','awaiting_access','{}'::jsonb,'بانتظار اعتماد Channel App أو Supplier App وبيانات الوصول.')
 on conflict(id) do nothing;
-
 create table if not exists public.global_provider_credentials (
   provider_id text primary key references public.global_dropship_providers(id) on delete cascade,
   ciphertext text not null,
@@ -72,7 +67,6 @@ create table if not exists public.global_provider_credentials (
 );
 alter table public.global_provider_credentials enable row level security;
 revoke all on public.global_provider_credentials from anon,authenticated;
-
 create table if not exists public.global_dropship_suppliers (
   id uuid primary key default gen_random_uuid(),
   provider_id text not null references public.global_dropship_providers(id),
@@ -88,7 +82,6 @@ create table if not exists public.global_dropship_suppliers (
   unique(provider_id,external_supplier_id)
 );
 create index if not exists global_dropship_suppliers_status_idx on public.global_dropship_suppliers(provider_id,status,display_name);
-
 create or replace function public.create_global_dropship_supplier(p_provider_id text,p_display_name text,p_external_supplier_id text,p_source_country text,p_public_profile_url text)
 returns uuid language plpgsql security definer set search_path='' as $$
 declare v_actor uuid:=auth.uid(); v_id uuid; v_name text:=btrim(coalesce(p_display_name,'')); v_external text:=nullif(btrim(coalesce(p_external_supplier_id,'')),''); v_country text:=upper(btrim(coalesce(p_source_country,''))); v_url text:=nullif(btrim(coalesce(p_public_profile_url,'')),'');
@@ -110,7 +103,6 @@ end;
 $$;
 revoke all on function public.create_global_dropship_supplier(text,text,text,text,text) from public,anon;
 grant execute on function public.create_global_dropship_supplier(text,text,text,text,text) to authenticated;
-
 create or replace function public.set_global_dropship_supplier_status(p_supplier_id uuid,p_status text)
 returns boolean language plpgsql security definer set search_path='' as $$
 declare v_actor uuid:=auth.uid(); v_previous text;
@@ -129,7 +121,6 @@ end;
 $$;
 revoke all on function public.set_global_dropship_supplier_status(uuid,text) from public,anon;
 grant execute on function public.set_global_dropship_supplier_status(uuid,text) to authenticated;
-
 create table if not exists public.global_product_sources (
   product_id uuid primary key references public.products(id) on delete cascade,
   provider_id text not null references public.global_dropship_providers(id),
@@ -163,7 +154,6 @@ create table if not exists public.global_product_sources (
 );
 create index if not exists global_product_sources_status_idx on public.global_product_sources(source_status,updated_at desc);
 create index if not exists global_product_sources_supplier_idx on public.global_product_sources(supplier_id,source_status,updated_at desc);
-
 create table if not exists public.global_price_rules (
   id uuid primary key default gen_random_uuid(),
   scope text not null check (scope in ('global','provider','supplier','category','product','variant')),
@@ -188,7 +178,6 @@ create table if not exists public.global_price_rules (
     or (scope='variant' and variant_id is not null))
 );
 create index if not exists global_price_rules_lookup_idx on public.global_price_rules(scope,is_active,priority desc,created_at desc);
-
 create or replace function public.upsert_global_price_rule(p_scope text,p_provider_id text,p_target_id uuid,p_method text,p_value numeric,p_allow_loss boolean)
 returns uuid language plpgsql security definer set search_path='' as $$
 declare v_actor uuid:=auth.uid(); v_id uuid; v_provider text; v_supplier uuid; v_category uuid; v_product uuid; v_variant uuid; v_lock_key text;
@@ -237,7 +226,6 @@ end;
 $$;
 revoke all on function public.upsert_global_price_rule(text,text,uuid,text,numeric,boolean) from public,anon;
 grant execute on function public.upsert_global_price_rule(text,text,uuid,text,numeric,boolean) to authenticated;
-
 create or replace function public.resolve_global_import_price_rule(p_provider_id text,p_supplier_id uuid,p_category_id uuid default null)
 returns table(id uuid,scope text,method text,value numeric,allow_loss boolean)
 language plpgsql stable security definer set search_path='' as $$
@@ -261,7 +249,6 @@ end;
 $$;
 revoke all on function public.resolve_global_import_price_rule(text,uuid,uuid) from public,anon;
 grant execute on function public.resolve_global_import_price_rule(text,uuid,uuid) to authenticated;
-
 create table if not exists public.global_background_jobs (
   id uuid primary key default gen_random_uuid(),
   job_type text not null check (job_type in ('provider_sync','stock_sync','price_sync','purchase_retry','tracking_sync')),
@@ -280,7 +267,6 @@ create table if not exists public.global_background_jobs (
   updated_at timestamptz not null default now()
 );
 create index if not exists global_background_jobs_ready_idx on public.global_background_jobs(run_after,created_at) where status in ('queued','retry');
-
 create or replace function public.enqueue_global_dropshipping_job(p_job_type text,p_provider_id text,p_payload jsonb,p_idempotency_key text)
 returns uuid language plpgsql security definer set search_path='' as $$
 declare v_actor uuid:=auth.uid(); v_id uuid; v_existing public.global_background_jobs%rowtype;
@@ -312,7 +298,6 @@ end;
 $$;
 revoke all on function public.enqueue_global_dropshipping_job(text,text,jsonb,text) from public,anon;
 grant execute on function public.enqueue_global_dropshipping_job(text,text,jsonb,text) to authenticated;
-
 create or replace function public.claim_global_dropshipping_jobs(p_limit integer,p_worker text)
 returns table(id uuid,job_type text,provider_id text,payload jsonb,attempts integer,max_attempts integer)
 language plpgsql security definer set search_path='' as $$
@@ -332,7 +317,6 @@ end;
 $$;
 revoke all on function public.claim_global_dropshipping_jobs(integer,text) from public,anon,authenticated;
 grant execute on function public.claim_global_dropshipping_jobs(integer,text) to service_role;
-
 create or replace function public.finish_global_dropshipping_job(p_job_id uuid,p_worker text,p_status text,p_error_code text,p_retry_seconds integer)
 returns boolean language plpgsql security definer set search_path='' as $$
 declare v_job public.global_background_jobs%rowtype; v_status text;
@@ -351,7 +335,6 @@ end;
 $$;
 revoke all on function public.finish_global_dropshipping_job(uuid,text,text,text,integer) from public,anon,authenticated;
 grant execute on function public.finish_global_dropshipping_job(uuid,text,text,text,integer) to service_role;
-
 create or replace function public.retry_global_dropshipping_job(p_job_id uuid)
 returns boolean language plpgsql security definer set search_path='' as $$
 declare v_job public.global_background_jobs%rowtype;
@@ -374,7 +357,6 @@ end;
 $$;
 revoke all on function public.retry_global_dropshipping_job(uuid) from public,anon;
 grant execute on function public.retry_global_dropshipping_job(uuid) to authenticated;
-
 create table if not exists public.global_import_jobs (
   id uuid primary key default gen_random_uuid(),
   provider_id text not null references public.global_dropship_providers(id),
@@ -394,7 +376,6 @@ create table if not exists public.global_import_jobs (
   unique(provider_id,idempotency_key)
 );
 create index if not exists global_import_jobs_recent_idx on public.global_import_jobs(created_at desc,status);
-
 create table if not exists public.global_fulfillments (
   id uuid primary key default gen_random_uuid(),
   order_id uuid not null references public.orders(id) on delete cascade,
@@ -422,7 +403,6 @@ create table if not exists public.global_fulfillments (
 );
 create index if not exists global_fulfillments_status_recent_idx on public.global_fulfillments(status,created_at desc);
 create index if not exists global_fulfillments_order_idx on public.global_fulfillments(order_id,created_at);
-
 create table if not exists public.global_shipment_events (
   id uuid primary key default gen_random_uuid(),
   fulfillment_id uuid not null references public.global_fulfillments(id) on delete cascade,
@@ -436,7 +416,6 @@ create table if not exists public.global_shipment_events (
   unique(fulfillment_id,event_key)
 );
 create index if not exists global_shipment_events_timeline_idx on public.global_shipment_events(fulfillment_id,occurred_at);
-
 create table if not exists public.global_financial_entries (
   id uuid primary key default gen_random_uuid(),
   fulfillment_id uuid not null references public.global_fulfillments(id) on delete restrict,
@@ -453,7 +432,6 @@ create table if not exists public.global_financial_entries (
   actor_id uuid references public.profiles(id) on delete set null,
   created_at timestamptz not null default now()
 );
-
 alter table public.global_dropship_providers enable row level security;
 alter table public.global_dropship_suppliers enable row level security;
 alter table public.global_product_sources enable row level security;
@@ -463,7 +441,6 @@ alter table public.global_fulfillments enable row level security;
 alter table public.global_shipment_events enable row level security;
 alter table public.global_financial_entries enable row level security;
 alter table public.global_background_jobs enable row level security;
-
 drop policy if exists global_providers_admin_read on public.global_dropship_providers;
 create policy global_providers_admin_read on public.global_dropship_providers for select to authenticated
   using (public.is_active_account() and (public.is_admin() or public.has_staff_permission('system.manage') or public.has_staff_permission('catalog.manage')));
@@ -501,7 +478,6 @@ grant select on public.global_dropship_providers,public.global_dropship_supplier
   public.global_price_rules,public.global_import_jobs,public.global_fulfillments,public.global_shipment_events,
   public.global_financial_entries to authenticated;
 revoke insert,update,delete on public.global_dropship_suppliers,public.global_price_rules,public.global_product_sources from authenticated;
-
 create or replace function public.is_global_product_public(p_product_id uuid)
 returns boolean language sql stable security definer set search_path='' as $$
   select exists(
@@ -512,7 +488,6 @@ returns boolean language sql stable security definer set search_path='' as $$
 $$;
 revoke all on function public.is_global_product_public(uuid) from public;
 grant execute on function public.is_global_product_public(uuid) to anon,authenticated;
-
 create or replace view public.product_variants_public with (security_barrier=true) as
   select pv.id,pv.product_id,pv.name,pv.price_delta,
     (pv.is_available and (p.catalog_scope<>'global' or pv.stock_quantity>0)) as is_available,pv.is_default,pv.sort_order
@@ -524,14 +499,12 @@ create or replace view public.product_variants_public with (security_barrier=tru
   );
 revoke all on public.product_variants_public from public,anon,authenticated;
 grant select on public.product_variants_public to anon,authenticated;
-
 drop policy if exists product_variants_published_select on public.product_variants;
 create policy product_variants_published_select on public.product_variants for select to anon,authenticated
   using (exists(select 1 from public.products p join public.vendors v on v.id=p.vendor_id
     where p.id=product_variants.product_id and p.catalog_scope='local' and p.is_available and v.status='approved')
     or exists(select 1 from public.cart_items ci join public.carts c on c.id=ci.cart_id join public.products p on p.id=ci.product_id
       where ci.product_id=product_variants.product_id and c.user_id=auth.uid() and p.catalog_scope='local'));
-
 -- Public catalog access is scoped to approved stores or published global items.
 drop policy if exists products_read_available on public.products;
 create policy products_read_available on public.products for select to anon,authenticated using (
@@ -539,7 +512,6 @@ create policy products_read_available on public.products for select to anon,auth
   or (catalog_scope='global' and admin_deleted_at is null and is_available and public.is_global_product_public(products.id))
   or public.is_admin() or public.owns_vendor(vendor_id)
 );
-
 create or replace function public.save_global_provider_credential(p_provider_id text,p_ciphertext text)
 returns text language plpgsql security definer set search_path='' as $$
 declare v_cipher bytea;
@@ -560,7 +532,7 @@ begin
       where id=p_provider_id;
   else
     insert into public.global_provider_credentials(provider_id,ciphertext,updated_by)
-      values(p_provider_id,v_cipher,auth.uid())
+      values(p_provider_id,p_ciphertext,auth.uid())
       on conflict(provider_id) do update set ciphertext=excluded.ciphertext,updated_by=excluded.updated_by,updated_at=now();
     update public.global_dropship_providers set integration_status='credentials_saved',updated_at=now()
       where id=p_provider_id and integration_status<>'connected';
@@ -572,7 +544,6 @@ end;
 $$;
 revoke all on function public.save_global_provider_credential(text,text) from public,anon;
 grant execute on function public.save_global_provider_credential(text,text) to authenticated;
-
 create or replace function public.create_global_catalog_product(p_input jsonb)
 returns uuid language plpgsql security definer set search_path='' as $$
 declare
@@ -674,7 +645,6 @@ end;
 $$;
 revoke all on function public.create_global_catalog_product(jsonb) from public,anon;
 grant execute on function public.create_global_catalog_product(jsonb) to authenticated;
-
 create or replace function public.set_global_product_status(p_product_id uuid,p_status text)
 returns boolean language plpgsql security definer set search_path='' as $$
 declare v_source public.global_product_sources%rowtype; v_actor uuid:=auth.uid();
@@ -703,7 +673,6 @@ end;
 $$;
 revoke all on function public.set_global_product_status(uuid,text) from public,anon;
 grant execute on function public.set_global_product_status(uuid,text) to authenticated;
-
 create or replace function public.guard_global_order_cancellation()
 returns trigger language plpgsql security definer set search_path='' as $$
 declare v_fulfillment_status text;
@@ -719,7 +688,6 @@ $$;
 revoke all on function public.guard_global_order_cancellation() from public,anon,authenticated;
 drop trigger if exists orders_global_cancel_guard on public.orders;
 create trigger orders_global_cancel_guard before update of status on public.orders for each row execute function public.guard_global_order_cancellation();
-
 create or replace function public.cleanup_cancelled_global_order()
 returns trigger language plpgsql security definer set search_path='' as $$
 declare v_fulfillment_id uuid;
@@ -745,7 +713,6 @@ $$;
 revoke all on function public.cleanup_cancelled_global_order() from public,anon,authenticated;
 drop trigger if exists orders_global_cancel_cleanup on public.orders;
 create trigger orders_global_cancel_cleanup after update of status on public.orders for each row execute function public.cleanup_cancelled_global_order();
-
 create or replace function public.review_global_purchase(p_fulfillment_id uuid,p_approve boolean,p_note text default '')
 returns boolean language plpgsql security definer set search_path='' as $$
 declare v_f public.global_fulfillments%rowtype; v_order public.orders%rowtype; v_order_id uuid; v_actor uuid:=auth.uid(); v_next text;
@@ -774,7 +741,6 @@ end;
 $$;
 revoke all on function public.review_global_purchase(uuid,boolean,text) from public,anon;
 grant execute on function public.review_global_purchase(uuid,boolean,text) to authenticated;
-
 create or replace function public.update_global_fulfillment_tracking(p_fulfillment_id uuid,p_status text,p_tracking_number text,p_tracking_url text,p_event_note text)
 returns boolean language plpgsql security definer set search_path='' as $$
 declare v_f public.global_fulfillments%rowtype; v_actor uuid:=auth.uid(); v_key text;
@@ -808,7 +774,6 @@ end;
 $$;
 revoke all on function public.update_global_fulfillment_tracking(uuid,text,text,text,text) from public,anon;
 grant execute on function public.update_global_fulfillment_tracking(uuid,text,text,text,text) to authenticated;
-
 create or replace function public.record_global_financial_entry(p_fulfillment_id uuid,p_entry_type text,p_amount numeric,p_currency text,p_fx_rate numeric,p_reference text,p_notes text,p_idempotency_key text)
 returns uuid language plpgsql security definer set search_path='' as $$
 declare v_f public.global_fulfillments%rowtype; v_actor uuid:=auth.uid(); v_id uuid; v_existing public.global_financial_entries%rowtype; v_signed numeric(14,2);
@@ -840,7 +805,6 @@ end;
 $$;
 revoke all on function public.record_global_financial_entry(uuid,text,numeric,text,numeric,text,text,text) from public,anon;
 grant execute on function public.record_global_financial_entry(uuid,text,numeric,text,numeric,text,text,text) to authenticated;
-
 create or replace function public.get_my_global_order_tracking(p_order_id uuid)
 returns jsonb language plpgsql stable security definer set search_path='' as $$
 declare v_result jsonb;
@@ -861,7 +825,6 @@ end;
 $$;
 revoke all on function public.get_my_global_order_tracking(uuid) from public,anon;
 grant execute on function public.get_my_global_order_tracking(uuid) to authenticated;
-
 create or replace function public.add_global_product_to_cart(p_product_id uuid,p_variant_id uuid default null,p_quantity integer default 1)
 returns uuid language plpgsql security definer set search_path='' as $$
 declare v_user uuid:=auth.uid(); v_cart uuid;
@@ -882,7 +845,6 @@ end;
 $$;
 revoke all on function public.add_global_product_to_cart(uuid,uuid,integer) from public,anon;
 grant execute on function public.add_global_product_to_cart(uuid,uuid,integer) to authenticated;
-
 -- Reuse the existing local checkout untouched. The wrapper snapshots global
 -- lines, lets the local checkout enforce all of its current rules, then adds
 -- one independently tracked supplier order per supplier in the same transaction.
@@ -1035,7 +997,6 @@ end;
 $$;
 revoke all on function public.create_parent_order_with_options_local(uuid,text,text) from public,anon,authenticated;
 revoke all on function public.create_parent_order_with_options_unkeyed(uuid,text,text) from public,anon;
-
 create or replace function public.snapshot_vendor_delivery_driver_mode()
 returns trigger language plpgsql security definer set search_path='' as $$
 begin
@@ -1051,7 +1012,6 @@ end;
 $$;
 drop trigger if exists orders_snapshot_delivery_driver_mode on public.orders;
 create trigger orders_snapshot_delivery_driver_mode before insert on public.orders for each row execute function public.snapshot_vendor_delivery_driver_mode();
-
 create or replace function public.validate_cart_item_inventory()
 returns trigger language plpgsql security definer set search_path='' as $$
 declare
@@ -1097,7 +1057,6 @@ $$;
 revoke all on function public.validate_cart_item_inventory() from public,anon,authenticated;
 drop trigger if exists cart_items_inventory_guard on public.cart_items;
 create trigger cart_items_inventory_guard before insert or update of cart_id,product_id,quantity,variant_id,unit_price on public.cart_items for each row execute function public.validate_cart_item_inventory();
-
 create or replace function public.post_merchant_order_distribution()
 returns trigger language plpgsql security definer set search_path='' as $$
 declare p public.payments%rowtype; v_has_payment boolean:=false; v_amount numeric(12,2); v_party text; entry public.merchant_ledger_entries%rowtype;
@@ -1124,7 +1083,6 @@ begin
   return new;
 end;
 $$;
-
 create or replace function public.post_merchant_payment_event()
 returns trigger language plpgsql security definer set search_path='' as $$
 declare o public.orders%rowtype; v_net numeric(12,2):=0;
@@ -1156,6 +1114,5 @@ begin
   return new;
 end;
 $$;
-
 notify pgrst,'reload schema';
 commit;

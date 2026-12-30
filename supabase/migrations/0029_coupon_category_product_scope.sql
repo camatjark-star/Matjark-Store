@@ -2,12 +2,10 @@
 alter table public.coupons
   add column if not exists category_id uuid references public.categories(id) on delete restrict,
   add column if not exists product_id uuid references public.products(id) on delete restrict;
-
 alter table public.coupons add constraint coupons_single_scope_check
   check (num_nonnulls(category_id,product_id)<=1) not valid;
 create index if not exists coupons_category_scope_idx on public.coupons(category_id) where category_id is not null;
 create index if not exists coupons_product_scope_idx on public.coupons(product_id) where product_id is not null;
-
 create or replace function public.validate_coupon_scope()
 returns trigger language plpgsql security definer set search_path = '' as $$
 declare
@@ -28,7 +26,6 @@ drop trigger if exists coupons_validate_scope on public.coupons;
 create trigger coupons_validate_scope before insert or update of vendor_id,category_id,product_id on public.coupons
 for each row execute function public.validate_coupon_scope();
 revoke all on function public.validate_coupon_scope() from public,anon,authenticated;
-
 create or replace function public.create_parent_order_with_options(
   p_address_id uuid,
   p_notes text default null,
@@ -213,10 +210,8 @@ begin
   return query select v_parent_id,v_order_number,v_total;
 end;
 $$;
-
 revoke all on function public.create_parent_order_with_options(uuid,text,text) from public,anon;
 grant execute on function public.create_parent_order_with_options(uuid,text,text) to authenticated;
-
 create or replace function public.get_admin_coupon_summaries()
 returns table(coupon_id uuid,usage_count bigint,discount_total numeric)
 language plpgsql stable security definer set search_path = '' as $$

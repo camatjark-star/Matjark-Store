@@ -24,7 +24,6 @@ alter table public.payment_webhook_events enable row level security;
 revoke all on public.payment_webhook_events from public,anon,authenticated;
 grant select,insert,update on public.payment_webhook_events to service_role;
 grant usage,select on sequence public.payment_webhook_events_id_seq to service_role;
-
 create or replace function public.apply_payment_webhook(
   p_provider text,p_event_id text,p_body_sha256 text,p_event_type text,p_order_id uuid,p_payment_reference text,
   p_amount numeric,p_currency text,p_success boolean,p_allowed_methods text[],p_event_payload jsonb default '{}'::jsonb
@@ -95,7 +94,6 @@ end;
 $$;
 revoke all on function public.claim_payment_webhook_retries(integer) from public,anon,authenticated;
 grant execute on function public.claim_payment_webhook_retries(integer) to service_role;
-
 create or replace function public.enforce_order_workflow()
 returns trigger language plpgsql security definer set search_path='' as $$
 declare

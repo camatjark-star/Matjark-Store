@@ -1,12 +1,10 @@
 alter table public.banners
   add column if not exists display_duration_seconds integer not null default 6;
-
 alter table public.banners
   drop constraint if exists banners_display_duration_seconds_range;
 alter table public.banners
   add constraint banners_display_duration_seconds_range
   check (display_duration_seconds between 3 and 30);
-
 create or replace function public.reorder_banners(p_banner_ids uuid[])
 returns void
 language plpgsql
@@ -32,6 +30,5 @@ begin
   where b.id = ordered.id;
 end;
 $$;
-
 revoke all on function public.reorder_banners(uuid[]) from public, anon;
 grant execute on function public.reorder_banners(uuid[]) to authenticated;

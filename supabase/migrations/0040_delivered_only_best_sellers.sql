@@ -16,6 +16,5 @@ as $$
   order by sum(oi.quantity) desc
   limit greatest(1, least(coalesce(p_limit, 8), 24));
 $$;
-
 revoke all on function public.get_best_selling_products(int) from public;
 grant execute on function public.get_best_selling_products(int) to anon, authenticated;

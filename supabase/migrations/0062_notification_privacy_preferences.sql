@@ -8,7 +8,6 @@ alter table public.notifications
   add column if not exists ticket_id uuid references public.support_tickets(id) on delete set null,
   add column if not exists required_permission text,
   add column if not exists dedupe_key text;
-
 update public.notifications n
 set order_id = nullif(n.data->>'order_id','')::uuid
 where n.order_id is null and n.data ? 'order_id'
@@ -21,7 +20,6 @@ create unique index if not exists notifications_user_dedupe_key
   on public.notifications(user_id,dedupe_key) where dedupe_key is not null;
 create index if not exists notifications_admin_permission_idx
   on public.notifications(required_permission,created_at desc) where required_permission is not null;
-
 create table if not exists public.notification_preferences (
   user_id uuid not null references auth.users(id) on delete cascade,
   category text not null check (category in (
@@ -44,7 +42,6 @@ drop policy if exists notification_preferences_owner on public.notification_pref
 create policy notification_preferences_owner on public.notification_preferences for all to authenticated
   using (user_id=auth.uid() and public.is_active_account())
   with check (user_id=auth.uid() and public.is_active_account());
-
 create or replace function public.guard_notification_preference()
 returns trigger language plpgsql security definer set search_path='' as $$
 declare app_role public.user_role;
@@ -85,7 +82,6 @@ revoke all on function public.guard_notification_preference() from public,anon,a
 drop trigger if exists guard_notification_preference on public.notification_preferences;
 create trigger guard_notification_preference before insert or update on public.notification_preferences
 for each row execute function public.guard_notification_preference();
-
 -- Inbox data is private to its recipient, including for staff and administrators.
 drop policy if exists notifications_owner on public.notifications;
 drop policy if exists notifications_owner_read on public.notifications;
@@ -102,13 +98,11 @@ revoke all on public.notifications from anon,authenticated;
 grant select on public.notifications to authenticated;
 grant update(is_read,is_archived) on public.notifications to authenticated;
 grant all on public.notifications to service_role;
-
 alter table public.staff_permission_grants drop constraint if exists staff_permission_grants_permission_key_check;
 alter table public.staff_permission_grants add constraint staff_permission_grants_permission_key_check
   check(permission_key in ('catalog.manage','orders.manage','customers.manage','inventory.manage','marketing.manage',
     'shipping.manage','reports.view','payments.manage','stores.manage','support.manage','commissions.manage',
     'settlements.manage','system.manage','notifications.manage'));
-
 -- The only client-callable broadcast is a consent-respecting customer offer.
 create or replace function public.send_admin_notification(
   p_audience text,p_user_id uuid,p_title text,p_body text
@@ -150,7 +144,6 @@ end;
 $$;
 revoke all on function public.send_admin_notification(text,uuid,text,text) from public,anon;
 grant execute on function public.send_admin_notification(text,uuid,text,text) to authenticated;
-
 -- Support messages notify staff only when authored by the requester; staff replies
 -- notify only that ticket's requester. Internal notes never enter an inbox.
 create or replace function public.notify_support_activity()
@@ -191,7 +184,6 @@ begin
 end;
 $$;
 revoke all on function public.notify_support_activity() from public,anon,authenticated;
-
 create or replace function public.notify_order_change()
 returns trigger language plpgsql security definer set search_path='' as $$
 declare
@@ -233,7 +225,6 @@ begin
   return new;
 end;
 $$;
-
 create or replace function public.notify_payment_change()
 returns trigger language plpgsql security definer set search_path='' as $$
 declare
@@ -257,7 +248,6 @@ begin
   return new;
 end;
 $$;
-
 -- Persist per-device delivery state so a retry never resends to devices that succeeded.
 alter table public.push_delivery_outbox drop constraint if exists push_delivery_outbox_status_check;
 alter table public.push_delivery_outbox add constraint push_delivery_outbox_status_check
@@ -276,7 +266,6 @@ create table if not exists public.push_delivery_attempts (
 alter table public.push_delivery_attempts enable row level security;
 revoke all on public.push_delivery_attempts from public,anon,authenticated;
 grant select,insert,update,delete on public.push_delivery_attempts to service_role;
-
 create table if not exists public.notification_campaigns (
   id uuid primary key default gen_random_uuid(),
   created_by uuid not null references public.profiles(id) on delete restrict,
@@ -302,7 +291,6 @@ grant select,insert,update,delete on public.notification_campaigns to service_ro
 drop policy if exists notification_campaigns_staff_read on public.notification_campaigns;
 create policy notification_campaigns_staff_read on public.notification_campaigns for select to authenticated
   using(public.has_staff_permission('notifications.manage'));
-
 create or replace function public.materialize_notification_campaign(p_campaign_id uuid)
 returns integer language plpgsql security definer set search_path='' as $$
 declare c public.notification_campaigns%rowtype; inserted_count integer;
@@ -326,7 +314,6 @@ begin
 end;
 $$;
 revoke all on function public.materialize_notification_campaign(uuid) from public,anon,authenticated;
-
 create or replace function public.create_notification_campaign(
   p_title text,p_body text,p_image_url text default null,p_href text default '/store',
   p_starts_at timestamptz default null,p_ends_at timestamptz default null
@@ -360,7 +347,6 @@ end;
 $$;
 revoke all on function public.create_notification_campaign(text,text,text,text,timestamptz,timestamptz) from public,anon;
 grant execute on function public.create_notification_campaign(text,text,text,text,timestamptz,timestamptz) to authenticated;
-
 create or replace function public.dispatch_notification_campaigns(p_limit integer default 50)
 returns integer language plpgsql security definer set search_path='' as $$
 declare c record; processed integer:=0;
@@ -377,7 +363,6 @@ end;
 $$;
 revoke all on function public.dispatch_notification_campaigns(integer) from public,anon,authenticated;
 grant execute on function public.dispatch_notification_campaigns(integer) to service_role;
-
 create or replace function public.get_notification_campaign_delivery_summary(p_campaign_id uuid)
 returns table(recipient_count integer,push_delivered integer,push_pending integer,push_failed integer,push_skipped integer)
 language plpgsql stable security definer set search_path='' as $$
@@ -396,7 +381,6 @@ end;
 $$;
 revoke all on function public.get_notification_campaign_delivery_summary(uuid) from public,anon;
 grant execute on function public.get_notification_campaign_delivery_summary(uuid) to authenticated;
-
 create or replace function public.preview_notification_campaign_recipients()
 returns integer language plpgsql stable security definer set search_path='' as $$
 declare eligible integer;
@@ -410,4 +394,3 @@ end;
 $$;
 revoke all on function public.preview_notification_campaign_recipients() from public,anon;
 grant execute on function public.preview_notification_campaign_recipients() to authenticated;
-

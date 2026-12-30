@@ -1,10 +1,8 @@
 alter table public.product_variants
   add column if not exists is_default boolean not null default false,
   add column if not exists sort_order integer not null default 0;
-
 alter table public.order_items
   add column if not exists variant_name text;
-
 do $$
 declare
   product_row record;
@@ -76,14 +74,11 @@ begin
     and p.specifications ? 'price_options';
 end;
 $$;
-
 alter table public.product_variants
   add constraint product_variants_nonnegative_sort_order check (sort_order >= 0);
-
 create unique index if not exists product_variants_one_active_default
   on public.product_variants(product_id)
   where is_available and is_default;
-
 create or replace function public.sync_product_price_options(p_product_id uuid, p_options jsonb)
 returns void
 language plpgsql
@@ -220,9 +215,7 @@ begin
   where product_id = p_product_id and not (id = any(keep_ids));
 end;
 $$;
-
 revoke all on function public.sync_product_price_options(uuid,jsonb) from public, anon, authenticated;
-
 create or replace function public.save_product_with_price_options(
   p_product_id uuid,
   p_vendor_id uuid,
@@ -332,10 +325,8 @@ begin
   return saved_id;
 end;
 $$;
-
 revoke all on function public.save_product_with_price_options(uuid,uuid,uuid,uuid,jsonb,jsonb,text,text,numeric,numeric,integer,boolean,jsonb,jsonb,boolean,boolean,text,jsonb) from public, anon;
 grant execute on function public.save_product_with_price_options(uuid,uuid,uuid,uuid,jsonb,jsonb,text,text,numeric,numeric,integer,boolean,jsonb,jsonb,boolean,boolean,text,jsonb) to authenticated;
-
 create or replace function public.sync_legacy_product_price_options()
 returns trigger
 language plpgsql
@@ -350,7 +341,6 @@ begin
   return new;
 end;
 $$;
-
 revoke all on function public.sync_legacy_product_price_options() from public, anon, authenticated;
 drop trigger if exists products_sync_legacy_price_options_insert on public.products;
 create trigger products_sync_legacy_price_options_insert
@@ -362,7 +352,6 @@ create trigger products_sync_legacy_price_options_update
 after update of specifications on public.products
 for each row when (new.specifications ? 'price_options')
 execute function public.sync_legacy_product_price_options();
-
 drop policy if exists product_variants_published_select on public.product_variants;
 create policy product_variants_published_select on public.product_variants
 for select to anon, authenticated
@@ -378,11 +367,9 @@ using (
     where ci.product_id = product_variants.product_id and c.user_id = auth.uid()
   )
 );
-
 revoke insert, update, delete on public.product_variants from anon, authenticated;
 grant select on public.product_variants to anon, authenticated;
 revoke insert, update, delete on public.order_items from anon, authenticated;
-
 create or replace function public.validate_cart_item_inventory()
 returns trigger
 language plpgsql
@@ -478,13 +465,11 @@ begin
   return new;
 end;
 $$;
-
 revoke all on function public.validate_cart_item_inventory() from public, anon, authenticated;
 drop trigger if exists cart_items_inventory_guard on public.cart_items;
 create trigger cart_items_inventory_guard
 before insert or update of cart_id, product_id, quantity, variant_id, unit_price on public.cart_items
 for each row execute function public.validate_cart_item_inventory();
-
 create or replace function public.create_parent_order_with_options(
   p_address_id uuid,
   p_notes text default null,
@@ -726,8 +711,6 @@ begin
   return query select v_parent_id,v_order_number,v_total;
 end;
 $$;
-
 revoke all on function public.create_parent_order_with_options(uuid,text,text) from public, anon;
 grant execute on function public.create_parent_order_with_options(uuid,text,text) to authenticated;
-
 notify pgrst, 'reload schema';

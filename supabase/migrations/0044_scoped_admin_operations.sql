@@ -7,7 +7,6 @@ alter table public.staff_permission_grants
     'catalog.manage','orders.manage','customers.manage','inventory.manage',
     'marketing.manage','shipping.manage','reports.view'
   ));
-
 create or replace function public.has_staff_permission(p_permission text)
 returns boolean
 language sql stable security definer set search_path = '' as $$
@@ -23,7 +22,6 @@ language sql stable security definer set search_path = '' as $$
     else exists (select 1 from public.staff_permission_grants g where g.profile_id=auth.uid() and g.permission_key=p_permission)
   end;
 $$;
-
 create or replace function public.set_staff_permissions(
   p_profile_id uuid, p_full_access boolean, p_permission_keys text[] default array[]::text[]
 )
@@ -50,7 +48,6 @@ begin
   return true;
 end;
 $$;
-
 -- Inventory: permit stock reads and RPC adjustments, while preventing edits to product metadata.
 drop policy if exists products_staff_inventory_read on public.products;
 create policy products_staff_inventory_read on public.products for select to authenticated using (public.has_staff_permission('inventory.manage'));
@@ -60,7 +57,6 @@ create policy products_staff_inventory_update on public.products for update to a
 drop policy if exists inventory_movements_read on public.inventory_movements;
 create policy inventory_movements_read on public.inventory_movements for select to authenticated
   using (public.is_admin() or public.has_staff_permission('inventory.manage') or public.owns_vendor(vendor_id));
-
 drop function if exists public.enforce_inventory_staff_scope();
 create function public.enforce_inventory_staff_scope()
 returns trigger language plpgsql security definer set search_path='' as $$
@@ -75,7 +71,6 @@ $$;
 revoke all on function public.enforce_inventory_staff_scope() from public,anon,authenticated;
 drop trigger if exists enforce_inventory_staff_scope on public.products;
 create trigger enforce_inventory_staff_scope before update on public.products for each row execute function public.enforce_inventory_staff_scope();
-
 create or replace function public.adjust_product_inventory(p_product_id uuid,p_delta integer,p_reason text)
 returns integer language plpgsql security definer set search_path=public,pg_temp as $$
 declare item public.products%rowtype; note text:=left(btrim(coalesce(p_reason,'')),240);
@@ -93,7 +88,6 @@ end;
 $$;
 revoke all on function public.adjust_product_inventory(uuid,integer,text) from public,anon;
 grant execute on function public.adjust_product_inventory(uuid,integer,text) to authenticated;
-
 -- Marketing: banner and coupon writes are permission-scoped and coupon history remains read-only.
 drop policy if exists banners_staff_marketing_manage on public.banners;
 create policy banners_staff_marketing_manage on public.banners for all to authenticated
@@ -110,7 +104,6 @@ create policy products_staff_marketing_read on public.products for select to aut
 drop policy if exists vendors_staff_marketing_read on public.vendors;
 create policy vendors_staff_marketing_read on public.vendors for select to authenticated
   using (public.has_staff_permission('marketing.manage') and status='approved'::public.approval_status);
-
 -- Shipping configuration is isolated from store ownership, payments and system settings.
 drop policy if exists delivery_zones_staff_shipping_manage on public.delivery_zones;
 create policy delivery_zones_staff_shipping_manage on public.delivery_zones for all to authenticated
@@ -118,7 +111,6 @@ create policy delivery_zones_staff_shipping_manage on public.delivery_zones for 
 drop policy if exists vendors_staff_shipping_read on public.vendors;
 create policy vendors_staff_shipping_read on public.vendors for select to authenticated
   using (public.has_staff_permission('shipping.manage') and status='approved'::public.approval_status);
-
 -- Analytics RPCs expose aggregated data only to explicitly granted report users.
 create or replace function public.get_admin_dashboard_summary(p_from timestamptz,p_to timestamptz)
 returns jsonb language plpgsql stable security definer set search_path=public,pg_temp as $$
@@ -161,7 +153,6 @@ begin
   ) select days.d,coalesce(totals.n,0),coalesce(totals.sales,0) from days left join totals on totals.d=days.d order by days.d;
 end;
 $$;
-
 -- Upload paths stay separated by permission domain.
 drop policy if exists storage_store_media_upload on storage.objects;
 create policy storage_store_media_upload on storage.objects for insert to authenticated
@@ -179,7 +170,6 @@ with check (
 drop policy if exists vendors_staff_inventory_read on public.vendors;
 create policy vendors_staff_inventory_read on public.vendors for select to authenticated
   using (public.has_staff_permission('inventory.manage') and status='approved'::public.approval_status);
-
 create or replace function public.get_admin_coupon_summaries()
 returns table(coupon_id uuid,usage_count bigint,discount_total numeric)
 language plpgsql stable security definer set search_path='' as $$
@@ -188,4 +178,3 @@ begin
   return query select u.coupon_id,count(*)::bigint,coalesce(sum(u.discount_amount),0)::numeric from public.coupon_usages u group by u.coupon_id;
 end;
 $$;
-

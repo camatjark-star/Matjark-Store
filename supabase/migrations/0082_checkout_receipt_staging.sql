@@ -9,7 +9,6 @@ with check (
   and storage.filename(name) ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.receipt$'
   and public.is_active_account()
 );
-
 drop policy if exists payment_receipt_staging_read on storage.objects;
 create policy payment_receipt_staging_read on storage.objects
 for select to authenticated
@@ -19,7 +18,6 @@ using (
   and (storage.foldername(name))[2]=auth.uid()::text
   and public.is_active_account()
 );
-
 drop policy if exists payment_receipt_staging_delete on storage.objects;
 create policy payment_receipt_staging_delete on storage.objects
 for delete to authenticated

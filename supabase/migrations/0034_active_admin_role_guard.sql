@@ -16,7 +16,6 @@ as $$
     'guest'::public.user_role
   );
 $$;
-
 create or replace function public.is_admin()
 returns boolean
 language sql

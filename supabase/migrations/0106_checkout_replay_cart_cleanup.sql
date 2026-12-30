@@ -1,13 +1,10 @@
 begin;
-
 -- Keep the existing checkout/idempotency contract while cleaning up the exact
 -- cart snapshot when a retry resolves to an already-created parent order.
 alter function public.create_parent_order_with_options(uuid, text, text, text)
   rename to create_parent_order_with_options_idempotent_v1;
-
 revoke all on function public.create_parent_order_with_options_idempotent_v1(uuid, text, text, text)
   from public, anon, authenticated;
-
 create function public.create_parent_order_with_options(
   p_address_id uuid,
   p_notes text,
@@ -72,10 +69,7 @@ begin
   end loop;
 end;
 $$;
-
 revoke all on function public.create_parent_order_with_options(uuid, text, text, text) from public, anon;
 grant execute on function public.create_parent_order_with_options(uuid, text, text, text) to authenticated;
-
 notify pgrst, 'reload schema';
-
 commit;

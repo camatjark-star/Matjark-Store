@@ -15,6 +15,7 @@ function normalizeQuery(value: string) {
 
 export function StoreProductFilter({
   storeId,
+  unifiedLocalCatalog = false,
   categories,
   categoriesError,
   initialCategoryId,
@@ -23,6 +24,7 @@ export function StoreProductFilter({
   initialProductsError,
 }: {
   storeId: string;
+  unifiedLocalCatalog?: boolean;
   categories: StoreCategoryOption[];
   categoriesError: boolean;
   initialCategoryId: string;
@@ -56,6 +58,14 @@ export function StoreProductFilter({
     setQuery(normalizedQuery);
     setPending(true);
     setFilterError(false);
+
+    if (unifiedLocalCatalog && !categoryId && !normalizedQuery) {
+      setProducts([]);
+      setHasMore(false);
+      setPending(false);
+      activeFilterController.current?.abort();
+      return;
+    }
 
     if (updateHistory) {
       const url = new URL(window.location.href);
@@ -91,7 +101,7 @@ export function StoreProductFilter({
     } finally {
       if (requestId === latestRequest.current) setPending(false);
     }
-  }, [storeId]);
+  }, [storeId, unifiedLocalCatalog]);
 
   useEffect(() => {
     function restoreFiltersFromHistory() {
@@ -151,7 +161,7 @@ export function StoreProductFilter({
   return <>
     <h2 className="mt-8 text-xl font-black">أقسام منتجات المتجر</h2>
     {categoriesError ? <p role="status" className="mt-3 text-sm text-[var(--muted)]">تعذر تحميل أقسام المتجر.</p> : categories.length ? <nav aria-label="أقسام منتجات المتجر" className="mt-3 flex flex-wrap gap-2">
-      <button type="button" aria-pressed={!selectedCategoryId} onClick={() => void applyFilters("", query)} className={`rounded-full border px-4 py-2 text-sm font-bold ${!selectedCategoryId ? "border-[var(--brand-green)] bg-[#eef5df]" : "border-[var(--line)]"}`}>كل المنتجات</button>
+      {!unifiedLocalCatalog ? <button type="button" aria-pressed={!selectedCategoryId} onClick={() => void applyFilters("", query)} className={`rounded-full border px-4 py-2 text-sm font-bold ${!selectedCategoryId ? "border-[var(--brand-green)] bg-[#eef5df]" : "border-[var(--line)]"}`}>كل المنتجات</button> : null}
       {categories.map((category) => {
         const active = selectedCategoryId === category.id;
         return <button key={category.id} type="button" aria-pressed={active} onClick={() => void applyFilters(category.id, query)} className={`rounded-full border px-4 py-2 text-sm font-bold ${active ? "border-[var(--brand-green)] bg-[#eef5df]" : "border-[var(--line)]"}`}>{category.label}</button>;

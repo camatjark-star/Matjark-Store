@@ -59,10 +59,8 @@ begin
     jsonb_build_object('order_id', v_order.id, 'reason', v_reason, 'refund_reference', v_reference, 'amount', v_payment.amount));
 end;
 $$;
-
 revoke all on function public.review_payment_refund(uuid, text, text) from public, anon;
 grant execute on function public.review_payment_refund(uuid, text, text) to authenticated;
-
 -- The order status notification covers a refund. Avoid a second customer alert
 -- from the payment trigger for the same refund transaction.
 drop trigger if exists trg_payment_status_notify on public.payments;
@@ -71,7 +69,6 @@ after update of status on public.payments
 for each row
 when (old.status is distinct from new.status and new.status <> 'refunded')
 execute function public.notify_payment_change();
-
 create or replace function public.enforce_order_workflow()
 returns trigger language plpgsql security definer set search_path='' as $$
 declare

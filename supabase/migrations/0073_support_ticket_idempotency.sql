@@ -1,10 +1,8 @@
 alter table public.support_tickets
   add column if not exists idempotency_key text;
-
 create unique index if not exists support_tickets_requester_idempotency_unique
   on public.support_tickets(requester_id,idempotency_key)
   where idempotency_key is not null;
-
 create or replace function public.create_support_ticket(
   p_requester_role text,
   p_vendor_id uuid,
@@ -60,10 +58,8 @@ begin
   values(v_id,auth.uid(),btrim(p_body));
   return v_id;
 end $$;
-
 revoke all on function public.create_support_ticket(text,uuid,uuid,text,text,text,text) from public,anon;
 grant execute on function public.create_support_ticket(text,uuid,uuid,text,text,text,text) to authenticated;
-
 create or replace function public.reply_support_ticket(p_ticket_id uuid,p_body text)
 returns boolean language plpgsql security definer set search_path='' as $$
 declare t public.support_tickets%rowtype; v_role public.user_role;
@@ -101,10 +97,8 @@ begin
   update public.support_tickets set updated_at=now() where id=t.id;
   return true;
 end $$;
-
 revoke all on function public.reply_support_ticket(uuid,text) from public,anon;
 grant execute on function public.reply_support_ticket(uuid,text) to authenticated;
-
 create or replace function public.reply_support_ticket_with_attachment(
   p_ticket_id uuid,
   p_body text,
@@ -161,6 +155,5 @@ begin
   update public.support_tickets set updated_at=now() where id=t.id;
   return v_message;
 end $$;
-
 revoke all on function public.reply_support_ticket_with_attachment(uuid,text,text,boolean) from public,anon;
 grant execute on function public.reply_support_ticket_with_attachment(uuid,text,text,boolean) to authenticated;

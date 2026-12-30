@@ -19,7 +19,6 @@ create policy coupon_usages_related_read on public.coupon_usages for select to a
 );
 grant select on public.coupon_usages to authenticated;
 revoke insert,update,delete,truncate,references,trigger on public.coupon_usages from anon,authenticated;
-
 create or replace function public.create_parent_order(p_address_id uuid,p_notes text default null)
 returns table(parent_order_id uuid,order_number text,total_amount numeric)
 language plpgsql security definer set search_path='' as $$

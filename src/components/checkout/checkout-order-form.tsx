@@ -40,6 +40,15 @@ type DeliveryPreview = {
   mode: "single_per_order" | "per_store";
   chargeDelivery: boolean;
 };
+type GlobalPaymentPreview = {
+  has_global_items: boolean;
+  product_amount_egp: number;
+  international_shipping_egp: number;
+  cod_deposit_percent: number;
+  cod_deposit_egp: number;
+  cod_due_at_delivery_egp: number;
+  prepaid_due_now_egp: number;
+};
 type FormState =
   | { kind: "idle" }
   | { kind: "error"; message: string }
@@ -57,6 +66,8 @@ function getOrderErrorMessage(error: string) {
     address: "اختر عنوان توصيل صالحاً أو أضف عنواناً جديداً.",
     phone: "أدخل رقم هاتف صحيحاً لإتمام الطلب.",
     payment: "اختر وسيلة دفع مفعّلة.",
+    local_cod: "الدفع عند الاستلام غير متاح لأن المورد المحلي لم يؤكد دعم التحصيل. اختر وسيلة دفع إلكترونية.",
+    global_shipping: "تعذر التحقق من رسوم الشحن الدولي. حدّث الصفحة بعد قليل قبل تأكيد الطلب.",
     receipt: "تعذر التحقق من صورة الإيصال. أعد اختيارها ثم حاول مجدداً.",
     shipping_minimum: "قيمة المنتجات أقل من الحد الأدنى المطلوب لمنطقة التوصيل المحددة.",
     delivery_limit: "اكتمل الحد اليومي للتوصيل. حاول مرة أخرى في يوم آخر.",
@@ -74,6 +85,10 @@ export function CheckoutOrderForm({
   checkoutIdempotencyKey,
   summary,
   deliveryPreview,
+  globalPaymentPreview,
+  globalPolicyUnavailable,
+  localCashAllowed,
+  localCodMessage,
 }: {
   addresses: Address[];
   fallbackPhone: string;
@@ -82,11 +97,19 @@ export function CheckoutOrderForm({
   checkoutIdempotencyKey: string;
   summary: ReactNode;
   deliveryPreview: DeliveryPreview;
+  globalPaymentPreview: GlobalPaymentPreview;
+  globalPolicyUnavailable: boolean;
+  localCashAllowed: boolean;
+  localCodMessage: string | null;
 }) {
   const router = useRouter();
   const receiptFile = useRef<File | null>(null);
   const stagePathRef = useRef<string | null>(null);
-  const [selectedMethod, setSelectedMethod] = useState<Method["id"]>(methods[0]?.id ?? "cash");
+  const [selectedMethod, setSelectedMethod] = useState<Method["id"] | "global_cod">(localCashAllowed ? methods[0]?.id ?? "cash" : methods.find((method) => method.id !== "cash")?.id ?? "cash");
+  const availableDepositMethods = methods.filter((method) => transferMethods.has(method.id));
+  const [globalDepositMethod, setGlobalDepositMethod] = useState<"vodafone_cash" | "instapay">(
+    availableDepositMethods[0]?.id === "vodafone_cash" ? "vodafone_cash" : "instapay",
+  );
   const initialAddress = addresses.find((address) => address.is_default) ?? addresses[0];
   const [selectedAddressId, setSelectedAddressId] = useState(initialAddress?.id ?? "");
   const [stagedReceiptPath, setStagedReceiptPath] = useState("");
@@ -110,9 +133,11 @@ export function CheckoutOrderForm({
     }
   }
 
-  function handleMethodChange(method: Method["id"]) {
+  function handleMethodChange(method: Method["id"] | "global_cod") {
+    const currentReceiptMethod = selectedMethod === "global_cod" ? globalDepositMethod : selectedMethod;
+    const nextReceiptMethod = method === "global_cod" ? globalDepositMethod : method;
     setSelectedMethod(method);
-    if (method === "cash" && state.kind !== "receipt_failed") discardStagedReceipt();
+    if (currentReceiptMethod !== nextReceiptMethod && state.kind !== "receipt_failed") discardStagedReceipt();
   }
 
   function handleReceiptChange(file: File | null) {
@@ -178,8 +203,10 @@ export function CheckoutOrderForm({
       if (previousState.kind === "receipt_unavailable" || previousState.kind === "order_unknown") return previousState;
 
       const method = String(form.get("payment_method") || "cash");
+      const depositMethod = String(form.get("global_deposit_payment_method") || "cash");
+      const requiresTransfer = method === "global_cod" ? depositMethod !== "cash" : transferMethods.has(method as Method["id"]);
       let stagePath = stagePathRef.current;
-      if (transferMethods.has(method)) {
+      if (requiresTransfer) {
         const file = receiptFile.current;
         if (!stagePath) {
           if (!file) { unlockSubmission(); return { kind: "error", message: "ارفع صورة إيصال التحويل قبل تأكيد الطلب." }; }
@@ -243,7 +270,8 @@ export function CheckoutOrderForm({
     initialState,
   );
 
-  const isTransfer = transferMethods.has(selectedMethod);
+  const isTransfer = selectedMethod === "global_cod" || transferMethods.has(selectedMethod);
+  const isGlobalCod = selectedMethod === "global_cod";
   const isRetryingReceipt = state.kind === "receipt_failed";
   const orderAlreadyCreated = state.kind === "receipt_failed" || state.kind === "receipt_unavailable" || state.kind === "receipt_cleanup_failed" || state.kind === "order_unknown";
   const activeAddress = addresses.find((address) => address.id === selectedAddressId)
@@ -252,11 +280,15 @@ export function CheckoutOrderForm({
   const activeAddressId = activeAddress?.id ?? selectedAddressId;
   const selectedQuote = deliveryPreview.quotesByAddressId[activeAddressId];
   const deliveryAmount = deliveryPreview.chargeDelivery ? selectedQuote?.fee ?? 0 : 0;
-  const displayedTotal = Math.max(0, deliveryPreview.orderSubtotal + deliveryPreview.tax + deliveryAmount - deliveryPreview.discount);
+  const internationalShipping = globalPaymentPreview.has_global_items ? Number(globalPaymentPreview.international_shipping_egp || 0) : 0;
+  const displayedTotal = globalPolicyUnavailable
+    ? null
+    : Math.max(0, deliveryPreview.orderSubtotal + deliveryPreview.tax + deliveryAmount + internationalShipping - deliveryPreview.discount);
 
   return <form action={formAction} onSubmit={(event) => { if (submissionGuard.current) { event.preventDefault(); return; } submissionGuard.current = true; setSubmissionLocked(true); }} className="mt-6 grid gap-5 rounded-2xl border border-[var(--line)] p-5">
     <input type="hidden" name="checkout_idempotency_key" value={checkoutIdempotencyKey} />
     <input type="hidden" name="staged_receipt_path" value={stagedReceiptPath} />
+    <input type="hidden" name="global_deposit_payment_method" value={isGlobalCod ? globalDepositMethod : "cash"} />
     <section>
       <h2 className="font-extrabold">عنوان التوصيل</h2>
       <CheckoutAddressSelector key={addresses.map((item) => item.id).join(":")} addresses={addresses} fallbackPhone={fallbackPhone} selectedAddressId={activeAddressId} onAddressChange={setSelectedAddressId} />
@@ -265,7 +297,7 @@ export function CheckoutOrderForm({
     <section>
       <h2 className="font-extrabold">وسيلة الدفع</h2>
       {methods.length ? <div className="mt-3 grid gap-2">{methods.map((method) => <label key={method.id} className="flex cursor-pointer items-start gap-3 rounded-xl border border-[var(--line)] p-3">
-        <input required type="radio" name="payment_method" value={method.id} checked={selectedMethod === method.id} disabled={pending || orderAlreadyCreated} onChange={() => handleMethodChange(method.id)} className="mt-1 accent-[#f7941d]" />
+        <input required type="radio" name="payment_method" value={method.id} checked={selectedMethod === method.id} disabled={pending || orderAlreadyCreated || globalPolicyUnavailable || (method.id === "cash" && (!localCashAllowed || (globalPaymentPreview.has_global_items && internationalShipping > 0)))} onChange={() => handleMethodChange(method.id)} className="mt-1 accent-[#f7941d]" />
         <span className="min-w-0 flex-1">
           <b>{method.label}</b>
           {method.description ? <span className="mt-1 block text-sm text-[var(--muted)]">{method.description}</span> : null}
@@ -274,7 +306,23 @@ export function CheckoutOrderForm({
           {safeRemoteImage(method.qr_url) ? <Image src={safeRemoteImage(method.qr_url)!} alt="رمز التحويل" width={120} height={120} className="mt-2 rounded-lg" /> : null}
         </span>
       </label>)}</div> : <p className="mt-3 text-sm text-red-700">لا توجد وسائل دفع مفعّلة. تواصل مع الإدارة.</p>}
+      {localCodMessage ? <p role="status" className="mt-3 rounded-lg bg-orange-50 p-3 text-xs leading-6 text-orange-900">{localCodMessage}</p> : null}
     </section>
+
+    {globalPaymentPreview.has_global_items && internationalShipping > 0 && availableDepositMethods.length ? <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[var(--line)] p-3">
+      <input required type="radio" name="payment_method" value="global_cod" checked={isGlobalCod} disabled={pending || orderAlreadyCreated || globalPolicyUnavailable || !localCashAllowed} onChange={() => handleMethodChange("global_cod")} className="mt-1 accent-[#f7941d]" />
+      <span className="min-w-0 flex-1">
+        <b>الدفع عند الاستلام مع مقدم الشحن الدولي</b>
+        <span className="mt-1 block text-sm text-[var(--muted)]">مقدم {globalPaymentPreview.cod_deposit_percent}% من الشحن فقط: {formatPrice(globalPaymentPreview.cod_deposit_egp)}. وعند الاستلام: {formatPrice(globalPaymentPreview.cod_due_at_delivery_egp)}.</span>
+        {isGlobalCod ? <select value={globalDepositMethod} onChange={(event) => {
+          const method = event.target.value as "vodafone_cash" | "instapay";
+          if (method !== globalDepositMethod && state.kind !== "receipt_failed") discardStagedReceipt();
+          setGlobalDepositMethod(method);
+        }} className="mt-2 rounded-lg border border-[var(--line)] bg-white px-3 py-2 text-sm">
+          {availableDepositMethods.map((method) => <option key={method.id} value={method.id}>{method.label}</option>)}
+        </select> : null}
+      </span>
+    </label> : null}
 
     {isTransfer ? <section className="rounded-xl border border-orange-200 bg-orange-50/70 p-4">
       <h2 className="font-extrabold">إيصال الدفع الإلكتروني</h2>
@@ -286,14 +334,16 @@ export function CheckoutOrderForm({
     <label className="grid gap-1.5 text-sm font-bold">ملاحظات للمتجر (اختياري)<textarea name="notes" rows={3} maxLength={1000} className="rounded-xl border border-[var(--line)] p-3 font-normal" /></label>
     {summary}
 
+    {globalPolicyUnavailable ? <p role="alert" className="rounded-xl bg-orange-50 p-3 text-sm text-orange-900">تعذر تحميل الشحن الدولي وسياسة الدفع. أعد المحاولة لاحقًا.</p> : null}
     {localMessage ? <p role="status" className="rounded-xl bg-orange-50 p-3 text-sm text-orange-900">{localMessage}</p> : null}
     <section aria-live="polite" className="grid gap-2 rounded-xl border border-[var(--line)] p-4 text-sm">
       <h2 className="font-extrabold">إجمالي الطلب التقديري</h2>
-      <p className="flex justify-between"><span>رسوم التوصيل</span><b>{formatPrice(deliveryAmount)}</b></p>
+      <p className="flex justify-between"><span>التوصيل المحلي</span><b>{formatPrice(deliveryAmount)}</b></p>
+      {globalPaymentPreview.has_global_items ? <p className="flex justify-between"><span>الشحن الدولي</span><b>{globalPolicyUnavailable ? "غير متاح" : formatPrice(internationalShipping)}</b></p> : null}
       <p className="text-xs text-[var(--muted)]">{deliveryPreview.mode === "single_per_order" ? "تُحتسب رسوم توصيل واحدة للطلب بالكامل." : "تُحتسب رسوم التوصيل حسب المتاجر المشاركة."}</p>
       {selectedQuote?.etaDaysMin && selectedQuote.etaDaysMax ? <p className="text-xs text-[var(--muted)]">المدة التقديرية: {selectedQuote.etaDaysMin}–{selectedQuote.etaDaysMax} يوم</p> : null}
       {selectedQuote && !selectedQuote.minimumMet ? <p role="alert" className="rounded-lg bg-orange-50 p-2 text-orange-900">الحد الأدنى للتوصيل لهذا العنوان {formatPrice(selectedQuote.minimumOrderAmount ?? 0)}. أضف منتجات أو اختر عنوانًا آخر.</p> : null}
-      <p className="flex justify-between border-t border-[var(--line)] pt-2 text-base"><span>الإجمالي التقديري</span><b>{formatPrice(displayedTotal)}</b></p>
+      <p className="flex justify-between border-t border-[var(--line)] pt-2 text-base"><span>الإجمالي التقديري</span><b>{displayedTotal === null ? "غير متاح" : formatPrice(displayedTotal)}</b></p>
     </section>
     {state.kind !== "idle" ? <div role="alert" className="rounded-xl bg-orange-50 p-3 text-sm text-orange-900">
       <p>{state.message}</p>
@@ -302,7 +352,7 @@ export function CheckoutOrderForm({
       {state.kind === "order_unknown" ? <Link href="/orders" className="mt-2 inline-block font-bold underline">مراجعة طلباتي</Link> : null}
     </div> : null}
 
-    {addresses.length && methods.length && state.kind !== "receipt_unavailable" && state.kind !== "receipt_cleanup_failed" && state.kind !== "order_unknown" ? <button type="submit" disabled={pending || submissionLocked || Boolean(selectedQuote && !selectedQuote.minimumMet)} className="min-h-12 w-full rounded-xl bg-[var(--brand-orange)] px-5 py-3 font-extrabold text-white disabled:cursor-wait disabled:opacity-60">
+    {addresses.length && methods.length && state.kind !== "receipt_unavailable" && state.kind !== "receipt_cleanup_failed" && state.kind !== "order_unknown" ? <button type="submit" disabled={pending || submissionLocked || globalPolicyUnavailable || Boolean(selectedQuote && !selectedQuote.minimumMet)} className="min-h-12 w-full rounded-xl bg-[var(--brand-orange)] px-5 py-3 font-extrabold text-white disabled:cursor-wait disabled:opacity-60">
       {pending || submissionLocked ? (stagingReceipt ? "جارٍ رفع صورة الإيصال…" : isTransfer ? "جارٍ تأكيد الطلب وإرسال الإيصال…" : "جارٍ تأكيد الطلب…") : isRetryingReceipt ? "إعادة محاولة إرسال الإيصال" : isTransfer ? "رفع الإيصال وإتمام الطلب" : "تأكيد الطلب"}
     </button> : null}
   </form>;

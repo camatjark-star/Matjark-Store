@@ -52,3 +52,19 @@ test("does not advertise provider capabilities before official access is enabled
   assert.equal(dropshippingProviders.aliexpress.readiness, "unsupported_current_api");
   assert.equal(providerStatusLabel(dropshippingProviders.dsers.readiness), "بانتظار اعتماد المنصة");
 });
+
+test("includes supplier shipping, the exchange rate, and known fees in product landed cost", () => {
+  const result = calculateGlobalSellingPrice({
+    supplierProductCost: "10.00",
+    internationalShipping: "2.00",
+    exchangeRateToEgp: "50",
+    customsAndImportFeesEgp: "25",
+  }, { scope: "global", percentage: "20" });
+  assert.equal(result.landedCostEgp, "625.00");
+  assert.equal(result.sellingPriceEgp, "750.00");
+});
+
+test("pricing rejects malformed costs and zero exchange rates", () => {
+  assert.throws(() => calculateGlobalSellingPrice({ supplierProductCost: "12", internationalShipping: "0", exchangeRateToEgp: "0" }, { scope: "global" }), /INVALID_COST_INPUT/);
+  assert.throws(() => calculateGlobalSellingPrice({ supplierProductCost: "12x", internationalShipping: "0", exchangeRateToEgp: "50" }, { scope: "global" }), /INVALID_DECIMAL/);
+});

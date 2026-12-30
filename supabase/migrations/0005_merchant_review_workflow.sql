@@ -39,7 +39,6 @@ end;
 $$;
 revoke all on function public.review_merchant_application(uuid,public.merchant_application_status,text) from public,anon;
 grant execute on function public.review_merchant_application(uuid,public.merchant_application_status,text) to authenticated;
-
 create or replace function public.approve_merchant_application(p_application_id uuid)
 returns uuid
 language plpgsql

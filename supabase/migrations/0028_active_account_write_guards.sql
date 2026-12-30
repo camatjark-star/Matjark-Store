@@ -32,7 +32,6 @@ begin
   if tg_op='DELETE' then return old; else return new; end if;
 end;
 $$;
-
 drop trigger if exists active_customer_carts_guard on public.carts;
 create trigger active_customer_carts_guard before insert or update or delete on public.carts
 for each row execute function public.guard_active_customer_writes();
@@ -48,5 +47,4 @@ for each row execute function public.guard_active_customer_writes();
 drop trigger if exists active_customer_parent_orders_guard on public.parent_orders;
 create trigger active_customer_parent_orders_guard before insert or update or delete on public.parent_orders
 for each row execute function public.guard_active_customer_writes();
-
 revoke all on function public.guard_active_customer_writes() from public,anon,authenticated;

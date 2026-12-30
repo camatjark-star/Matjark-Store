@@ -7,7 +7,6 @@ alter table public.vendors
   add column if not exists settings jsonb not null default '{}'::jsonb;
 grant select (additional_phones, city, region, specialization, social_links)
   on public.vendors to anon, authenticated;
-
 create table if not exists public.admin_store_creation_requests (
   request_id uuid primary key,
   actor_id uuid not null references public.profiles(id),
@@ -16,7 +15,6 @@ create table if not exists public.admin_store_creation_requests (
 );
 alter table public.admin_store_creation_requests enable row level security;
 revoke all on public.admin_store_creation_requests from public, anon, authenticated;
-
 create or replace function public.search_admin_store_owners(p_query text default '')
 returns table(id uuid, full_name text, email text, phone text)
 language plpgsql stable security definer set search_path = '' as $$
@@ -38,7 +36,6 @@ end;
 $$;
 revoke all on function public.search_admin_store_owners(text) from public, anon;
 grant execute on function public.search_admin_store_owners(text) to authenticated;
-
 create or replace function public.get_admin_store_details(p_vendor_id uuid)
 returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
@@ -68,7 +65,6 @@ end;
 $$;
 revoke all on function public.get_admin_store_details(uuid) from public, anon;
 grant execute on function public.get_admin_store_details(uuid) to authenticated;
-
 create or replace function public.create_admin_store(
   p_request_id uuid, p_owner_id uuid, p_values jsonb, p_category_ids uuid[]
 )
@@ -181,7 +177,6 @@ end;
 $$;
 revoke all on function public.create_admin_store(uuid, uuid, jsonb, uuid[]) from public, anon;
 grant execute on function public.create_admin_store(uuid, uuid, jsonb, uuid[]) to authenticated;
-
 create or replace function public.enforce_scoped_store_fields()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
@@ -210,7 +205,6 @@ begin
 end;
 $$;
 revoke all on function public.enforce_scoped_store_fields() from public, anon, authenticated;
-
 drop policy if exists vendors_staff_operational_read on public.vendors;
 create policy vendors_staff_operational_read on public.vendors for select to authenticated
   using (
@@ -227,7 +221,6 @@ create policy vendors_staff_operational_update on public.vendors for update to a
     public.has_staff_permission('stores.manage')
     and status in ('approved'::public.approval_status, 'pending'::public.approval_status)
   );
-
 drop policy if exists vendor_categories_admin_write on public.vendor_categories;
 create policy vendor_categories_admin_write on public.vendor_categories for all to authenticated
   using (
@@ -252,7 +245,6 @@ create policy vendor_categories_admin_write on public.vendor_categories for all 
       )
     )
   );
-
 create or replace function public.update_admin_store_details(
   p_vendor_id uuid, p_values jsonb, p_category_ids uuid[], p_owner_id uuid default null
 )
@@ -430,7 +422,6 @@ end;
 $$;
 revoke all on function public.update_admin_store_details(uuid, jsonb, uuid[], uuid) from public, anon;
 grant execute on function public.update_admin_store_details(uuid, jsonb, uuid[], uuid) to authenticated;
-
 create table if not exists public.store_owner_email_change_requests (
   id uuid primary key default gen_random_uuid(),
   vendor_id uuid not null references public.vendors(id) on delete restrict,
@@ -448,7 +439,6 @@ create unique index if not exists store_owner_email_change_one_pending
   where status in ('pending_confirmation','confirmation_sent');
 alter table public.store_owner_email_change_requests enable row level security;
 revoke all on public.store_owner_email_change_requests from public, anon, authenticated;
-
 create or replace function public.request_admin_store_owner_email_change(p_vendor_id uuid, p_new_email text)
 returns uuid
 language plpgsql security definer set search_path = '' as $$
@@ -496,7 +486,6 @@ end;
 $$;
 revoke all on function public.request_admin_store_owner_email_change(uuid, text) from public, anon;
 grant execute on function public.request_admin_store_owner_email_change(uuid, text) to authenticated;
-
 create or replace function public.get_my_pending_store_email_changes()
 returns table(request_id uuid, vendor_id uuid, store_name text, new_email text, expires_at timestamptz)
 language sql stable security definer set search_path = '' as $$
@@ -510,7 +499,6 @@ language sql stable security definer set search_path = '' as $$
 $$;
 revoke all on function public.get_my_pending_store_email_changes() from public, anon;
 grant execute on function public.get_my_pending_store_email_changes() to authenticated;
-
 create or replace function public.get_my_store_email_change(p_request_id uuid)
 returns table(new_email text)
 language sql stable security definer set search_path = '' as $$
@@ -523,7 +511,6 @@ language sql stable security definer set search_path = '' as $$
 $$;
 revoke all on function public.get_my_store_email_change(uuid) from public, anon;
 grant execute on function public.get_my_store_email_change(uuid) to authenticated;
-
 create or replace function public.mark_my_store_email_change_sent(p_request_id uuid)
 returns boolean
 language plpgsql security definer set search_path = '' as $$
@@ -539,7 +526,6 @@ end;
 $$;
 revoke all on function public.mark_my_store_email_change_sent(uuid) from public, anon;
 grant execute on function public.mark_my_store_email_change_sent(uuid) to authenticated;
-
 create or replace function public.complete_store_owner_email_change()
 returns trigger
 language plpgsql security definer set search_path = '' as $$
@@ -565,7 +551,6 @@ drop trigger if exists complete_store_owner_email_change on public.profiles;
 create trigger complete_store_owner_email_change
   after update of email on public.profiles
   for each row execute function public.complete_store_owner_email_change();
-
 create or replace function public.update_admin_store_media(
   p_vendor_id uuid, p_logo_url text, p_banner_url text
 )
@@ -590,7 +575,6 @@ end;
 $$;
 revoke all on function public.update_admin_store_media(uuid, text, text) from public, anon;
 grant execute on function public.update_admin_store_media(uuid, text, text) to authenticated;
-
 create or replace function public.can_upload_admin_store_media(p_vendor_id uuid)
 returns boolean
 language sql stable security definer set search_path = '' as $$
@@ -599,7 +583,6 @@ language sql stable security definer set search_path = '' as $$
 $$;
 revoke all on function public.can_upload_admin_store_media(uuid) from public, anon;
 grant execute on function public.can_upload_admin_store_media(uuid) to authenticated;
-
 create or replace function public.set_admin_store_approval(
   p_vendor_id uuid, p_status text, p_rejection_reason text default null
 )
@@ -630,7 +613,6 @@ end;
 $$;
 revoke all on function public.set_admin_store_approval(uuid, text, text) from public, anon;
 grant execute on function public.set_admin_store_approval(uuid, text, text) to authenticated;
-
 drop policy if exists merchant_documents_upload on storage.objects;
 create policy merchant_documents_upload on storage.objects for insert to authenticated
 with check (
@@ -652,7 +634,6 @@ with check (
     )
   )
 );
-
 drop policy if exists storage_store_media_upload on storage.objects;
 create policy storage_store_media_upload on storage.objects for insert to authenticated
 with check (

@@ -1,20 +1,15 @@
 begin;
-
 create extension if not exists pg_cron with schema pg_catalog;
-
 alter table public.vendors add column if not exists delivery_driver_mode text not null default 'platform';
 alter table public.vendors drop constraint if exists vendors_delivery_driver_mode_check;
 alter table public.vendors add constraint vendors_delivery_driver_mode_check check (delivery_driver_mode in ('platform','store'));
-
 alter table public.driver_profiles add column if not exists driver_type text not null default 'platform';
 alter table public.driver_profiles drop constraint if exists driver_profiles_driver_type_check;
 alter table public.driver_profiles add constraint driver_profiles_driver_type_check check (driver_type='platform');
-
 alter table public.orders
   add column if not exists delivery_driver_type text not null default 'platform',
   add column if not exists store_driver_id uuid,
   add column if not exists driver_dispatch_version integer not null default 0;
-
 create table if not exists public.store_drivers (
   id uuid primary key default gen_random_uuid(),
   vendor_id uuid not null references public.vendors(id) on delete cascade,
@@ -31,7 +26,6 @@ create table if not exists public.store_drivers (
   unique(vendor_id,id)
 );
 create index if not exists store_drivers_vendor_active_idx on public.store_drivers(vendor_id,is_active,created_at desc);
-
 do $$ begin
   if not exists(select 1 from pg_constraint where conrelid='public.orders'::regclass and conname='orders_store_driver_id_fkey') then
     alter table public.orders add constraint orders_store_driver_id_fkey foreign key(store_driver_id) references public.store_drivers(id) on delete restrict;
@@ -48,7 +42,6 @@ do $$ begin
 end $$;
 create index if not exists orders_delivery_driver_type_status_idx on public.orders(delivery_driver_type,status,created_at desc);
 create index if not exists orders_store_driver_status_idx on public.orders(store_driver_id,status) where store_driver_id is not null;
-
 create table if not exists public.platform_delivery_dispatches (
   order_id uuid primary key references public.orders(id) on delete cascade,
   status text not null default 'searching' check (status in ('searching','offered','assigned','manual_required','cancelled')),
@@ -74,7 +67,6 @@ create table if not exists public.driver_delivery_offers (
 create unique index if not exists driver_delivery_offers_one_open_per_order_idx on public.driver_delivery_offers(order_id) where status='offered';
 create unique index if not exists driver_delivery_offers_one_open_per_driver_idx on public.driver_delivery_offers(driver_id) where status='offered';
 create index if not exists driver_delivery_offers_expiry_idx on public.driver_delivery_offers(expires_at,order_id) where status='offered';
-
 create table if not exists public.delivery_assignment_events (
   id uuid primary key default gen_random_uuid(),
   order_id uuid not null references public.orders(id) on delete cascade,
@@ -87,11 +79,9 @@ create table if not exists public.delivery_assignment_events (
   created_at timestamptz not null default now()
 );
 create index if not exists delivery_assignment_events_order_idx on public.delivery_assignment_events(order_id,created_at desc);
-
 insert into public.app_settings(key,value) values('delivery.platform_offer_timeout_seconds','45'::jsonb) on conflict(key) do nothing;
 update public.app_settings set value='true'::jsonb,updated_at=now()
   where key='delivery.merchant_driver_management_enabled' and value is distinct from 'true'::jsonb;
-
 alter table public.store_drivers enable row level security;
 alter table public.platform_delivery_dispatches enable row level security;
 alter table public.driver_delivery_offers enable row level security;
@@ -111,7 +101,6 @@ create policy delivery_assignment_events_related_read on public.delivery_assignm
     (delivery_driver_type='store' and exists(select 1 from public.orders o where o.id=order_id and public.owns_vendor(o.vendor_id))));
 grant select on public.store_drivers,public.platform_delivery_dispatches,public.driver_delivery_offers,public.delivery_assignment_events to authenticated;
 revoke insert,update,delete on public.store_drivers,public.platform_delivery_dispatches,public.driver_delivery_offers,public.delivery_assignment_events from authenticated,anon;
-
 create or replace function public.snapshot_vendor_delivery_driver_mode()
 returns trigger language plpgsql security definer set search_path='' as $$
 begin
@@ -123,7 +112,6 @@ $$;
 drop trigger if exists orders_snapshot_delivery_driver_mode on public.orders;
 create trigger orders_snapshot_delivery_driver_mode before insert on public.orders
   for each row execute function public.snapshot_vendor_delivery_driver_mode();
-
 create or replace function public.set_vendor_delivery_driver_mode(p_vendor_id uuid,p_mode text)
 returns boolean language plpgsql security definer set search_path='' as $$
 declare v_enabled boolean;
@@ -142,7 +130,6 @@ begin
   return true;
 end;
 $$;
-
 create or replace function public.save_vendor_store_driver(
   p_vendor_id uuid,p_full_name text,p_phone text,p_vehicle_type text,p_vehicle_model text,p_plate_number text,p_store_driver_id uuid default null
 )
@@ -175,7 +162,6 @@ begin
   return v_id;
 end;
 $$;
-
 create or replace function public.set_vendor_store_driver_active(p_vendor_id uuid,p_store_driver_id uuid,p_is_active boolean)
 returns boolean language plpgsql security definer set search_path='' as $$
 begin
@@ -195,7 +181,6 @@ begin
   return true;
 end;
 $$;
-
 create or replace function public.get_vendor_store_drivers(p_vendor_id uuid)
 returns table(id uuid,vendor_id uuid,full_name text,phone text,vehicle_type text,vehicle_model text,plate_number text,is_active boolean,created_at timestamptz)
 language plpgsql stable security definer set search_path='' as $$
@@ -207,7 +192,6 @@ begin
     from public.store_drivers d where d.vendor_id=p_vendor_id order by d.is_active desc,d.created_at desc;
 end;
 $$;
-
 create or replace function public.get_vendor_delivery_activity(p_vendor_id uuid)
 returns table(order_id uuid,order_number text,order_status public.order_status,delivery_driver_type text,driver_id uuid,
   driver_name text,vehicle_type text,vehicle_model text,store_driver_id uuid,last_seen_at timestamptz)
@@ -228,7 +212,6 @@ begin
     order by o.created_at desc limit 100;
 end;
 $$;
-
 create or replace function public.get_order_store_driver_public_details(p_order_id uuid)
 returns table(store_driver_id uuid,driver_name text,vehicle_type text,vehicle_model text,phone text)
 language plpgsql stable security definer set search_path='' as $$
@@ -243,7 +226,6 @@ begin
     where d.id=v_order.store_driver_id and d.vendor_id=v_order.vendor_id and d.is_active;
 end;
 $$;
-
 create or replace function public.assign_store_driver_to_order(p_order_id uuid,p_store_driver_id uuid)
 returns boolean language plpgsql security definer set search_path='' as $$
 declare v_order public.orders%rowtype; v_driver public.store_drivers%rowtype; v_version integer;
@@ -281,7 +263,6 @@ begin
   return true;
 end;
 $$;
-
 create or replace function public.advance_platform_driver_dispatch(p_order_id uuid)
 returns text language plpgsql security definer set search_path='' as $$
 declare
@@ -349,7 +330,6 @@ begin
   return 'offered';
 end;
 $$;
-
 create or replace function public.dispatch_platform_order_after_insert()
 returns trigger language plpgsql security definer set search_path='' as $$
 begin
@@ -360,7 +340,6 @@ $$;
 drop trigger if exists orders_start_platform_driver_dispatch on public.orders;
 create trigger orders_start_platform_driver_dispatch after insert on public.orders
   for each row execute function public.dispatch_platform_order_after_insert();
-
 create or replace function public.get_my_platform_driver_offers()
 returns table(offer_id uuid,order_id uuid,order_number text,store_name text,pickup_city text,pickup_region text,delivery_city text,expires_at timestamptz,offered_at timestamptz)
 language plpgsql stable security definer set search_path='' as $$
@@ -377,7 +356,6 @@ begin
     order by offer.expires_at asc;
 end;
 $$;
-
 create or replace function public.respond_to_platform_driver_offer(p_offer_id uuid,p_decision text)
 returns uuid language plpgsql security definer set search_path='' as $$
 declare
@@ -459,8 +437,6 @@ begin
   return v_order_id;
 end;
 $$;
-
-
 create or replace function public.process_expired_platform_driver_offers(p_limit integer default 100)
 returns integer language plpgsql security definer set search_path='' as $$
 declare v_order public.orders%rowtype; v_offer public.driver_delivery_offers%rowtype; v_count integer:=0;
@@ -486,7 +462,6 @@ begin
   return v_count;
 end;
 $$;
-
 create or replace function public.handle_cancelled_platform_delivery()
 returns trigger language plpgsql security definer set search_path='' as $$
 begin
@@ -506,7 +481,6 @@ $$;
 drop trigger if exists orders_cancel_driver_dispatch on public.orders;
 create trigger orders_cancel_driver_dispatch after update of status on public.orders
   for each row execute function public.handle_cancelled_platform_delivery();
-
 create or replace function public.assign_order_driver(p_order_id uuid,p_driver_id uuid default null)
 returns boolean language plpgsql security definer set search_path='' as $$
 declare v_order public.orders%rowtype; v_vendor public.vendors%rowtype; v_driver public.driver_profiles%rowtype; v_old_driver uuid; v_version integer;
@@ -567,7 +541,6 @@ begin
   return true;
 end;
 $$;
-
 create or replace function public.get_platform_driver_manual_queue()
 returns table(order_id uuid,order_number text,vendor_id uuid,store_name text,city text,region text,
   created_at timestamptz,driver_id uuid,dispatch_status text,attempt_count integer)
@@ -585,7 +558,6 @@ begin
     order by o.created_at asc limit 300;
 end;
 $$;
-
 create or replace function public.enforce_order_workflow()
 returns trigger language plpgsql security definer set search_path='' as $$
 declare
@@ -645,7 +617,6 @@ begin
   return new;
 end;
 $$;
-
 create or replace function public.guard_order_delivery_assignment()
 returns trigger language plpgsql security definer set search_path='' as $$
 begin
@@ -659,7 +630,6 @@ $$;
 drop trigger if exists orders_guard_delivery_assignment on public.orders;
 create trigger orders_guard_delivery_assignment before update on public.orders
   for each row execute function public.guard_order_delivery_assignment();
-
 create or replace function public.get_vendor_available_drivers(p_order_id uuid)
 returns table(driver_id uuid,full_name text,avatar_url text,vehicle_type text,vehicle_model text,work_areas text[],last_seen_at timestamptz)
 language plpgsql stable security definer set search_path='' as $$
@@ -677,7 +647,6 @@ $$;
 revoke all on function public.get_vendor_available_drivers(uuid) from public,anon,authenticated;
 revoke all on function public.get_vendor_available_drivers_for_store(uuid) from public,anon,authenticated;
 revoke all on function public.get_vendor_driver_activity(uuid) from public,anon,authenticated;
-
 revoke all on function public.advance_platform_driver_dispatch(uuid) from public,anon,authenticated;
 revoke all on function public.dispatch_platform_order_after_insert() from public,anon,authenticated;
 revoke all on function public.snapshot_vendor_delivery_driver_mode() from public,anon,authenticated;
@@ -704,7 +673,6 @@ grant execute on function public.assign_store_driver_to_order(uuid,uuid) to auth
 grant execute on function public.get_my_platform_driver_offers() to authenticated;
 grant execute on function public.respond_to_platform_driver_offer(uuid,text) to authenticated;
 grant execute on function public.get_platform_driver_manual_queue() to authenticated;
-
 do $$
 declare v_job_id bigint;
 begin
@@ -717,7 +685,6 @@ begin
       command=>'select public.process_expired_platform_driver_offers(100);',active=>true);
   end if;
 end $$;
-
 do $$
 begin
   if exists(select 1 from pg_publication where pubname='supabase_realtime') then
@@ -729,5 +696,4 @@ begin
     end if;
   end if;
 end $$;
-
 commit;

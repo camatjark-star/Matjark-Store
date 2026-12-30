@@ -1,19 +1,14 @@
 begin;
-
 alter table public.parent_orders
   add column if not exists idempotency_key text,
   add column if not exists idempotency_fingerprint text;
-
 create unique index if not exists parent_orders_customer_idempotency_unique
   on public.parent_orders(customer_id, idempotency_key)
   where idempotency_key is not null;
-
 alter function public.create_parent_order_with_options(uuid, text, text)
   rename to create_parent_order_with_options_unkeyed;
-
 revoke all on function public.create_parent_order_with_options_unkeyed(uuid, text, text)
   from public, anon, authenticated;
-
 create function public.create_parent_order_with_options(
   p_address_id uuid,
   p_notes text,
@@ -112,7 +107,6 @@ begin
   return query select v_parent_id, v_order_number, v_total;
 end;
 $$;
-
 create or replace function public.create_parent_order(
   p_address_id uuid,
   p_notes text,
@@ -126,13 +120,10 @@ set search_path = ''
 as $$
   select * from public.create_parent_order_with_options(p_address_id, p_notes, p_payment_method, p_idempotency_key);
 $$;
-
 revoke all on function public.create_parent_order_with_options(uuid, text, text, text) from public, anon;
 grant execute on function public.create_parent_order_with_options(uuid, text, text, text) to authenticated;
 revoke all on function public.create_parent_order(uuid, text) from public, anon, authenticated;
 revoke all on function public.create_parent_order(uuid, text, text, text) from public, anon;
 grant execute on function public.create_parent_order(uuid, text, text, text) to authenticated;
-
 notify pgrst, 'reload schema';
-
 commit;

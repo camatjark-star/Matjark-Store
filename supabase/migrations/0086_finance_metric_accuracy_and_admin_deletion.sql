@@ -36,7 +36,6 @@ end;
 $$;
 revoke all on function public.get_admin_vendor_summary() from public,anon;
 grant execute on function public.get_admin_vendor_summary() to authenticated;
-
 drop function if exists public.get_merchant_finance_summary(uuid);
 create function public.get_merchant_finance_summary(p_vendor_id uuid)
 returns table(
@@ -81,7 +80,6 @@ end;
 $$;
 revoke all on function public.get_merchant_finance_summary(uuid) from public,anon;
 grant execute on function public.get_merchant_finance_summary(uuid) to authenticated;
-
 drop function if exists public.get_admin_merchant_finance_balances();
 create function public.get_admin_merchant_finance_balances()
 returns table(vendor_id uuid,balance numeric,reserved numeric,available numeric)
@@ -110,7 +108,6 @@ end;
 $$;
 revoke all on function public.get_admin_merchant_finance_balances() from public,anon;
 grant execute on function public.get_admin_merchant_finance_balances() to authenticated;
-
 drop function if exists public.get_admin_merchant_finance_accounts(timestamptz,timestamptz);
 create function public.get_admin_merchant_finance_accounts(
   p_from timestamptz default null,p_to timestamptz default null
@@ -209,7 +206,6 @@ end;
 $$;
 revoke all on function public.get_admin_merchant_finance_accounts(timestamptz,timestamptz) from public,anon;
 grant execute on function public.get_admin_merchant_finance_accounts(timestamptz,timestamptz) to authenticated;
-
 drop function if exists public.get_merchant_finance_period_summary(uuid,timestamptz,timestamptz);
 create function public.get_merchant_finance_period_summary(
   p_vendor_id uuid,p_from timestamptz default null,p_to timestamptz default null
@@ -274,7 +270,6 @@ end;
 $$;
 revoke all on function public.get_merchant_finance_period_summary(uuid,timestamptz,timestamptz) from public,anon;
 grant execute on function public.get_merchant_finance_period_summary(uuid,timestamptz,timestamptz) to authenticated;
-
 create or replace function public.admin_delete_order(p_order_id uuid)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare
@@ -336,7 +331,6 @@ end;
 $$;
 revoke all on function public.admin_delete_order(uuid) from public,anon;
 grant execute on function public.admin_delete_order(uuid) to authenticated;
-
 create or replace function public.admin_delete_vendor(p_vendor_id uuid)
 returns text language plpgsql security definer set search_path='' as $$
 declare
@@ -375,7 +369,6 @@ end;
 $$;
 revoke all on function public.admin_delete_vendor(uuid) from public,anon;
 grant execute on function public.admin_delete_vendor(uuid) to authenticated;
-
 create or replace function public.admin_delete_merchant_account(p_profile_id uuid)
 returns text language plpgsql security definer set search_path='' as $$
 declare
@@ -424,5 +417,4 @@ end;
 $$;
 revoke all on function public.admin_delete_merchant_account(uuid) from public,anon;
 grant execute on function public.admin_delete_merchant_account(uuid) to authenticated;
-
 select pg_notify('pgrst','reload schema');

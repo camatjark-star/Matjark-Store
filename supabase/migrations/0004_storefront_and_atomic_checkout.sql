@@ -3,13 +3,11 @@ alter table public.products add column if not exists slug text;
 create unique index if not exists products_slug_unique on public.products(slug) where slug is not null;
 create index if not exists products_public_latest on public.products(created_at desc) where is_available;
 create index if not exists products_public_discounts on public.products(discount_price) where is_available and discount_price is not null;
-
 alter table public.merchant_applications
   add column if not exists commercial_register text,
   add column if not exists tax_number text,
   add column if not exists national_id_front_path text,
   add column if not exists national_id_back_path text;
-
 -- Supabase Storage provides the private bucket used for merchant verification files.
 insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
 values('vendor-documents','vendor-documents',false,20971520,array['image/png','image/jpeg','image/webp','application/pdf'])
@@ -27,7 +25,6 @@ with check (bucket_id='vendor-documents' and (storage.foldername(name))[1]=auth.
 drop policy if exists merchant_documents_owner_delete on storage.objects;
 create policy merchant_documents_owner_delete on storage.objects for delete to authenticated
 using (bucket_id='vendor-documents' and (storage.foldername(name))[1]=auth.uid()::text);
-
 create table if not exists public.banners (
   id uuid primary key default gen_random_uuid(),
   title jsonb not null default '{}',
@@ -55,7 +52,6 @@ create policy banners_admin_write on public.banners for all using (public.is_adm
 drop trigger if exists trg_banners_updated_at on public.banners;
 create trigger trg_banners_updated_at before update on public.banners
   for each row execute function public.set_updated_at();
-
 create table if not exists public.favorites (
   user_id uuid not null references public.profiles(id) on delete cascade,
   product_id uuid not null references public.products(id) on delete cascade,
@@ -66,7 +62,6 @@ alter table public.favorites enable row level security;
 drop policy if exists favorites_owner_all on public.favorites;
 create policy favorites_owner_all on public.favorites for all
   using (user_id = auth.uid()) with check (user_id = auth.uid());
-
 create table if not exists public.parent_orders (
   id uuid primary key default gen_random_uuid(),
   order_number text unique not null default ('MJ-' || upper(substr(gen_random_uuid()::text, 1, 8))),
@@ -94,7 +89,6 @@ create policy parent_orders_related_read on public.parent_orders for select usin
 drop trigger if exists trg_parent_orders_updated_at on public.parent_orders;
 create trigger trg_parent_orders_updated_at before update on public.parent_orders
   for each row execute function public.set_updated_at();
-
 create or replace function public.create_parent_order(
   p_address_id uuid,
   p_notes text default null
@@ -205,7 +199,6 @@ end;
 $$;
 revoke all on function public.create_parent_order(uuid,text) from public, anon;
 grant execute on function public.create_parent_order(uuid,text) to authenticated;
-
 create or replace function public.get_best_selling_products(p_limit int default 8)
 returns table (product_id uuid, units_sold bigint)
 language sql stable security definer set search_path = ''

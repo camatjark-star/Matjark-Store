@@ -1,17 +1,14 @@
 alter type public.payment_method add value if not exists 'vodafone_cash';
 alter type public.payment_method add value if not exists 'instapay';
-
 alter table public.delivery_zones
   add column if not exists free_shipping_minimum numeric(12,2),
   add column if not exists eta_days_min smallint,
   add column if not exists eta_days_max smallint,
   add column if not exists max_orders_per_day integer;
-
 alter table public.delivery_zones
   add constraint delivery_zones_nonnegative_fees check (fee >= 0 and min_order_amount >= 0 and (free_shipping_minimum is null or free_shipping_minimum >= 0)) not valid;
 alter table public.delivery_zones
   add constraint delivery_zones_eta_range check ((eta_days_min is null and eta_days_max is null) or (eta_days_min >= 0 and eta_days_max >= eta_days_min)) not valid;
-
 insert into public.app_settings(key,value) values
   ('general.app_name', '"متجرك"'::jsonb),
   ('general.description', '"سوق يجمعك بالمتاجر المحلية في مكان واحد"'::jsonb),
@@ -88,7 +85,6 @@ insert into public.app_settings(key,value) values
   ('contact.address', '""'::jsonb),
   ('contact.working_hours', '""'::jsonb)
 on conflict (key) do nothing;
-
 create or replace function public.create_invoice_for_order()
 returns trigger
 language plpgsql
@@ -102,12 +98,10 @@ begin
   return new;
 end;
 $$;
-
 drop trigger if exists trg_create_invoice_for_order on public.orders;
 create trigger trg_create_invoice_for_order
 after insert on public.orders
 for each row execute function public.create_invoice_for_order();
-
 create or replace function public.get_public_checkout_settings()
 returns jsonb
 language sql
@@ -141,6 +135,5 @@ as $$
     ), '[]'::jsonb)
   );
 $$;
-
 revoke all on function public.get_public_checkout_settings() from public;
 grant execute on function public.get_public_checkout_settings() to anon, authenticated;

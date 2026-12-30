@@ -8,7 +8,6 @@ using (
   or public.is_admin()
   or public.owns_vendor(vendor_id)
 );
-
 create or replace function public.require_open_vendor_for_order()
 returns trigger
 language plpgsql

@@ -6,24 +6,15 @@ alter table public.orders
   add column if not exists driver_assigned_at timestamptz,
   add column if not exists driver_pickup_confirmed_at timestamptz,
   add column if not exists driver_delivery_completed_at timestamptz;
-
 insert into public.app_settings(key, value)
 values ('delivery.merchant_driver_management_enabled', 'false'::jsonb)
 on conflict (key) do nothing;
-
 create table if not exists public.driver_applications (
   id uuid primary key default gen_random_uuid(),
   applicant_id uuid not null references public.profiles(id) on delete cascade,
   full_name text not null check (char_length(btrim(full_name)) between 2 and 100),
   phone text not null check (char_length(btrim(phone)) between 7 and 30),
-  phone_normalized text generated always as (
-    case
-      when regexp_replace(phone,'[^0-9]','','g') like '0020%' then '0' || substr(regexp_replace(phone,'[^0-9]','','g'),5)
-      when regexp_replace(phone,'[^0-9]','','g') like '20%' and char_length(regexp_replace(phone,'[^0-9]','','g'))>10
-        then '0' || substr(regexp_replace(phone,'[^0-9]','','g'),3)
-      else regexp_replace(phone,'[^0-9]','','g')
-    end
-  ) stored,
+  phone_normalized text generated always as (regexp_replace(phone, '[^0-9]', '', 'g')) stored,
   email text not null check (char_length(btrim(email)) between 3 and 320),
   governorate text not null check (char_length(btrim(governorate)) between 2 and 100),
   district text not null check (char_length(btrim(district)) between 2 and 100),
@@ -42,7 +33,6 @@ create table if not exists public.driver_applications (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
-
 create unique index if not exists driver_applications_one_open_per_user
   on public.driver_applications(applicant_id)
   where status in ('pending','needs_info','approved');
@@ -51,7 +41,6 @@ create unique index if not exists driver_applications_one_open_per_phone
   where status in ('pending','needs_info','approved');
 create index if not exists driver_applications_status_created_idx
   on public.driver_applications(status, created_at desc);
-
 create table if not exists public.driver_documents (
   id uuid primary key default gen_random_uuid(),
   application_id uuid not null references public.driver_applications(id) on delete cascade,
@@ -63,7 +52,6 @@ create table if not exists public.driver_documents (
   uploaded_at timestamptz not null default now(),
   unique(application_id, document_type)
 );
-
 create table if not exists public.driver_profiles (
   user_id uuid primary key references public.profiles(id) on delete restrict,
   application_id uuid not null unique references public.driver_applications(id) on delete restrict,
@@ -86,7 +74,6 @@ create table if not exists public.driver_profiles (
 );
 create index if not exists driver_profiles_availability_idx
   on public.driver_profiles(availability_status, last_seen_at desc);
-
 create table if not exists public.driver_assignment_history (
   id uuid primary key default gen_random_uuid(),
   order_id uuid not null references public.orders(id) on delete cascade,
@@ -99,7 +86,6 @@ create table if not exists public.driver_assignment_history (
 );
 create index if not exists driver_assignment_history_order_idx
   on public.driver_assignment_history(order_id, created_at desc);
-
 create table if not exists public.driver_earnings (
   id uuid primary key default gen_random_uuid(),
   order_id uuid not null unique references public.orders(id) on delete restrict,
@@ -115,7 +101,6 @@ create table if not exists public.driver_earnings (
 );
 create index if not exists driver_earnings_driver_date_idx
   on public.driver_earnings(driver_id, created_at desc);
-
 create table if not exists public.driver_ratings (
   id uuid primary key default gen_random_uuid(),
   order_id uuid not null unique references public.orders(id) on delete cascade,
@@ -127,26 +112,21 @@ create table if not exists public.driver_ratings (
 );
 create index if not exists driver_ratings_driver_date_idx
   on public.driver_ratings(driver_id, created_at desc);
-
 alter table public.driver_applications enable row level security;
 alter table public.driver_documents enable row level security;
 alter table public.driver_profiles enable row level security;
 alter table public.driver_assignment_history enable row level security;
 alter table public.driver_earnings enable row level security;
 alter table public.driver_ratings enable row level security;
-
 drop policy if exists driver_applications_related_read on public.driver_applications;
 create policy driver_applications_related_read on public.driver_applications for select to authenticated
   using ((applicant_id = auth.uid() and public.is_active_account()) or public.has_staff_permission('drivers.manage'));
-
 drop policy if exists driver_documents_related_read on public.driver_documents;
 create policy driver_documents_related_read on public.driver_documents for select to authenticated
   using ((applicant_id = auth.uid() and public.is_active_account()) or public.has_staff_permission('drivers.manage'));
-
 drop policy if exists driver_profiles_private_read on public.driver_profiles;
 create policy driver_profiles_private_read on public.driver_profiles for select to authenticated
   using ((user_id = auth.uid() and public.is_active_account()) or public.has_staff_permission('drivers.manage'));
-
 drop policy if exists driver_assignment_history_related_read on public.driver_assignment_history;
 create policy driver_assignment_history_related_read on public.driver_assignment_history for select to authenticated
   using (
@@ -156,57 +136,47 @@ create policy driver_assignment_history_related_read on public.driver_assignment
     or exists (select 1 from public.orders o where o.id = order_id and
       (o.customer_id = auth.uid() or public.owns_vendor(o.vendor_id)))
   );
-
 drop policy if exists driver_earnings_related_read on public.driver_earnings;
 create policy driver_earnings_related_read on public.driver_earnings for select to authenticated
   using (driver_id = auth.uid() or public.has_staff_permission('drivers.manage'));
-
 drop policy if exists driver_ratings_related_read on public.driver_ratings;
 create policy driver_ratings_related_read on public.driver_ratings for select to authenticated
-  using (customer_id = auth.uid() or public.has_staff_permission('drivers.manage'));
-
+  using (customer_id = auth.uid() or driver_id = auth.uid() or public.has_staff_permission('drivers.manage'));
 drop policy if exists driver_ratings_customer_insert on public.driver_ratings;
 create policy driver_ratings_customer_insert on public.driver_ratings for insert to authenticated
   with check (customer_id = auth.uid() and public.current_app_role()='customer'::public.user_role and public.is_active_account() and exists (
     select 1 from public.orders o where o.id = order_id and o.customer_id = auth.uid()
       and o.driver_id = driver_ratings.driver_id and o.status = 'delivered'
   ));
-
 drop policy if exists merchant_delivery_setting_read on public.app_settings;
 create policy merchant_delivery_setting_read on public.app_settings for select to authenticated
   using (key = 'delivery.merchant_driver_management_enabled'
     and public.current_app_role() = 'vendor'::public.user_role
     and public.is_active_account());
-
 insert into storage.buckets(id, name, public, file_size_limit, allowed_mime_types)
 values ('driver-documents','driver-documents',false,8388608,
   array['image/jpeg','image/png','image/webp','application/pdf'])
-on conflict (id) do update set public=false,file_size_limit=excluded.file_size_limit,allowed_mime_types=excluded.allowed_mime_types;
-
+on conflict (id) do nothing;
 drop policy if exists driver_documents_storage_upload on storage.objects;
 create policy driver_documents_storage_upload on storage.objects for insert to authenticated
   with check (bucket_id = 'driver-documents'
     and (storage.foldername(name))[1] = auth.uid()::text
     and (storage.foldername(name))[2] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
     and public.is_active_account());
-
 drop policy if exists driver_documents_storage_read on storage.objects;
 create policy driver_documents_storage_read on storage.objects for select to authenticated
   using (bucket_id = 'driver-documents' and (
     ((storage.foldername(name))[1] = auth.uid()::text and public.is_active_account())
     or public.has_staff_permission('drivers.manage')
   ));
-
 drop policy if exists driver_documents_storage_orphan_cleanup on storage.objects;
 create policy driver_documents_storage_orphan_cleanup on storage.objects for delete to authenticated
   using (bucket_id = 'driver-documents'
     and (storage.foldername(name))[1] = auth.uid()::text
     and not exists (select 1 from public.driver_documents d where d.storage_path = storage.objects.name));
-
 grant select on public.driver_applications, public.driver_documents, public.driver_profiles,
   public.driver_assignment_history, public.driver_earnings, public.driver_ratings to authenticated;
 grant insert on public.driver_ratings to authenticated;
-
 alter table public.staff_permission_grants
   drop constraint if exists staff_permission_grants_permission_key_check;
 alter table public.staff_permission_grants
@@ -216,7 +186,6 @@ alter table public.staff_permission_grants
     'activity.read','system.manage','support.manage','commissions.manage','settlements.manage','used_listings.manage',
     'drivers.manage'
   ));
-
 create or replace function public.has_staff_permission(p_permission text)
 returns boolean language sql stable security definer set search_path='' as $$
   select case
@@ -235,7 +204,6 @@ returns boolean language sql stable security definer set search_path='' as $$
     else exists (select 1 from public.staff_permission_grants g where g.profile_id = auth.uid() and g.permission_key = p_permission)
   end;
 $$;
-
 create or replace function public.set_staff_permissions(
   p_profile_id uuid,
   p_full_access boolean,
@@ -269,7 +237,6 @@ begin
   return true;
 end;
 $$;
-
 create or replace function public.get_my_staff_permissions()
 returns text[] language sql stable security definer set search_path='' as $$
   select case
@@ -282,15 +249,12 @@ returns text[] language sql stable security definer set search_path='' as $$
     else coalesce((select array_agg(g.permission_key order by g.permission_key) from public.staff_permission_grants g where g.profile_id=auth.uid()),array[]::text[])
   end;
 $$;
-
 drop policy if exists profiles_driver_manager_read on public.profiles;
 create policy profiles_driver_manager_read on public.profiles for select to authenticated
   using (role='driver'::public.user_role and public.has_staff_permission('drivers.manage'));
-
 drop policy if exists orders_driver_manager_related_read on public.orders;
 create policy orders_driver_manager_related_read on public.orders for select to authenticated
   using (driver_id is not null and public.has_staff_permission('drivers.manage'));
-
 create or replace function public.has_staff_permission_for_profile(p_profile_id uuid,p_permission text)
 returns boolean language sql stable security definer set search_path='' as $$
   select case
@@ -301,20 +265,34 @@ returns boolean language sql stable security definer set search_path='' as $$
     else exists(select 1 from public.staff_permission_grants g where g.profile_id=p_profile_id and g.permission_key=p_permission)
   end;
 $$;
-
+create or replace function public.get_my_staff_permissions()
+returns text[] language sql stable security definer set search_path='' as $$
+  select case
+    when public.current_app_role() = 'super_admin'::public.user_role then array['*']::text[]
+    when public.current_app_role() <> 'admin'::public.user_role then array[]::text[]
+    when not coalesce((select p.staff_permissions_enforced from public.profiles p where p.id = auth.uid()), false)
+      then array['catalog.manage','orders.manage','customers.manage','stores.manage','dashboard.view','reports.view',
+        'payments.manage','marketing.manage','inventory.manage','shipping.manage','notifications.manage','activity.read',
+        'system.manage','support.manage','commissions.manage','settlements.manage','used_listings.manage']::text[]
+    else coalesce((select array_agg(g.permission_key order by g.permission_key)
+      from public.staff_permission_grants g where g.profile_id = auth.uid()), array[]::text[])
+  end;
+$$;
 create or replace function public.protect_profile_role()
 returns trigger language plpgsql security definer set search_path='' as $$
-declare
-  actor_role public.user_role := public.current_app_role();
-  approved_driver_change boolean := old.role='customer'::public.user_role and new.role='driver'::public.user_role
-    and coalesce(current_setting('matjark.driver_approval',true),'')='on'
-    and public.has_staff_permission('drivers.manage')
-    and exists(select 1 from public.driver_applications a where a.applicant_id=old.id and a.status='approved');
+declare actor_role public.user_role := public.current_app_role();
 begin
-  if new.id is distinct from old.id then raise exception 'Profile identity cannot be changed' using errcode='42501'; end if;
-  if new.role is distinct from old.role and auth.uid() is not null and not approved_driver_change
-     and (actor_role<>'super_admin' or new.id=auth.uid() or old.role='super_admin'::public.user_role) then
-    raise exception 'Only the application owner may change another non-owner role' using errcode='42501';
+  if new.id is distinct from old.id then
+    raise exception 'Profile identity cannot be changed' using errcode='42501';
+  end if;
+  if new.role is distinct from old.role and auth.uid() is not null then
+    if not (old.role = 'customer'::public.user_role and new.role = 'driver'::public.user_role
+        and coalesce(current_setting('matjark.driver_approval', true), '') = 'on'
+        and public.has_staff_permission('drivers.manage')
+        and exists (select 1 from public.driver_applications a where a.applicant_id = old.id and a.status = 'approved'))
+      and (actor_role <> 'super_admin' or new.id = auth.uid() or old.role = 'super_admin'::public.user_role) then
+      raise exception 'Only the application owner may change another non-owner role' using errcode='42501';
+    end if;
   end if;
   if new.staff_permissions_enforced is distinct from old.staff_permissions_enforced
      and auth.uid() is not null and actor_role <> 'super_admin' then
@@ -337,7 +315,9 @@ begin
   if actor_role = 'admin'
      and coalesce((select p.staff_permissions_enforced from public.profiles p where p.id = auth.uid()), false)
      and old.role = 'customer'::public.user_role
-      and not approved_driver_change
+     and not (new.role = 'driver'::public.user_role
+       and coalesce(current_setting('matjark.driver_approval', true), '') = 'on'
+       and public.has_staff_permission('drivers.manage'))
      and (to_jsonb(new) - array['full_name','phone','updated_at','is_active'])
          is distinct from (to_jsonb(old) - array['full_name','phone','updated_at','is_active']) then
     raise exception 'Scoped customer managers may only edit name and phone' using errcode='42501';
@@ -345,7 +325,6 @@ begin
   return new;
 end;
 $$;
-
 create or replace function public.submit_driver_application(
   p_application_id uuid,
   p_full_name text,
@@ -402,7 +381,7 @@ begin
       or v_path not like v_user_id::text || '/' || v_application_id::text || '/%'
       or v_content_type not in ('image/jpeg','image/png','image/webp','application/pdf')
       or v_size not between 1 and 8388608
-      or not exists (select 1 from storage.objects o where o.bucket_id='driver-documents' and o.name=v_path and o.owner_id=v_user_id::text
+      or not exists (select 1 from storage.objects o where o.bucket_id='driver-documents' and o.name=v_path and o.owner=v_user_id
         and coalesce(nullif(o.metadata->>'size','')::bigint,0)=v_size
         and coalesce(o.metadata->>'mimetype','')=v_content_type) then
       raise exception 'Invalid driver document upload' using errcode='22023';
@@ -450,7 +429,6 @@ begin
   return v_application_id;
 end;
 $$;
-
 create or replace function public.review_driver_application(p_application_id uuid, p_action text, p_note text default null)
 returns boolean language plpgsql security definer set search_path='' as $$
 declare
@@ -488,7 +466,6 @@ begin
   return true;
 end;
 $$;
-
 create or replace function public.set_driver_presence(p_available boolean, p_latitude double precision default null, p_longitude double precision default null)
 returns boolean language plpgsql security definer set search_path='' as $$
 begin
@@ -508,7 +485,6 @@ begin
   return true;
 end;
 $$;
-
 create or replace function public.update_driver_profile(
   p_phone text,p_governorate text,p_district text,p_home_address text,
   p_vehicle_type text,p_vehicle_model text,p_plate_number text,p_work_areas text[]
@@ -541,42 +517,6 @@ begin
   return true;
 end;
 $$;
-
-create or replace function public.admin_update_driver_profile(
-  p_driver_id uuid,p_phone text,p_governorate text,p_district text,p_home_address text,
-  p_vehicle_type text,p_vehicle_model text,p_plate_number text,p_work_areas text[]
-)
-returns boolean language plpgsql security definer set search_path='' as $$
-declare v_application_id uuid;
-begin
-  if not public.is_active_account() or not public.has_staff_permission('drivers.manage') then raise exception 'Driver management permission required' using errcode='42501'; end if;
-  if char_length(regexp_replace(coalesce(p_phone,''),'[^0-9]','','g')) not between 8 and 15
-    or char_length(btrim(coalesce(p_governorate,''))) not between 2 and 100
-    or char_length(btrim(coalesce(p_district,''))) not between 2 and 100
-    or char_length(btrim(coalesce(p_home_address,''))) not between 5 and 400
-    or p_vehicle_type not in ('motorcycle','car','van','bicycle','other')
-    or char_length(btrim(coalesce(p_vehicle_model,''))) not between 1 and 100
-    or char_length(btrim(coalesce(p_plate_number,''))) not between 2 and 40
-    or cardinality(coalesce(p_work_areas,array[]::text[]))>20
-    or exists(select 1 from unnest(coalesce(p_work_areas,array[]::text[])) as areas(area) where char_length(btrim(areas.area)) not between 2 and 100) then
-    raise exception 'Invalid driver profile fields' using errcode='22023';
-  end if;
-  update public.driver_profiles set phone=btrim(p_phone),governorate=btrim(p_governorate),district=btrim(p_district),home_address=btrim(p_home_address),
-    vehicle_type=p_vehicle_type,vehicle_model=btrim(p_vehicle_model),plate_number=btrim(p_plate_number),
-    work_areas=coalesce((select array_agg(distinct btrim(areas.area)) from unnest(coalesce(p_work_areas,array[]::text[])) as areas(area)),array[]::text[]),updated_at=now()
-    where user_id=p_driver_id returning application_id into v_application_id;
-  if not found then raise exception 'Driver profile not found' using errcode='P0002'; end if;
-  update public.driver_applications set phone=btrim(p_phone),governorate=btrim(p_governorate),district=btrim(p_district),home_address=btrim(p_home_address),
-    vehicle_type=p_vehicle_type,vehicle_model=btrim(p_vehicle_model),plate_number=btrim(p_plate_number),
-    work_areas=coalesce((select array_agg(distinct btrim(areas.area)) from unnest(coalesce(p_work_areas,array[]::text[])) as areas(area)),array[]::text[]),updated_at=now()
-    where id=v_application_id and status='approved';
-  update public.profiles set phone=btrim(p_phone),updated_at=now() where id=p_driver_id;
-  insert into public.audit_logs(actor_id,action,entity_type,entity_id,metadata)
-    values(auth.uid(),'driver_profile_updated','profile',p_driver_id,jsonb_build_object('application_id',v_application_id));
-  return true;
-end;
-$$;
-
 create or replace function public.assign_order_driver(p_order_id uuid, p_driver_id uuid default null)
 returns boolean language plpgsql security definer set search_path='' as $$
 declare
@@ -641,7 +581,6 @@ begin
   return true;
 end;
 $$;
-
 create or replace function public.get_vendor_available_drivers(p_order_id uuid)
 returns table(driver_id uuid, full_name text, avatar_url text, vehicle_type text, vehicle_model text, work_areas text[], last_seen_at timestamptz)
 language plpgsql stable security definer set search_path='' as $$
@@ -663,7 +602,6 @@ begin
     order by d.last_seen_at desc, p.full_name nulls last;
 end;
 $$;
-
 create or replace function public.get_vendor_available_drivers_for_store(p_vendor_id uuid)
 returns table(driver_id uuid,full_name text,avatar_url text,vehicle_type text,vehicle_model text,work_areas text[],last_seen_at timestamptz)
 language plpgsql stable security definer set search_path='' as $$
@@ -684,7 +622,6 @@ begin
     order by d.last_seen_at desc,p.full_name nulls last;
 end;
 $$;
-
 create or replace function public.get_driver_available_for_admin()
 returns table(driver_id uuid,full_name text,avatar_url text,vehicle_type text,vehicle_model text,work_areas text[],last_seen_at timestamptz)
 language plpgsql stable security definer set search_path='' as $$
@@ -698,7 +635,6 @@ begin
     order by d.last_seen_at desc,p.full_name nulls last;
 end;
 $$;
-
 create or replace function public.get_driver_assignable_orders()
 returns table(order_id uuid,order_number text,vendor_id uuid,store_name text,city text,region text,created_at timestamptz,driver_id uuid)
 language plpgsql stable security definer set search_path='' as $$
@@ -710,7 +646,6 @@ begin
     order by o.created_at asc limit 300;
 end;
 $$;
-
 create or replace function public.get_vendor_driver_activity(p_vendor_id uuid)
 returns table(order_id uuid, order_number text, order_status public.order_status, created_at timestamptz,
   driver_id uuid, driver_name text, driver_avatar_url text, vehicle_type text, vehicle_model text, last_seen_at timestamptz)
@@ -729,7 +664,6 @@ begin
     order by o.created_at desc limit 100;
 end;
 $$;
-
 create or replace function public.get_order_driver_public_details(p_order_id uuid)
 returns table(driver_id uuid, driver_name text, avatar_url text, phone text, vehicle_type text, vehicle_model text, last_seen_at timestamptz)
 language plpgsql stable security definer set search_path='' as $$
@@ -744,7 +678,6 @@ begin
     where d.user_id=v_order.driver_id and p.role='driver'::public.user_role and p.is_active;
 end;
 $$;
-
 create or replace function public.set_driver_account_active(p_driver_id uuid, p_is_active boolean, p_reason text default null)
 returns boolean language plpgsql security definer set search_path='' as $$
 begin
@@ -764,13 +697,12 @@ begin
   return true;
 end;
 $$;
-
-create or replace function public.set_driver_earning(p_order_id uuid,p_amount numeric,p_status text,p_note text default null)
+create or replace function public.set_driver_earning(p_order_id uuid, p_amount numeric, p_status text, p_note text default null)
 returns boolean language plpgsql security definer set search_path='' as $$
-declare v_driver_id uuid; v_saved_driver_id uuid; v_changed integer;
+declare v_driver_id uuid;
 begin
   if not public.is_active_account() or not public.has_staff_permission('drivers.manage') then raise exception 'Driver management permission required' using errcode='42501'; end if;
-  if p_amount is null or p_amount<0 or p_amount>100000000 or p_amount<>round(p_amount,2) or p_status not in ('pending','paid') or (p_note is not null and char_length(p_note)>1000) then
+  if p_amount is null or p_amount<0 or p_amount>100000000 or p_status not in ('pending','paid') or (p_note is not null and char_length(p_note)>1000) then
     raise exception 'Invalid driver earning' using errcode='22023';
   end if;
   select driver_id into v_driver_id from public.orders where id=p_order_id and status='delivered' and driver_id is not null for update;
@@ -778,26 +710,18 @@ begin
   insert into public.driver_earnings(order_id,driver_id,amount,status,admin_note,created_by,paid_at)
     values(p_order_id,v_driver_id,p_amount,p_status,nullif(btrim(p_note),''),auth.uid(),case when p_status='paid' then now() else null end)
     on conflict(order_id) do update set amount=excluded.amount,status=excluded.status,admin_note=excluded.admin_note,
-      created_by=excluded.created_by,paid_at=case when excluded.status='paid' then coalesce(public.driver_earnings.paid_at,now()) else null end,updated_at=now()
-      where public.driver_earnings.amount is distinct from excluded.amount
-        or public.driver_earnings.status is distinct from excluded.status
-        or public.driver_earnings.admin_note is distinct from excluded.admin_note
-    returning driver_id into v_saved_driver_id;
-  get diagnostics v_changed=row_count;
-  if v_changed>0 then
-    insert into public.notifications(user_id,title,body,category,recipient_role,order_id,dedupe_key,data)
-      values(v_saved_driver_id,jsonb_build_object('ar','تم تحديث مستحقات التوصيل','en','Delivery earnings updated'),
-        jsonb_build_object('ar','حدّثت الإدارة مستحقات طلب مكتمل.','en','Admin updated earnings for a completed delivery.'),
-        'important','driver'::public.user_role,p_order_id,'driver-earning:'||p_order_id::text||':'||p_status||':'||to_char(now(),'YYYYMMDDHH24MISS'),
-        jsonb_build_object('order_id',p_order_id,'href','/driver/earnings'))
-      on conflict(user_id,dedupe_key) where dedupe_key is not null do nothing;
-    insert into public.audit_logs(actor_id,action,entity_type,entity_id,metadata)
-      values(auth.uid(),'driver_earning_updated','order',p_order_id,jsonb_build_object('driver_id',v_saved_driver_id,'amount',p_amount,'status',p_status));
-  end if;
+      created_by=excluded.created_by,paid_at=case when excluded.status='paid' then coalesce(public.driver_earnings.paid_at,now()) else null end,updated_at=now();
+  insert into public.notifications(user_id,title,body,category,recipient_role,order_id,dedupe_key,data)
+    values(v_driver_id,jsonb_build_object('ar','تحديث مستحقات التوصيل','en','Delivery earnings updated'),
+      jsonb_build_object('ar','حدّثت الإدارة مستحقات طلب مكتمل.','en','Admin updated earnings for a completed delivery.'),
+      'important','driver'::public.user_role,p_order_id,'driver-earning:'||p_order_id::text||':'||p_status||':'||to_char(now(),'YYYYMMDDHH24MISS'),
+      jsonb_build_object('order_id',p_order_id,'href','/driver/earnings'))
+    on conflict(user_id,dedupe_key) where dedupe_key is not null do nothing;
+  insert into public.audit_logs(actor_id,action,entity_type,entity_id,metadata)
+    values(auth.uid(),'driver_earning_updated','order',p_order_id,jsonb_build_object('driver_id',v_driver_id,'amount',p_amount,'status',p_status));
   return true;
 end;
 $$;
-
 create or replace function public.rate_driver_for_order(p_order_id uuid, p_rating smallint, p_comment text default null)
 returns boolean language plpgsql security definer set search_path='' as $$
 declare v_driver_id uuid;
@@ -811,68 +735,32 @@ begin
   return true;
 end;
 $$;
-
-create or replace function public.get_my_driver_ratings()
-returns table(rating smallint,comment text,created_at timestamptz)
-language plpgsql stable security definer set search_path='' as $$
-begin
-  if not public.is_active_account() then raise exception 'Active account required' using errcode='42501'; end if;
-  if public.current_app_role()='driver'::public.user_role then
-    return query select r.rating,r.comment,r.created_at from public.driver_ratings r where r.driver_id=auth.uid() order by r.created_at desc limit 100;
-  elsif public.has_staff_permission('drivers.manage') then
-    return query select r.rating,r.comment,r.created_at from public.driver_ratings r order by r.created_at desc limit 500;
-  else raise exception 'Driver management permission required' using errcode='42501';
-  end if;
-end;
-$$;
-
 create or replace function public.enforce_order_workflow()
-returns trigger language plpgsql security definer set search_path='' as $$
+returns trigger language plpgsql security definer set search_path=public,pg_temp as $$
 declare
   actor_is_admin boolean := public.is_admin();
-  can_manage_orders boolean := public.has_staff_permission('orders.manage');
-  can_review_payments boolean := public.has_staff_permission('payments.manage');
-  payment_review_rpc boolean := coalesce(current_setting('matjark.payment_review_rpc',true),'')='on';
-  trusted_payment_webhook boolean := payment_review_rpc and auth.role()='service_role';
   owns_order boolean := public.owns_vendor(old.vendor_id);
   actor_is_assigned_driver boolean := old.driver_id=auth.uid() and public.current_app_role()='driver'::public.user_role and public.is_active_account();
 begin
-  if new.payment_status is distinct from old.payment_status and not actor_is_admin
-    and not (can_review_payments and payment_review_rpc) and not trusted_payment_webhook then
-    raise exception 'Payment status can only be changed by an authorized payment review' using errcode='42501';
-  end if;
-  if can_manage_orders and not actor_is_admin
-     and (to_jsonb(new)-array['status','accepted_at','delivered_at','updated_at','payment_status']) is distinct from (to_jsonb(old)-array['status','accepted_at','delivered_at','updated_at','payment_status']) then
-    raise exception 'Scoped order managers may only change order status' using errcode='42501';
-  end if;
   if new.driver_id is distinct from old.driver_id and coalesce(current_setting('matjark.driver_assignment_rpc',true),'')<>'on' then
     raise exception 'Driver assignments must use the authorized workflow' using errcode='42501';
   end if;
+  if new.payment_status is distinct from old.payment_status and not actor_is_admin then
+    raise exception 'Payment status is managed by administrators' using errcode='42501';
+  end if;
   if new.status is distinct from old.status then
-    if not can_manage_orders and not owns_order and not actor_is_assigned_driver then raise exception 'Order management permission required' using errcode='42501'; end if;
+    if not actor_is_admin and not owns_order and not actor_is_assigned_driver then raise exception 'You cannot update this order' using errcode='42501'; end if;
     if actor_is_assigned_driver and not actor_is_admin and not owns_order then
       if not ((old.status='ready' and new.status='out_for_delivery') or (old.status='out_for_delivery' and new.status='delivered')) then
         raise exception 'Driver status transition is not allowed' using errcode='23514';
       end if;
-    elsif new.status='refunded' then
-      if not actor_is_admin
-        or not (old.status in ('delivered','cancelled') and new.status='refunded')
-        or not exists (
-          select 1 from public.payments p
-          where p.order_id=new.id
-            and p.status='refunded'
-            and nullif(btrim(p.raw_response ->> 'refund_reference'), '') is not null
-        ) then
-        raise exception 'Refunded status requires a recorded payment refund' using errcode='42501';
-      end if;
-    elsif old.status in ('delivered','cancelled','refunded') then
-      raise exception 'Delivered, cancelled, and refunded orders cannot be reopened' using errcode='23514';
     elsif not (
       (old.status='pending' and new.status in ('accepted','cancelled')) or
       (old.status='accepted' and new.status in ('preparing','cancelled')) or
       (old.status='preparing' and new.status in ('ready','cancelled')) or
       (old.status='ready' and new.status in ('out_for_delivery','cancelled')) or
-      (old.status='out_for_delivery' and new.status='delivered')
+      (old.status='out_for_delivery' and new.status='delivered') or
+      (old.status='delivered' and new.status='refunded' and actor_is_admin)
     ) then
       raise exception 'Invalid order status transition: % -> %', old.status, new.status using errcode='23514';
     end if;
@@ -885,7 +773,6 @@ begin
   return new;
 end;
 $$;
-
 create or replace function public.transition_order_status(p_order_id uuid, p_status public.order_status)
 returns void language plpgsql security invoker set search_path=public,pg_temp as $$
 begin
@@ -893,14 +780,11 @@ begin
   if not found then raise exception 'Order not found' using errcode='P0002'; end if;
 end;
 $$;
-
 revoke all on function public.has_staff_permission_for_profile(uuid,text) from public,anon,authenticated;
-revoke all on function public.set_staff_permissions(uuid,boolean,text[]) from public,anon;
 revoke all on function public.submit_driver_application(uuid,text,text,text,text,text,text,text,text,text,text[],jsonb,boolean) from public,anon;
 revoke all on function public.review_driver_application(uuid,text,text) from public,anon;
 revoke all on function public.set_driver_presence(boolean,double precision,double precision) from public,anon;
 revoke all on function public.update_driver_profile(text,text,text,text,text,text,text,text[]) from public,anon;
-revoke all on function public.admin_update_driver_profile(uuid,text,text,text,text,text,text,text,text[]) from public,anon;
 revoke all on function public.assign_order_driver(uuid,uuid) from public,anon;
 revoke all on function public.get_vendor_available_drivers(uuid) from public,anon;
 revoke all on function public.get_vendor_available_drivers_for_store(uuid) from public,anon;
@@ -911,12 +795,10 @@ revoke all on function public.get_order_driver_public_details(uuid) from public,
 revoke all on function public.set_driver_account_active(uuid,boolean,text) from public,anon;
 revoke all on function public.set_driver_earning(uuid,numeric,text,text) from public,anon;
 revoke all on function public.rate_driver_for_order(uuid,smallint,text) from public,anon;
-revoke all on function public.get_my_driver_ratings() from public,anon;
 grant execute on function public.submit_driver_application(uuid,text,text,text,text,text,text,text,text,text,text[],jsonb,boolean) to authenticated;
 grant execute on function public.review_driver_application(uuid,text,text) to authenticated;
 grant execute on function public.set_driver_presence(boolean,double precision,double precision) to authenticated;
 grant execute on function public.update_driver_profile(text,text,text,text,text,text,text,text[]) to authenticated;
-grant execute on function public.admin_update_driver_profile(uuid,text,text,text,text,text,text,text,text[]) to authenticated;
 grant execute on function public.assign_order_driver(uuid,uuid) to authenticated;
 grant execute on function public.get_vendor_available_drivers(uuid) to authenticated;
 grant execute on function public.get_vendor_available_drivers_for_store(uuid) to authenticated;
@@ -927,10 +809,8 @@ grant execute on function public.get_order_driver_public_details(uuid) to authen
 grant execute on function public.set_driver_account_active(uuid,boolean,text) to authenticated;
 grant execute on function public.set_driver_earning(uuid,numeric,text,text) to authenticated;
 grant execute on function public.rate_driver_for_order(uuid,smallint,text) to authenticated;
-grant execute on function public.get_my_driver_ratings() to authenticated;
 grant execute on function public.has_staff_permission(text) to authenticated;
 grant execute on function public.get_my_staff_permissions() to authenticated;
-
 do $$
 begin
   if not exists(select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='driver_profiles') then

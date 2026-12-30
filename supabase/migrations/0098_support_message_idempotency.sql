@@ -1,21 +1,16 @@
 begin;
-
 alter table public.support_tickets
   add column if not exists idempotency_fingerprint text;
-
 alter table public.support_messages
   add column if not exists idempotency_key text,
   add column if not exists operation_fingerprint text;
-
 create unique index if not exists support_messages_author_idempotency_unique
   on public.support_messages(author_id, idempotency_key)
   where idempotency_key is not null;
-
 drop function if exists public.create_support_ticket(text, uuid, uuid, text, text, text);
 -- Migration 0073 added an optional seventh argument. Dropping the old
 -- signature is required before removing its default in the keyed RPC.
 drop function if exists public.create_support_ticket(text, uuid, uuid, text, text, text, text);
-
 create or replace function public.create_support_ticket(
   p_requester_role text,
   p_vendor_id uuid,
@@ -90,9 +85,7 @@ begin
   return v_id;
 end;
 $$;
-
 drop function if exists public.reply_support_ticket(uuid, text);
-
 create function public.reply_support_ticket(
   p_ticket_id uuid,
   p_body text,
@@ -148,9 +141,7 @@ begin
   return v_message.id;
 end;
 $$;
-
 revoke all on function public.reply_support_ticket_with_attachment(uuid, text, text, boolean) from public, anon, authenticated;
-
 create function public.reply_support_ticket_with_attachment(
   p_ticket_id uuid,
   p_body text,
@@ -218,9 +209,7 @@ begin
   return v_message.id;
 end;
 $$;
-
 revoke all on function public.admin_support_reply(uuid, text, boolean, text, text, uuid) from public, anon, authenticated;
-
 create function public.admin_support_reply(
   p_ticket_id uuid,
   p_body text,
@@ -290,7 +279,6 @@ begin
   return true;
 end;
 $$;
-
 revoke all on function public.create_support_ticket(text, uuid, uuid, text, text, text, text) from public, anon;
 grant execute on function public.create_support_ticket(text, uuid, uuid, text, text, text, text) to authenticated;
 revoke all on function public.reply_support_ticket(uuid, text, text) from public, anon;
@@ -299,5 +287,4 @@ revoke all on function public.reply_support_ticket_with_attachment(uuid, text, t
 grant execute on function public.reply_support_ticket_with_attachment(uuid, text, text, boolean, text) to authenticated;
 revoke all on function public.admin_support_reply(uuid, text, boolean, text, text, uuid, text, text) from public, anon;
 grant execute on function public.admin_support_reply(uuid, text, boolean, text, text, uuid, text, text) to authenticated;
-
 commit;

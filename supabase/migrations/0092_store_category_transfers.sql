@@ -12,7 +12,6 @@ begin
 end;
 $$;
 revoke all on function public.prevent_removing_used_vendor_category() from public, anon, authenticated;
-
 create or replace function public.update_admin_store_details(
   p_vendor_id uuid, p_values jsonb, p_category_ids uuid[], p_owner_id uuid default null
 )

@@ -17,13 +17,11 @@ as $$
       and p.is_active
   );
 $$;
-
 drop policy if exists vendors_update_owner_or_admin on public.vendors;
 create policy vendors_update_owner_or_admin on public.vendors
   for update to authenticated
   using (public.is_admin() or public.owns_vendor(id))
   with check (public.is_admin() or public.owns_vendor(id));
-
 drop policy if exists vendors_insert_owner_pending on public.vendors;
 create policy vendors_insert_owner_pending on public.vendors
   for insert to authenticated
@@ -38,7 +36,6 @@ create policy vendors_insert_owner_pending on public.vendors
       where p.id = auth.uid() and p.role = 'vendor' and p.is_active
     )
   );
-
 create or replace function public.get_owned_vendor_registration(p_vendor_id uuid)
 returns table(commercial_register text, tax_number text, national_id_front_url text, national_id_back_url text)
 language sql
@@ -53,7 +50,6 @@ as $$
 $$;
 revoke all on function public.get_owned_vendor_registration(uuid) from public, anon;
 grant execute on function public.get_owned_vendor_registration(uuid) to authenticated;
-
 drop policy if exists merchant_documents_read on storage.objects;
 create policy merchant_documents_read on storage.objects for select to authenticated
 using (
@@ -66,7 +62,6 @@ using (
     )
   )
 );
-
 drop policy if exists storage_merchant_documents_upload on storage.objects;
 drop policy if exists merchant_documents_upload on storage.objects;
 create policy merchant_documents_upload on storage.objects for insert to authenticated
@@ -80,7 +75,6 @@ with check (
     )
   )
 );
-
 drop policy if exists merchant_documents_owner_update on storage.objects;
 create policy merchant_documents_owner_update on storage.objects for update to authenticated
 using (
@@ -93,7 +87,6 @@ with check (
   and (storage.foldername(name))[1] = auth.uid()::text
   and exists (select 1 from public.profiles p where p.id = auth.uid() and p.is_active)
 );
-
 drop policy if exists merchant_documents_owner_delete on storage.objects;
 create policy merchant_documents_owner_delete on storage.objects for delete to authenticated
 using (

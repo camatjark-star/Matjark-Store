@@ -8,7 +8,6 @@ create policy storage_notification_media_upload on storage.objects
     and (storage.foldername(name))[2] = 'notifications'
     and public.has_staff_permission('notifications.manage')
   );
-
 -- Load campaign push statistics in one scoped query instead of one RPC per campaign.
 create or replace function public.get_notification_campaign_delivery_summaries(p_campaign_ids uuid[])
 returns table(campaign_id uuid, recipient_count integer, push_delivered integer, push_pending integer, push_failed integer, push_skipped integer)
