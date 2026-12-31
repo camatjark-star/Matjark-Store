@@ -13,8 +13,10 @@ export function createClient() {
       isSingleton: true,
       cookieOptions: supabaseCookieOptions,
       auth: {
+        flowType: "pkce",
         autoRefreshToken: true,
         detectSessionInUrl: false,
+        persistSession: true,
       },
     });
   }

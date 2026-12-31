@@ -6,7 +6,10 @@ const importRuntimeFiles = [
   "node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz",
 ];
 
-const imageRemotePatterns: NonNullable<NextConfig["images"]>["remotePatterns"] = [{ protocol: "https", hostname: "**.supabase.co" }];
+const imageRemotePatterns: NonNullable<NextConfig["images"]>["remotePatterns"] = [
+  { protocol: "https", hostname: "**.supabase.co" },
+  { protocol: "https", hostname: "safka.fra1.cdn.digitaloceanspaces.com", pathname: "/media/**" },
+];
 const localSupabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 let localImageOptimization = false;
 if (process.env.NODE_ENV !== "production" && localSupabaseUrl) {

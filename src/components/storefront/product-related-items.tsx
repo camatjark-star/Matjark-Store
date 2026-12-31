@@ -1,7 +1,6 @@
 import { ProductCard } from "@/components/storefront/product-card";
 import { t } from "@/i18n";
 import type { Product } from "@/lib/marketplace";
-import { PUBLISHED_VENDOR_STATUS } from "@/lib/storefront-visibility";
 import { PRODUCT_CARD_SELECT } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
 
@@ -11,6 +10,7 @@ const QUERY_LIMIT = 8;
 type Props = {
   productId: string;
   vendorId: string;
+  localStoreId?: string | null;
   categoryId: string | null;
 };
 
@@ -42,18 +42,21 @@ export function ProductRelatedItemsLoading() {
   </div>;
 }
 
-async function loadRelatedProducts({ productId, vendorId, categoryId }: Props) {
+async function loadRelatedProducts({ productId, vendorId, localStoreId, categoryId }: Props) {
   try {
     const db = await createClient();
     const publicProducts = () => db.from("products")
       .select(PRODUCT_CARD_SELECT)
       .eq("is_available", true)
-      .eq("vendor.status", PUBLISHED_VENDOR_STATUS)
       .neq("id", productId)
       .order("created_at", { ascending: false })
       .limit(QUERY_LIMIT);
 
-    const storeQuery = readProducts(publicProducts().eq("vendor_id", vendorId));
+    const storeQuery = vendorId
+      ? readProducts(publicProducts().eq("vendor_id", vendorId))
+      : localStoreId
+        ? readProducts(publicProducts().eq("local_store_id", localStoreId))
+        : Promise.resolve([] as Product[]);
     const categoryQuery = categoryId
       ? readProducts(publicProducts().eq("category_id", categoryId))
       : Promise.resolve([] as Product[]);

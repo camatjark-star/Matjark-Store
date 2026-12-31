@@ -21,7 +21,7 @@ export type DeliveryFeeSettings = {
   zones: DeliveryFeeZone[];
 };
 
-export type DeliveryGroup = { vendorId: string; subtotal: number };
+export type DeliveryGroup = { vendorId: string | null; subtotal: number };
 
 export type DeliveryFeeQuote = {
   fee: number;
@@ -31,7 +31,7 @@ export type DeliveryFeeQuote = {
   etaDaysMax: number | null;
 };
 
-function matchingZone(zones: DeliveryFeeZone[], city: string | null, vendorId?: string) {
+function matchingZone(zones: DeliveryFeeZone[], city: string | null, vendorId?: string | null) {
   if (!city?.trim()) return null;
   return zones
     .filter((zone) => zone.city.trim().toLocaleLowerCase() === city.trim().toLocaleLowerCase()
@@ -56,7 +56,7 @@ export function calculateDeliveryFeeQuote({
   orderSubtotal: number;
 }): DeliveryFeeQuote {
   const enabled = settings.shipping_enabled;
-  const zoneFor = (vendorId?: string) => matchingZone(settings.zones, city, vendorId);
+  const zoneFor = (vendorId?: string | null) => matchingZone(settings.zones, city, vendorId);
 
   if (!enabled) return { fee: 0, minimumMet: true, minimumOrderAmount: null, etaDaysMin: null, etaDaysMax: null };
 

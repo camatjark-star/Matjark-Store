@@ -7,7 +7,9 @@ export type MapsProfile = { role: string; is_active: boolean };
 export type AuthorizedMapsOrder = {
   id: string;
   customer_id: string;
-  vendor_id: string;
+  vendor_id: string | null;
+  local_store_id: string | null;
+  delivery_driver_type: string;
   driver_id: string | null;
   address_id: string | null;
   status: string;
@@ -65,7 +67,7 @@ export async function getAuthorizedMapsOrder(orderId: string): Promise<
     adminDriverPermission = !driverPermission.error && driverPermission.data === true;
   }
   const { data: order, error } = await auth.context.db.from("orders")
-    .select("id,customer_id,vendor_id,driver_id,address_id,status,admin_deleted_at")
+    .select("id,customer_id,vendor_id,local_store_id,delivery_driver_type,driver_id,address_id,status,admin_deleted_at")
     .eq("id", orderId)
     .maybeSingle();
   if (error) {

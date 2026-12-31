@@ -48,6 +48,7 @@ export async function proxy(request: NextRequest) {
   const cookieMetrics = { reads: 0, readMs: 0, writes: 0, writtenCookies: 0, writeMs: 0 };
   const supabase = createServerClient(url, key, {
     cookieOptions: supabaseCookieOptions,
+    auth: { flowType: "pkce", autoRefreshToken: false, detectSessionInUrl: false, persistSession: true },
     ...(fetchTracker ? { global: { fetch: fetchTracker.fetch } } : {}),
     cookies: {
       getAll: () => {

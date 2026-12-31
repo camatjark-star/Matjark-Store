@@ -7,7 +7,6 @@ import { getSafeErrorDetails } from "@/lib/safe-error-details";
 import { PUBLIC_SUPABASE_READ_TIMEOUT_MS, runPublicSupabaseRead } from "@/lib/supabase/public-read-limits";
 import { createSupabaseFetchTracker, isPerformanceDiagnosticsEnabled, logLocalServerPerformance } from "@/lib/performance-diagnostics";
 import { PRODUCT_CARD_SELECT } from "@/lib/supabase/queries";
-import { PUBLISHED_VENDOR_STATUS } from "@/lib/storefront-visibility";
 
 type PublicShelfKind = "featured" | "latest" | "discounts";
 
@@ -127,7 +126,7 @@ const readPublicProductShelf = unstable_cache(
       ...(tracker ? { global: { fetch: tracker.fetch } } : {}),
     });
     let query = db.from("products").select(PRODUCT_CARD_SELECT)
-      .eq("is_available", true).eq("vendor.status", PUBLISHED_VENDOR_STATUS);
+      .eq("is_available", true);
     if (kind === "featured") query = query.eq("is_featured", true);
     if (kind === "discounts") query = query.not("discount_price", "is", null);
 
@@ -181,7 +180,6 @@ const readPopularProductDetails = unstable_cache(
     });
     const { data, error } = await db.from("products").select(PRODUCT_CARD_SELECT)
       .in("id", orderedIds).eq("is_available", true)
-      .eq("vendor.status", PUBLISHED_VENDOR_STATUS)
       .abortSignal(AbortSignal.timeout(PUBLIC_SUPABASE_READ_TIMEOUT_MS));
     if (error) throw error;
     const products = (data ?? []) as unknown as Product[];

@@ -31,8 +31,8 @@ function packageName(specifier) {
 }
 
 const reports = [];
-for (const name of ["control.matjark.store", "driver.matjark.store"]) {
-  const project = path.join(root, name);
+for (const name of ["Matjark", "Matjark-Control", "Matjark-Driver"]) {
+  const project = name === "Matjark" ? root : path.join(root, name);
   const pkg = JSON.parse(fs.readFileSync(path.join(project, "package.json"), "utf8"));
   const declared = new Set([...Object.keys(pkg.dependencies), ...Object.keys(pkg.devDependencies)]);
   const missing = [];

@@ -7,11 +7,11 @@ import { createClient } from "@/lib/supabase/browser";
 import { createAuthCallbackUrl, safeAuthDestination } from "@/lib/auth-redirect";
 import { appRoutes } from "@/lib/app-origins";
 import { isValidContactPhone, normalizeContactPhone } from "@/lib/phone";
-import { getSafeErrorDetails } from "@/lib/safe-error-details";
+import { getGoogleOAuthFailureMessage, getSafeOAuthErrorDetails } from "@/lib/oauth-callback";
 
 export function AuthForm({ mode }: { mode: "login" | "register" | "reset" }) {
   const router = useRouter(); const params = useSearchParams(); const [busy, setBusy] = useState(false); const submitLock = useRef(false); const [phoneSaveFailed, setPhoneSaveFailed] = useState(false); const [message, setMessage] = useState(
-    params.get("auth") === "google_failed" ? "تعذر إكمال تسجيل الدخول عبر Google. حاول مرة أخرى."
+    params.get("auth") === "google_failed" ? getGoogleOAuthFailureMessage(params.get("reason"))
       : params.get("auth") === "recovery_failed" ? "انتهت صلاحية رابط الاستعادة أو تعذر التحقق منه. اطلب رابطاً جديداً."
         : params.get("denied") === "inactive" ? "حسابك غير نشط حاليًا. تواصل مع الدعم للمساعدة."
         : "",
@@ -90,7 +90,11 @@ export function AuthForm({ mode }: { mode: "login" | "register" | "reset" }) {
       });
       if (error) throw error;
     } catch (error) {
-      console.error("Could not start Google OAuth.", getSafeErrorDetails(error));
+      console.error("Google OAuth failed before redirecting to the provider.", {
+        stage: "authorization_start",
+        path: window.location.pathname,
+        ...getSafeOAuthErrorDetails(error),
+      });
       setMessage("تعذر إكمال الدخول عبر Google. حاول مرة أخرى أو سجّل الدخول بالحساب نفسه.");
       submitLock.current = false;
       setBusy(false);

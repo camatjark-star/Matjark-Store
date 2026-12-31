@@ -13,7 +13,7 @@ import { CartItemActionForm } from "@/components/cart/cart-item-action-form";
 export const metadata: Metadata = { title: "سلة التسوق", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
 type Coupon = { id: string; code: string; discount_type: string; discount_value: number; min_order_amount: number; max_discount_amount: number | null; starts_at: string; ends_at: string | null; category_id: string | null; product_id: string | null };
-type Cart = { id: string; vendor_id: string | null; coupon_id: string | null; vendor: { business_name: string; inventory_mode: string } | { business_name: string; inventory_mode: string }[] | null; coupon: Coupon | Coupon[] | null };
+type Cart = { id: string; vendor_id: string | null; local_store_id: string | null; coupon_id: string | null; vendor: { business_name: string; inventory_mode: string } | { business_name: string; inventory_mode: string }[] | null; local_store: { name: Localized; status: string } | { name: Localized; status: string }[] | null; coupon: Coupon | Coupon[] | null };
 type CartVariant = { id: string; name: Localized; price_delta: number; is_available: boolean };
 type CartItem = { id: string; cart_id: string; variant_id: string | null; unit_price: number; quantity: number; variant: CartVariant | CartVariant[] | null; product: { id: string; slug: string | null; category_id: string | null; catalog_scope?: "local" | "global"; name: Localized; images: unknown; price: number; discount_price: number | null; in_stock: boolean; is_available: boolean; variants?: CartVariant[] } | null; cart: Cart | Cart[] };
 function cartOf(value: Cart | Cart[]) { return Array.isArray(value) ? value[0] : value; }
@@ -61,7 +61,7 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
     redirect("/login?next=/cart");
   }
   const cartQueryStartedAt = monotonicNow();
-  const { data, error } = await db.from("cart_items").select("id,cart_id,variant_id,unit_price,quantity,product:products(id,slug,category_id,catalog_scope,name,images,price,discount_price,in_stock,is_available,variants:product_variants_public!product_variants_product_id_fkey(id,name,price_delta,is_available)),cart:carts!inner(id,vendor_id,coupon_id,vendor:vendors(business_name,inventory_mode),coupon:coupons(id,code,discount_type,discount_value,min_order_amount,max_discount_amount,starts_at,ends_at,category_id,product_id))").eq("cart.user_id", user.id).order("id");
+  const { data, error } = await db.from("cart_items").select("id,cart_id,variant_id,unit_price,quantity,product:products(id,slug,category_id,catalog_scope,name,images,price,discount_price,in_stock,is_available,variants:product_variants_public!product_variants_product_id_fkey(id,name,price_delta,is_available)),cart:carts!inner(id,vendor_id,local_store_id,coupon_id,vendor:vendors(business_name,inventory_mode),local_store:local_category_stores!carts_local_store_id_fkey(name,status),coupon:coupons(id,code,discount_type,discount_value,min_order_amount,max_discount_amount,starts_at,ends_at,category_id,product_id))").eq("cart.user_id", user.id).order("id");
   const cartQueryMs = Number((monotonicNow() - cartQueryStartedAt).toFixed(1));
   const items = (data ?? []) as unknown as CartItem[];
   const priceCalculationStartedAt = monotonicNow();
@@ -132,17 +132,18 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
         <div className="mt-6 grid gap-5">
           {[...groups.values()].map(({ cart, items: rows }) => {
             const vendor = Array.isArray(cart.vendor) ? cart.vendor[0] : cart.vendor;
+            const localStore = Array.isArray(cart.local_store) ? cart.local_store[0] : cart.local_store;
             const coupon = couponOf(cart.coupon);
             return <section key={cart.id} className="grid min-w-0 gap-3 rounded-2xl border border-[var(--line)] p-3 sm:p-4">
-              <h2 className="text-lg font-black">{cart.vendor_id === null ? "منتجات عالمية · شحن دولي" : vendor?.business_name || "متجر"}</h2>
+              <h2 className="text-lg font-black">{cart.vendor_id ? vendor?.business_name || "متجر" : cart.local_store_id ? localized(localStore?.name ?? null) || "منتجات محلية" : "منتجات عالمية · شحن دولي"}</h2>
               {rows.map((item) => {
                 const product = item.product;
-                if (!product) return null;
+                if (!product) return <article key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[var(--surface)] p-3"><p className="text-sm font-bold text-red-700">هذا المنتج لم يعد متاحاً. احذفه من السلة للمتابعة.</p><CartItemActionForm itemId={item.id} quantity={0} itemName="منتج غير متاح"/></article>;
                 const activeOptions = product.variants?.filter((option) => option.is_available) ?? [];
                 const variant = variantOf(item.variant) ?? product.variants?.find((option) => option.id === item.variant_id) ?? (activeOptions.length === 1 ? activeOptions[0] : undefined);
                 const image = productImage(product.images);
                 const price = unitPriceByItem.get(item.id) ?? 0;
-                const stockUnavailable = vendor?.inventory_mode === "tracked" && !product.in_stock;
+                const stockUnavailable = (vendor?.inventory_mode === "tracked" || (!vendor && Boolean(cart.local_store_id))) && !product.in_stock;
                 const optionUnavailable = item.variant_id !== null && !variant?.is_available;
                 const needsOption = needsOptionByItem.get(item.id) ?? false;
                 const productName = localized(product.name);
@@ -171,7 +172,7 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
                   <CouponSubmitButton/>
                 </form>
                 {coupon ? <form action={removeCouponFromCart}><input type="hidden" name="vendor_id" value={cart.vendor_id}/><button type="submit" className="min-h-10 px-1 text-right text-xs font-bold text-red-700">إزالة {coupon.code}</button></form> : null}
-              </div> : <p className="rounded-xl bg-[#eef5df] p-3 text-xs leading-5">لا تُطبّق كوبونات المتاجر المحلية على المنتجات العالمية.</p>}
+              </div> : cart.local_store_id ? <p className="rounded-xl bg-[#eef5df] p-3 text-xs leading-5">تُحسب منتجات المنصة المحلية في سلتها الموحدة، وتُراجع أسعارها وتوفرها عند إتمام الطلب.</p> : <p className="rounded-xl bg-[#eef5df] p-3 text-xs leading-5">لا تُطبّق كوبونات المتاجر المحلية على المنتجات العالمية.</p>}
             </section>;
           })}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[var(--surface)] p-4"><span className="font-bold">الإجمالي التقديري بعد الخصم</span><strong>{formatPrice(total)}</strong></div>

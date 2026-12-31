@@ -34,7 +34,7 @@ export async function archiveInvoice(invoiceId: string) {
   const { data: invoice, error: invoiceError } = await admin.from("invoices").select("id,invoice_number,order_id,total_amount,created_at,pdf_storage_path").eq("id", invoiceId).maybeSingle();
   if (invoiceError || !invoice) throw new Error("Invoice not found");
   const { data: order, error: orderError } = await admin.from("orders")
-    .select("admin_deleted_at,order_number,total_amount,subtotal,tax_amount,delivery_fee,discount_amount,created_at,customer:profiles!orders_customer_id_fkey(full_name,email,phone),vendor:vendors(business_name),items:order_items(product_name,quantity,unit_price,discount_amount,total_amount)")
+    .select("admin_deleted_at,order_number,total_amount,subtotal,tax_amount,delivery_fee,discount_amount,created_at,customer:profiles!orders_customer_id_fkey(full_name,email,phone),vendor:vendors(business_name),local_store:local_category_stores!orders_local_store_id_fkey(name),items:order_items(product_name,quantity,unit_price,discount_amount,total_amount)")
     .eq("id", invoice.order_id).single();
   if (orderError || !order || order.admin_deleted_at) throw new Error("Invoice order is unavailable");
   if (invoice.pdf_storage_path) return invoice.pdf_storage_path;
@@ -60,10 +60,12 @@ export async function archiveInvoice(invoiceId: string) {
   line();
   const customer = Array.isArray(order.customer) ? order.customer[0] : order.customer;
   const vendor = Array.isArray(order.vendor) ? order.vendor[0] : order.vendor;
+  const localStore = Array.isArray(order.local_store) ? order.local_store[0] : order.local_store;
+  const storeName = vendor?.business_name || localStore?.name?.ar || localStore?.name?.en || 'منتجات محلية';
   draw(page, font, `العميل: ${customer?.full_name || "عميل"}`, margin, y); y -= 17;
   if (customer?.email) { draw(page, font, `البريد الإلكتروني: ${customer.email}`, margin, y); y -= 17; }
   if (customer?.phone) { draw(page, font, `رقم الهاتف: ${customer.phone}`, margin, y); y -= 17; }
-  draw(page, font, `المتجر: ${vendor?.business_name || "متجر"}`, margin, y); y -= 22;
+  draw(page, font, `المتجر: ${storeName}`, margin, y); y -= 22;
   line();
   draw(page, font, "المنتج", margin, y, 10); draw(page, font, "الكمية", 345, y, 10); draw(page, font, "سعر الوحدة", 390, y, 10); draw(page, font, "الإجمالي (جنيه)", 475, y, 10); y -= 22;
   for (const item of order.items ?? []) {

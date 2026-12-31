@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { appOrigins, appRoutes, CUSTOMER_APP_PRODUCTION_ORIGIN } from "../src/lib/app-origins";
 import { createAuthCallbackUrl, createAuthFailureUrl, resolveAuthCallbackOrigin, safeAuthDestination } from "../src/lib/auth-redirect";
+import { classifyGoogleOAuthExchangeError, getGoogleOAuthFailureMessage, getGoogleOAuthProviderFailure } from "../src/lib/oauth-callback";
 import { supabaseCookieOptions } from "../src/lib/supabase/cookie-options";
 
 test("keeps safe app-relative authentication destinations", () => {
@@ -27,6 +28,27 @@ test("preserves a safe return destination when OAuth fails", () => {
     "https://matjark.store/login?auth=google_failed&next=%2Faccount%2Forders%3Ftab%3Dopen",
   );
 });
+
+test("attaches a safe internal OAuth failure reason without losing the return path", () => {
+  assert.equal(
+    createAuthFailureUrl("/account/orders?tab=open", "https://matjark.store", "GOOGLE_OAUTH_PKCE_VERIFIER_MISSING"),
+    "https://matjark.store/login?auth=google_failed&reason=GOOGLE_OAUTH_PKCE_VERIFIER_MISSING&next=%2Faccount%2Forders%3Ftab%3Dopen",
+  );
+});
+
+test("classifies provider denial, missing code, invalid exchange, and missing PKCE verifier", () => {
+  assert.equal(getGoogleOAuthProviderFailure(new URLSearchParams("error=access_denied")), "GOOGLE_OAUTH_ACCESS_DENIED");
+  assert.equal(getGoogleOAuthProviderFailure(new URLSearchParams("code=valid-code")), null);
+  assert.equal(getGoogleOAuthProviderFailure(new URLSearchParams("state=returned")), "GOOGLE_OAUTH_CALLBACK_MISSING_CODE");
+  assert.equal(classifyGoogleOAuthExchangeError({ code: "bad_code_verifier", message: "rejected" }), "GOOGLE_OAUTH_PKCE_VERIFIER_MISSING");
+  assert.equal(classifyGoogleOAuthExchangeError({ code: "invalid_grant", message: "expired" }), "GOOGLE_OAUTH_CODE_EXCHANGE_FAILED");
+});
+
+test("OAuth failure messages explain cancellation and retry conditions", () => {
+  assert.match(getGoogleOAuthFailureMessage("GOOGLE_OAUTH_ACCESS_DENIED"), /ألغيت موافقة Google/);
+  assert.match(getGoogleOAuthFailureMessage("GOOGLE_OAUTH_SESSION_PERSISTENCE_FAILED"), /تعذر حفظ جلسة الدخول/);
+});
+
 
 test("keeps password recovery failures on the recovery page", () => {
   assert.equal(

@@ -10,6 +10,7 @@ import { getEffectiveOptionPrice, hasPurchasablePriceOption, requiresPriceSelect
 import { createClient } from "@/lib/supabase/browser";
 import { isInvalidRefreshTokenError } from "@/lib/supabase/auth-errors";
 import { getSafeErrorDetails } from "@/lib/safe-error-details";
+import { getCartSourceIdentity } from "@/lib/catalog-purchase";
 
 export function ProductPurchase({ product }: { product: Product }) {
   const router = useRouter();
@@ -18,6 +19,8 @@ export function ProductPurchase({ product }: { product: Product }) {
   const [message, setMessage] = useState("");
   const addRequestInFlight = useRef(false);
   const vendor = Array.isArray(product.vendor) ? product.vendor[0] : product.vendor;
+  const localStore = Array.isArray(product.local_store) ? product.local_store[0] : product.local_store;
+  const cartIdentity = getCartSourceIdentity(product);
   const variants = (product.variants ?? []).filter((variant) => variant.is_available)
     .sort((left, right) => left.sort_order - right.sort_order);
   const requiresSelection = requiresPriceSelection(variants.length);
@@ -26,7 +29,9 @@ export function ProductPurchase({ product }: { product: Product }) {
     ?? (variants.length === 1 ? variants[0] : undefined);
   const available = canPurchaseProduct(vendor?.inventory_mode ?? "tracked", true, product.in_stock)
     && hasPurchasablePriceOption(product.variants);
-  const canOrder = product.catalog_scope === "global" || vendorAcceptsOrders(vendor?.status, vendor?.is_open);
+  const canOrder = cartIdentity?.kind === "global"
+    || (cartIdentity?.kind === "merchant" && vendorAcceptsOrders(vendor?.status, vendor?.is_open))
+    || (cartIdentity?.kind === "platform_local" && localStore?.status === "active");
   const selectedPrice = selectedVariant
     ? getEffectiveOptionPrice(Number(product.price), product.discount_price === null ? null : Number(product.discount_price), Number(selectedVariant.price_delta))
     : Number(product.discount_price && product.discount_price < product.price ? product.discount_price : product.price);
@@ -55,32 +60,15 @@ export function ProductPurchase({ product }: { product: Product }) {
         router.replace(`/login?next=${encodeURIComponent(href)}`);
         return;
       }
-      if (product.catalog_scope === "global") {
-        const { error } = await db.rpc("add_global_product_to_cart", {
-          p_product_id: product.id,
-          p_variant_id: selectedVariant?.id ?? null,
-          p_quantity: 1,
-        });
-        if (error) throw error;
-        window.dispatchEvent(new Event("matjark:cart-updated"));
-        setMessage("أضيف المنتج العالمي إلى السلة.");
-        return;
-      }
-      if (!product.vendor_id) throw new Error("product_store_unavailable");
-      const { data: cart, error: cartError } = await db.from("carts")
-        .upsert({ user_id: user.id, vendor_id: product.vendor_id }, { onConflict: "user_id,vendor_id" })
-        .select("id").single();
-      if (cartError || !cart) throw cartError ?? new Error("cart_unavailable");
-      const { error } = await db.from("cart_items").insert({
-        cart_id: cart.id,
-        product_id: product.id,
-        variant_id: selectedVariant?.id ?? null,
-        quantity: 1,
-        unit_price: 0,
+      if (!cartIdentity) throw new Error("product_source_unavailable");
+      const { error } = await db.rpc("add_catalog_product_to_cart", {
+        p_product_id: product.id,
+        p_variant_id: selectedVariant?.id ?? null,
+        p_quantity: 1,
       });
       if (error) throw error;
       window.dispatchEvent(new Event("matjark:cart-updated"));
-      setMessage("أضيف الخيار المحدد إلى السلة.");
+      setMessage(cartIdentity.kind === "global" ? "أضيف المنتج العالمي إلى السلة." : "أضيف الخيار المحدد إلى السلة.");
     } catch (error) {
       if (isInvalidRefreshTokenError(error)) {
         router.replace(`/login?next=${encodeURIComponent(href)}`);

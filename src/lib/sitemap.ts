@@ -28,20 +28,24 @@ export async function getPublicSitemapEntries(): Promise<SitemapEntry[]> {
   const now = new Date().toISOString();
 
   for (let offset = 0; ; offset += PAGE_SIZE) {
-    const [productResult, categoryResult, storeResult, usedResult] = await Promise.all([
-      db.from("products").select("slug,id,updated_at,vendor:vendors!inner(status)").eq("is_available", true).eq("vendor.status", PUBLISHED_VENDOR_STATUS).order("id").range(offset, offset + PAGE_SIZE - 1),
+    const [productResult, localPlatformProductResult, globalProductResult, categoryResult, storeResult, usedResult] = await Promise.all([
+      db.from("products").select("slug,id,updated_at,vendor:vendors!inner(status)").eq("catalog_scope", "local").eq("is_available", true).eq("vendor.status", PUBLISHED_VENDOR_STATUS).order("id").range(offset, offset + PAGE_SIZE - 1),
+      db.from("products").select("slug,id,updated_at").eq("catalog_scope", "local").not("local_store_id", "is", null).eq("is_available", true).order("id").range(offset, offset + PAGE_SIZE - 1),
+      db.from("products").select("slug,id,updated_at").eq("catalog_scope", "global").eq("is_available", true).order("id").range(offset, offset + PAGE_SIZE - 1),
       db.from("categories").select("slug,created_at").eq("is_active", true).not("slug", "is", null).order("id").range(offset, offset + PAGE_SIZE - 1),
       db.from("vendors").select("id,slug,created_at").eq("status", PUBLISHED_VENDOR_STATUS).order("id").range(offset, offset + PAGE_SIZE - 1),
       db.from("used_listings").select("id,updated_at").eq("status", "published").or(`expires_at.is.null,expires_at.gt.${now}`).order("id").range(offset, offset + PAGE_SIZE - 1),
     ]);
-    const queryError = productResult.error ?? categoryResult.error ?? storeResult.error ?? usedResult.error;
+    const queryError = productResult.error ?? localPlatformProductResult.error ?? globalProductResult.error ?? categoryResult.error ?? storeResult.error ?? usedResult.error;
     if (queryError) throw new Error(`Could not load a complete public sitemap (${queryError.code ?? "query_error"}).`);
 
     products.push(...(productResult.data ?? []) as typeof products);
+    products.push(...(localPlatformProductResult.data ?? []) as typeof products);
+    products.push(...(globalProductResult.data ?? []) as typeof products);
     categories.push(...(categoryResult.data ?? []) as typeof categories);
     stores.push(...(storeResult.data ?? []) as typeof stores);
     usedListings.push(...(usedResult.data ?? []) as typeof usedListings);
-    if ([productResult, categoryResult, storeResult, usedResult].every((result) => (result.data?.length ?? 0) < PAGE_SIZE)) break;
+    if ([productResult, localPlatformProductResult, globalProductResult, categoryResult, storeResult, usedResult].every((result) => (result.data?.length ?? 0) < PAGE_SIZE)) break;
   }
 
   const dynamicEntries: SitemapEntry[] = [

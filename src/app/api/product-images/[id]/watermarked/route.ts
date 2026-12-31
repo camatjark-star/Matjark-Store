@@ -1,5 +1,6 @@
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { imageTooLargeResponse, watermarkImageResponse } from "@/lib/product-watermark";
+import { resolvePublicProductImageSource } from "@/lib/product-image-source";
 
 export const runtime = "nodejs";
 export const revalidate = 3600;
@@ -45,17 +46,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const imageUrl = product.images[index];
   if (typeof imageUrl !== "string") return new Response(null, { status: 404 });
 
-  let source: URL;
-  try {
-    source = new URL(imageUrl);
-    if (source.origin !== new URL(configuredUrl).origin || !source.pathname.startsWith("/storage/v1/object/public/product-media/")) return new Response(null, { status: 404 });
-  } catch {
-    return new Response(null, { status: 404 });
-  }
+  const sourceUrl = resolvePublicProductImageSource(imageUrl, configuredUrl);
+  if (!sourceUrl) return new Response(null, { status: 404 });
 
   let response: Response;
   try {
-    response = await fetch(source.origin + source.pathname, {
+    response = await fetch(sourceUrl, {
       cache: "force-cache",
       redirect: "error",
     });

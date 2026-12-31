@@ -24,8 +24,8 @@ const config = [
     ".codex/**",
     "node_modules/**",
     "mobile-app/**",
-    "control.matjark.store/**",
-    "driver.matjark.store/**",
+    "Matjark-Control/**",
+    "Matjark-Driver/**",
     "extraction-docs/**",
   ]),
 ];

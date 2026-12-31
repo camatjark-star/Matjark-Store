@@ -5,7 +5,6 @@ import { PRODUCT_CARD_SELECT } from "@/lib/supabase/queries";
 import type { Product, Localized } from "@/lib/marketplace";
 import { localized } from "@/lib/marketplace";
 import { ProductCard } from "@/components/storefront/product-card";
-import { PUBLISHED_VENDOR_STATUS } from "@/lib/storefront-visibility";
 import { getSafeErrorDetails } from "@/lib/safe-error-details";
 
 export const metadata: Metadata = { title: "المنتجات", description: "تصفح المنتجات المحلية والعالمية المتاحة في متجرك.", alternates: { canonical: "/products" } };
@@ -34,7 +33,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
   const prefixSize = from + PAGE_SIZE + 1;
   const searchFilter = `name->>ar.ilike.%${term}%,name->>en.ilike.%${term}%,description->>ar.ilike.%${term}%`;
   let localQuery = db.from("products").select(PRODUCT_CARD_SELECT)
-    .eq("catalog_scope", "local").eq("is_available", true).eq("vendor.status", PUBLISHED_VENDOR_STATUS);
+    .eq("catalog_scope", "local").eq("is_available", true);
   let globalQuery = db.from("products").select(GLOBAL_PRODUCT_LIST_SELECT)
     .eq("catalog_scope", "global").eq("is_available", true);
   if (term) {

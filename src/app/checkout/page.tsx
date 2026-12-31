@@ -28,7 +28,7 @@ type GlobalPaymentPreview = {
 };
 type LocalPaymentPolicy = { has_local_dropship_items: boolean; cash_allowed: boolean; blocked_provider_names: string[] };
 type CheckoutProduct = { id: string; catalog_scope?: "local" | "global"; category_id: string | null; price: number; discount_price: number | null; tax_rate: number; variants?: CheckoutVariant[] };
-type CheckoutItem = { id: string; variant_id: string | null; quantity: number; variant: CheckoutVariant | CheckoutVariant[] | null; product: CheckoutProduct | CheckoutProduct[] | null; cart: { id: string; vendor_id: string | null; coupon_id: string | null; coupon: (Coupon & { id: string }) | ((Coupon & { id: string })[]) | null } | { id: string; vendor_id: string | null; coupon_id: string | null; coupon: (Coupon & { id: string }) | ((Coupon & { id: string })[]) | null }[] };
+type CheckoutItem = { id: string; variant_id: string | null; quantity: number; variant: CheckoutVariant | CheckoutVariant[] | null; product: CheckoutProduct | CheckoutProduct[] | null; cart: { id: string; vendor_id: string | null; local_store_id: string | null; coupon_id: string | null; coupon: (Coupon & { id: string }) | ((Coupon & { id: string })[]) | null } | { id: string; vendor_id: string | null; local_store_id: string | null; coupon_id: string | null; coupon: (Coupon & { id: string }) | ((Coupon & { id: string })[]) | null }[] };
 
 function one<T>(value: T | T[] | null) { return Array.isArray(value) ? value[0] : value; }
 function currentUnitPrice(item: CheckoutItem, product: CheckoutProduct) {
@@ -88,12 +88,11 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
     }
   };
   const dataReadsStartedAt = monotonicNow();
-  const [{ data: addresses }, { data: rows }, { data: profile }, configResult, globalPreviewResult, localPaymentPolicyResult] = await Promise.all([
+  const [{ data: addresses }, { data: rows }, { data: profile }, configResult, localPaymentPolicyResult] = await Promise.all([
     timedQuery("addresses", () => db.from("addresses").select("id,label,line1,city,phone,is_default").eq("user_id", user.id).order("is_default", { ascending: false })),
-    timedQuery("cartItemsWithProductsVariantsAndCoupons", () => db.from("cart_items").select("id,variant_id,quantity,product:products(id,catalog_scope,category_id,price,discount_price,tax_rate,variants:product_variants_public!product_variants_product_id_fkey(id,name,price_delta,is_available)),cart:carts!inner(id,vendor_id,coupon_id,coupon:coupons(id,discount_type,discount_value,min_order_amount,max_discount_amount,category_id,product_id))").eq("cart.user_id", user.id)),
+    timedQuery("cartItemsWithProductsVariantsAndCoupons", () => db.from("cart_items").select("id,variant_id,quantity,product:products(id,catalog_scope,local_store_id,category_id,price,discount_price,tax_rate,variants:product_variants_public!product_variants_product_id_fkey(id,name,price_delta,is_available)),cart:carts!inner(id,vendor_id,local_store_id,coupon_id,coupon:coupons(id,discount_type,discount_value,min_order_amount,max_discount_amount,category_id,product_id))").eq("cart.user_id", user.id)),
     timedQuery("profilePhone", () => db.from("profiles").select("phone").eq("id", user.id).maybeSingle()),
     timedQuery("checkoutConfigPaymentMethodsAndZones", () => db.rpc("get_public_checkout_details")),
-    timedQuery("globalPaymentPreview", () => db.rpc("get_global_checkout_payment_preview")),
     timedQuery("localSupplierPaymentPolicy", () => db.rpc("local_dropship_get_cart_payment_policy")),
   ]);
   const dataFanoutWallMs = Number((monotonicNow() - dataReadsStartedAt).toFixed(1));
@@ -112,8 +111,15 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
     }));
     redirect("/cart");
   }
+  if (rows.some((row) => !one((row as unknown as CheckoutItem).product) || !one((row as unknown as CheckoutItem).cart))) {
+    redirect("/cart?error=unavailable");
+  }
   const config = configResult.data as unknown as Config | null;
   const items = rows as unknown as CheckoutItem[];
+  const hasGlobalItems = items.some((item) => one(item.product)?.catalog_scope === "global");
+  const globalPreviewResult = hasGlobalItems
+    ? await timedQuery("globalPaymentPreview", () => db.rpc("get_global_checkout_payment_preview"))
+    : { data: null, error: null };
   const globalPaymentPreview = globalPreviewResult.data as GlobalPaymentPreview | null;
   const localPaymentPolicy = localPaymentPolicyResult.data as LocalPaymentPolicy | null;
   const localCashAllowed = !localPaymentPolicyResult.error && localPaymentPolicy?.cash_allowed === true;
@@ -153,15 +159,15 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
     redirect("/cart?error=price-option");
   }
   const priceCalculationStartedAt = monotonicNow();
-  const groups = new Map<string, { subtotal: number; eligibleSubtotal: number; tax: number; coupon: Coupon | null }>();
+  const groups = new Map<string, { subtotal: number; eligibleSubtotal: number; tax: number; coupon: Coupon | null; vendorId: string | null; localStoreId: string | null }>();
   for (const row of items) {
     const product = one(row.product);
     const cart = one(row.cart);
     if (!product || !cart) continue;
     const unit = currentUnitPrice(row, product);
     const coupon = one(cart.coupon);
-    const groupKey = product.catalog_scope === "global" ? "global" : cart.vendor_id ?? "local";
-    const group = groups.get(groupKey) ?? { subtotal: 0, eligibleSubtotal: 0, tax: 0, coupon };
+    const groupKey = product.catalog_scope === "global" ? "global" : `cart:${cart.id}`;
+    const group = groups.get(groupKey) ?? { subtotal: 0, eligibleSubtotal: 0, tax: 0, coupon, vendorId: cart.vendor_id, localStoreId: cart.local_store_id };
     group.subtotal += row.quantity * unit;
     if (!coupon || ((!coupon.category_id || product.category_id === coupon.category_id) && (!coupon.product_id || product.id === coupon.product_id))) group.eligibleSubtotal += row.quantity * unit;
     group.tax += row.quantity * unit * Number(product.tax_rate || 0) / 100;
@@ -184,7 +190,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
       eta_days_max: config?.eta_days_max ?? 0,
       zones,
   } as const;
-  const deliveryGroups = [...groups].filter(([vendorId]) => vendorId !== "global").map(([vendorId, group]) => ({ vendorId, subtotal: group.subtotal }));
+  const deliveryGroups = [...groups].filter(([groupKey]) => groupKey !== "global").map(([, group]) => ({ vendorId: group.vendorId, subtotal: group.subtotal }));
   const localSubtotal = deliveryGroups.reduce((sum, group) => sum + group.subtotal, 0);
   const quoteForCity = (city: string | null) => calculateDeliveryFeeQuote({
     settings: deliverySettings,

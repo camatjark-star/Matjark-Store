@@ -20,10 +20,15 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     return noStoreJson({ error: "تم تكرار طلب المسار بسرعة. انتظر لحظات ثم أعد المحاولة." }, 429);
   }
   let safeLocationData: Record<string, unknown> | null = null;
+  const centralLocalOrder = context.order.vendor_id === null
+    && context.order.local_store_id !== null
+    && context.order.delivery_driver_type === "platform";
   try {
     const addressDb = context.profile.role === "driver" ? context.serviceDb : context.db;
     const [{ data: vendor, error: vendorError }, addressResult, trackingResult, driverPresenceResult] = await Promise.all([
-      context.db.from("vendors").select("business_name,store_address,city,region,latitude,longitude").eq("id", context.order.vendor_id).maybeSingle(),
+      context.order.vendor_id
+        ? context.db.from("vendors").select("business_name,store_address,city,region,latitude,longitude").eq("id", context.order.vendor_id).maybeSingle()
+        : Promise.resolve({ data: null, error: null }),
       context.order.address_id
         ? addressDb
           ? addressDb.from("addresses").select("line1,line2,city,latitude,longitude").eq("id", context.order.address_id).eq("user_id", context.order.customer_id).maybeSingle()
@@ -86,7 +91,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     cacheOrderLocations(context.user.id, id, locationSource, { pickup, dropoff });
     const common = {
       pickup,
-      pickupLabel: vendor?.business_name || "المتجر",
+      pickupLabel: vendor?.business_name || (centralLocalOrder ? "منتجات محلية" : "المتجر"),
       pickupAddress: vendor?.store_address || null,
       dropoff,
       dropoffLabel: "عنوان التسليم",
@@ -96,7 +101,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     };
     safeLocationData = common;
     const origin = driverLocation ?? pickup;
-    const destination = context.order.status === "ready" ? pickup : dropoff;
+    const destination = context.order.status === "ready" && !centralLocalOrder ? pickup : dropoff;
     if (!origin || !destination || (context.profile.role === "driver" && !driverLocation && ["ready", "out_for_delivery"].includes(context.order.status))) {
       const message = context.profile.role === "driver" && context.order.address_id && !address
         ? "تعذر تحميل عنوان التسليم لهذا الطلب. تحقق من إعداد خدمة الخادم."
@@ -104,7 +109,9 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
           ? "لا يوجد موقع حديث لك لاحتساب طريق الاستلام أو التسليم. حدّث GPS من حالة التوفر أعلى الصفحة."
         : geocodingFailed
           ? "تعذر تحديد موقع عنوان التسليم. تحقق من خدمة العناوين أو أضف العنوان يدويًا من جديد."
-          : "أضف موقع المتجر وعنوان التسليم لاحتساب المسافة ووقت الوصول.";
+          : centralLocalOrder
+            ? "أضف عنوان التسليم لاحتساب مسار طلب المنتجات المحلية."
+            : "أضف موقع المتجر وعنوان التسليم لاحتساب المسافة ووقت الوصول.";
       return noStoreJson({ ...common, route: null, routeUnavailable: true, message }, 200);
     }
     maps ??= getServerMapsProvider();
