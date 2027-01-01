@@ -35,13 +35,6 @@ export default async function LandingPage() {
           <div className="flex items-start gap-3"><span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white text-[#749a37]"><Recycle size={21} /></span><div><h2 className="font-extrabold">{t("usedMarket.homePromoTitle")}</h2><p className="mt-1 text-sm text-[var(--ink)]">{t("usedMarket.homePromoText")}</p></div></div>
           <Link href="/used-market" className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl bg-[var(--brand-green)] px-4 py-2.5 text-sm font-extrabold text-[#24300e] sm:mt-0">{t("usedMarket.homePromoLink")}<ArrowLeft size={16} /></Link>
         </section>
-        <footer className="mt-7 text-center text-xs text-[var(--muted)]">
-          © {new Date().getFullYear()} متجرك Matjark
-          <span className="mx-2 text-[var(--line)]">|</span>
-          <Link href="/store" className="font-bold transition hover:text-[var(--brand-orange)]">
-            دخول إلى المتجر
-          </Link>
-        </footer>
       </div>
     </main>
   );

@@ -77,8 +77,8 @@ export function WelcomeHero() {
         <div className="relative rounded-[1.75rem] border border-white bg-white/85 p-2 shadow-[0_24px_70px_-35px_rgba(40,42,45,0.3)] sm:p-3">
           <div className="relative aspect-[4/3] overflow-hidden rounded-[1.35rem] bg-[#f8faf5]">
             <Image
-              src="/images/branding/app-intro.png"
-              alt="رسم توضيحي لمتجر متجرك"
+              src="/brand/logo-icon.png"
+              alt="شعار متجرك"
               fill
               loading="eager"
               fetchPriority="high"
