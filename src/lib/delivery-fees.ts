@@ -57,6 +57,14 @@ export function calculateDeliveryFeeQuote({
 }): DeliveryFeeQuote {
   const enabled = settings.shipping_enabled;
   const zoneFor = (vendorId?: string | null) => matchingZone(settings.zones, city, vendorId);
+  const groupedShipments = new Map<string, DeliveryGroup>();
+  for (const group of groups) {
+    const key = group.vendorId ?? "__central_local__";
+    const existing = groupedShipments.get(key);
+    if (existing) existing.subtotal += group.subtotal;
+    else groupedShipments.set(key, { vendorId: group.vendorId, subtotal: group.subtotal });
+  }
+  const shipmentGroups = [...groupedShipments.values()];
 
   if (!enabled) return { fee: 0, minimumMet: true, minimumOrderAmount: null, etaDaysMin: null, etaDaysMax: null };
 
@@ -65,10 +73,10 @@ export function calculateDeliveryFeeQuote({
     : null;
   const selectedZones = settings.delivery_fee_mode === "single_per_order"
     ? [sharedZone]
-    : groups.map((group) => zoneFor(group.vendorId));
+    : shipmentGroups.map((group) => zoneFor(group.vendorId));
   const zoneMinimumChecks = selectedZones.flatMap((zone, index) => {
     if (!zone || zone.min_order_amount <= 0) return [];
-    const amount = settings.delivery_fee_mode === "single_per_order" ? orderSubtotal : groups[index]?.subtotal ?? 0;
+    const amount = settings.delivery_fee_mode === "single_per_order" ? orderSubtotal     : shipmentGroups[index]?.subtotal ?? 0;
     return amount < zone.min_order_amount ? [{ amount: zone.min_order_amount }] : [];
   });
   const minimumOrderAmount = zoneMinimumChecks.length
@@ -83,7 +91,7 @@ export function calculateDeliveryFeeQuote({
         && orderSubtotal >= sharedZone.free_shipping_minimum) fee = 0;
       if (settings.free_shipping_enabled && orderSubtotal >= settings.free_shipping_minimum) fee = 0;
     } else {
-      fee = groups.reduce((sum, group, index) => {
+      fee = shipmentGroups.reduce((sum, group, index) => {
         const zone = selectedZones[index];
         let vendorFee = Math.max(0, Number(zone?.fee ?? settings.default_delivery_fee) || 0);
         if (zone?.free_shipping_minimum !== null && zone?.free_shipping_minimum !== undefined

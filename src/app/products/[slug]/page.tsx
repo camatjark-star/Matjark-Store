@@ -8,7 +8,7 @@ import { localized, productImage, productStoreName, safeRemoteImage, type Produc
 import { ProductImagesGallery } from "@/components/storefront/product-images-gallery";
 import { ProductPurchase } from "@/components/storefront/product-purchase";
 import { getCartSourceIdentity } from "@/lib/catalog-purchase";
-import { canPurchaseProduct } from "@/lib/inventory";
+import { isCatalogProductAvailable } from "@/lib/inventory";
 import { getEffectiveOptionPrice } from "@/lib/product-price-options";
 import { ProductRelatedItems, ProductRelatedItemsLoading } from "@/components/storefront/product-related-items";
 
@@ -58,7 +58,13 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
   const vendor = Array.isArray(product.vendor) ? product.vendor[0] : product.vendor;
   const localStore = Array.isArray(product.local_store) ? product.local_store[0] : product.local_store;
   const identity = getCartSourceIdentity(product);
-  const available = canPurchaseProduct(vendor?.inventory_mode ?? "tracked", true, product.in_stock) && (!hasVariantCatalog || activeVariants.length > 0);
+  const available = isCatalogProductAvailable({
+    catalogScope: product.catalog_scope === "global" ? "global" : "local",
+    inventoryMode: vendor?.inventory_mode ?? "tracked",
+    isAvailable: product.is_available,
+    inStock: product.in_stock,
+    variants: product.variants,
+  }) && (!hasVariantCatalog || activeVariants.length > 0);
   const storeCanOrder = identity?.kind === "global"
     || (identity?.kind === "merchant" && vendor?.status === "approved" && vendor.is_open === true)
     || (identity?.kind === "platform_local" && localStore?.status === "active");

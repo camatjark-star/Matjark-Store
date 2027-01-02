@@ -70,7 +70,6 @@ export default async function GlobalStorePage({
     .select("id,slug,name,description,images,price,discount_price,in_stock,vendor_id,category_id,created_at,catalog_scope,global_eta_days_min,global_eta_days_max,variants:product_variants_public(id,name,price_delta,is_available,is_default,sort_order)", { count: "exact" })
     .eq("catalog_scope", "global")
     .eq("is_available", true)
-    .eq("in_stock", true)
     .eq("category_id", category.id);
   if (query) productQuery = productQuery.or(`name->>ar.ilike.%${query}%,name->>en.ilike.%${query}%,description->>ar.ilike.%${query}%,description->>en.ilike.%${query}%`);
   if (minimumPrice !== null) productQuery = productQuery.gte("price", minimumPrice);

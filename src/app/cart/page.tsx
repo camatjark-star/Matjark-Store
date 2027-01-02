@@ -10,12 +10,14 @@ import { getEffectiveOptionPrice } from "@/lib/product-price-options";
 import { getSupabaseFetchSnapshot, logServerPerformance, monotonicNow, summarizeSupabaseFetches } from "@/lib/performance-diagnostics";
 import { CouponSubmitButton } from "@/components/cart/coupon-submit-button";
 import { CartItemActionForm } from "@/components/cart/cart-item-action-form";
+import { isCatalogProductAvailable } from "@/lib/inventory";
+import type { InventoryMode } from "@/lib/inventory";
 export const metadata: Metadata = { title: "سلة التسوق", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
 type Coupon = { id: string; code: string; discount_type: string; discount_value: number; min_order_amount: number; max_discount_amount: number | null; starts_at: string; ends_at: string | null; category_id: string | null; product_id: string | null };
 type Cart = { id: string; vendor_id: string | null; local_store_id: string | null; coupon_id: string | null; vendor: { business_name: string; inventory_mode: string } | { business_name: string; inventory_mode: string }[] | null; local_store: { name: Localized; status: string } | { name: Localized; status: string }[] | null; coupon: Coupon | Coupon[] | null };
 type CartVariant = { id: string; name: Localized; price_delta: number; is_available: boolean };
-type CartItem = { id: string; cart_id: string; variant_id: string | null; unit_price: number; quantity: number; variant: CartVariant | CartVariant[] | null; product: { id: string; slug: string | null; category_id: string | null; catalog_scope?: "local" | "global"; name: Localized; images: unknown; price: number; discount_price: number | null; in_stock: boolean; is_available: boolean; variants?: CartVariant[] } | null; cart: Cart | Cart[] };
+type CartItem = { id: string; cart_id: string; variant_id: string | null; unit_price: number; quantity: number; variant: CartVariant | CartVariant[] | null; product: { id: string; slug: string | null; category_id: string | null; catalog_scope?: "local" | "global"; name: Localized; images: unknown; price: number; discount_price: number | null; in_stock: boolean; is_available: boolean; global_eta_days_min?: number | null; global_eta_days_max?: number | null; variants?: CartVariant[] } | null; cart: Cart | Cart[] };
 function cartOf(value: Cart | Cart[]) { return Array.isArray(value) ? value[0] : value; }
 function couponOf(value: Coupon | Coupon[] | null) { return Array.isArray(value) ? value[0] : value; }
 function variantOf(value: CartVariant | CartVariant[] | null) { return Array.isArray(value) ? value[0] : value; }
@@ -61,7 +63,7 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
     redirect("/login?next=/cart");
   }
   const cartQueryStartedAt = monotonicNow();
-  const { data, error } = await db.from("cart_items").select("id,cart_id,variant_id,unit_price,quantity,product:products(id,slug,category_id,catalog_scope,name,images,price,discount_price,in_stock,is_available,variants:product_variants_public!product_variants_product_id_fkey(id,name,price_delta,is_available)),cart:carts!inner(id,vendor_id,local_store_id,coupon_id,vendor:vendors(business_name,inventory_mode),local_store:local_category_stores!carts_local_store_id_fkey(name,status),coupon:coupons(id,code,discount_type,discount_value,min_order_amount,max_discount_amount,starts_at,ends_at,category_id,product_id))").eq("cart.user_id", user.id).order("id");
+  const { data, error } = await db.from("cart_items").select("id,cart_id,variant_id,unit_price,quantity,product:products(id,slug,category_id,catalog_scope,name,images,price,discount_price,in_stock,is_available,global_eta_days_min,global_eta_days_max,variants:product_variants_public!product_variants_product_id_fkey(id,name,price_delta,is_available)),cart:carts!inner(id,vendor_id,local_store_id,coupon_id,vendor:vendors(business_name,inventory_mode),local_store:local_category_stores!carts_local_store_id_fkey(name,status),coupon:coupons(id,code,discount_type,discount_value,min_order_amount,max_discount_amount,starts_at,ends_at,category_id,product_id))").eq("cart.user_id", user.id).order("id");
   const cartQueryMs = Number((monotonicNow() - cartQueryStartedAt).toFixed(1));
   const items = (data ?? []) as unknown as CartItem[];
   const priceCalculationStartedAt = monotonicNow();
@@ -143,7 +145,13 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
                 const variant = variantOf(item.variant) ?? product.variants?.find((option) => option.id === item.variant_id) ?? (activeOptions.length === 1 ? activeOptions[0] : undefined);
                 const image = productImage(product.images);
                 const price = unitPriceByItem.get(item.id) ?? 0;
-                const stockUnavailable = (vendor?.inventory_mode === "tracked" || (!vendor && Boolean(cart.local_store_id))) && !product.in_stock;
+                const stockUnavailable = !isCatalogProductAvailable({
+                  catalogScope: product.catalog_scope === "global" ? "global" : "local",
+                  inventoryMode: (vendor?.inventory_mode ?? "tracked") as InventoryMode,
+                  isAvailable: product.is_available,
+                  inStock: product.in_stock,
+                  variants: product.variants,
+                });
                 const optionUnavailable = item.variant_id !== null && !variant?.is_available;
                 const needsOption = needsOptionByItem.get(item.id) ?? false;
                 const productName = localized(product.name);
@@ -158,7 +166,7 @@ export default async function CartPage({ searchParams }: { searchParams: Promise
                     <p className="mt-1 text-sm font-extrabold">{formatPrice(price)}</p>
                     <CartItemActionForm itemId={item.id} quantity={item.quantity} itemName={productName}/>
                     {needsOption ? <p className="mt-1 text-xs text-red-700"><Link href={productHref} className="font-bold underline">اختر خيار السعر من صفحة المنتج</Link>.</p> : null}
-                    {product.catalog_scope === "global" ? <p className="mt-1 text-xs text-[var(--muted)]">المدة الدولية المتوقعة تُعرض في صفحة المنتج. هذا المسار لا يُسند إلى سائق محلي.</p> : null}
+                    {product.catalog_scope === "global" ? <p className="mt-1 text-xs text-[var(--muted)]">المدة الدولية المتوقعة: {product.global_eta_days_min != null && product.global_eta_days_max != null ? `${product.global_eta_days_min}–${product.global_eta_days_max} يومًا` : "تُحدد عند تأكيد المورد"} · لا يُسند هذا المسار إلى سائق محلي.</p> : null}
                     {!product.is_available || stockUnavailable || optionUnavailable ? <p className="mt-1 text-xs text-red-600">راجع توفر المنتج أو الخيار قبل إتمام الطلب.</p> : null}
                   </div>
                   <CartItemActionForm itemId={item.id} quantity={0} itemName={productName}/>

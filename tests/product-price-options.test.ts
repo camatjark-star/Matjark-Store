@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { getEffectiveOptionPrice, hasPurchasablePriceOption, parseProductPriceOptions, requiresPriceSelection } from "../src/lib/product-price-options";
+import { isCatalogProductAvailable } from "../src/lib/inventory";
 
 test("validates a single price and named multiple-price options", () => {
   const single = parseProductPriceOptions([]);
@@ -38,4 +39,21 @@ test("only products with no options or at least one available option can be purc
   assert.equal(hasPurchasablePriceOption([]), true);
   assert.equal(hasPurchasablePriceOption([{ is_available: true }, { is_available: false }]), true);
   assert.equal(hasPurchasablePriceOption([{ is_available: false }, { is_available: false }]), false);
+});
+
+test("global availability follows active variants even when the base stock snapshot is stale", () => {
+  assert.equal(isCatalogProductAvailable({
+    catalogScope: "global",
+    inventoryMode: "tracked",
+    isAvailable: true,
+    inStock: false,
+    variants: [{ is_available: true }],
+  }), true);
+  assert.equal(isCatalogProductAvailable({
+    catalogScope: "global",
+    inventoryMode: "tracked",
+    isAvailable: true,
+    inStock: true,
+    variants: [{ is_available: false }, { is_available: false }],
+  }), false);
 });

@@ -38,7 +38,7 @@ export default async function CheckoutSuccessPage({ searchParams }: { searchPara
     <div className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-[#eef5df] text-3xl font-black text-[#688d2e]" aria-hidden="true">✓</div>
     <h1 className="mt-5 text-3xl font-black">{order ? "تم استلام طلبك" : "تابع طلباتك"}</h1>
     {order ? <p className="mt-3 text-[var(--muted)]">رقم الطلب <b className="text-[var(--ink)]">{order.order_number}</b>. ستجد حالة الطلب والفاتورة في صفحة طلباتي.</p> : <p className="mt-3 text-[var(--muted)]">يمكنك مراجعة طلباتك الحالية والفواتير من حسابك.</p>}
-    {transferPayments.some((payment) => ["pending", "failed"].includes(payment.status)) ? <section className="mt-7 rounded-2xl border border-orange-200 bg-orange-50/70 p-4 text-right"><h2 className="font-extrabold">إيصال الدفع الإلكتروني</h2><p className="mt-1 text-sm leading-6 text-[var(--muted)]">ارفع صورة إيصال Vodafone Cash أو InstaPay لإرسالها إلى الإدارة لمراجعة الدفع.</p><div className="mt-3 grid gap-3">{transferPayments.map((payment) => {
+    {transferPayments.some((payment) => ["pending", "failed"].includes(payment.status)) ? <section className="mt-7 rounded-2xl border border-orange-200 bg-orange-50/70 p-4 text-right"><h2 className="font-extrabold">إيصال الدفع الإلكتروني</h2><p className="mt-1 text-sm leading-6 text-[var(--muted)]">تم حفظ الطلب. ارفع صورة إيصال Vodafone Cash أو InstaPay واربطها به، وسيعتمد الدفع إدارياً قبل إرسال الطلب للمورد.</p><div className="mt-3 grid gap-3">{transferPayments.map((payment) => {
       if (!["pending", "failed"].includes(payment.status)) return null;
       const childOrder = childOrderById.get(payment.order_id);
       if (!childOrder) return null;

@@ -81,7 +81,6 @@ export function CheckoutOrderForm({
   addresses,
   fallbackPhone,
   methods,
-  userId,
   checkoutIdempotencyKey,
   summary,
   deliveryPreview,
@@ -93,7 +92,6 @@ export function CheckoutOrderForm({
   addresses: Address[];
   fallbackPhone: string;
   methods: Method[];
-  userId: string;
   checkoutIdempotencyKey: string;
   summary: ReactNode;
   deliveryPreview: DeliveryPreview;
@@ -105,15 +103,20 @@ export function CheckoutOrderForm({
   const router = useRouter();
   const receiptFile = useRef<File | null>(null);
   const stagePathRef = useRef<string | null>(null);
-  const [selectedMethod, setSelectedMethod] = useState<Method["id"] | "global_cod">(localCashAllowed ? methods[0]?.id ?? "cash" : methods.find((method) => method.id !== "cash")?.id ?? "cash");
   const availableDepositMethods = methods.filter((method) => transferMethods.has(method.id));
+  const [selectedMethod, setSelectedMethod] = useState<Method["id"] | "global_cod">(
+    globalPaymentPreview.has_global_items && Number(globalPaymentPreview.international_shipping_egp || 0) > 0 && availableDepositMethods.length
+      ? "global_cod"
+      : localCashAllowed
+        ? methods[0]?.id ?? "cash"
+        : methods.find((method) => method.id !== "cash")?.id ?? "cash",
+  );
   const [globalDepositMethod, setGlobalDepositMethod] = useState<"vodafone_cash" | "instapay">(
     availableDepositMethods[0]?.id === "vodafone_cash" ? "vodafone_cash" : "instapay",
   );
   const initialAddress = addresses.find((address) => address.is_default) ?? addresses[0];
   const [selectedAddressId, setSelectedAddressId] = useState(initialAddress?.id ?? "");
   const [stagedReceiptPath, setStagedReceiptPath] = useState("");
-  const [stagingReceipt, setStagingReceipt] = useState(false);
   const [localMessage, setLocalMessage] = useState("");
   const submissionGuard = useRef(false);
   const [submissionLocked, setSubmissionLocked] = useState(false);
@@ -186,11 +189,13 @@ export function CheckoutOrderForm({
       }
     }
 
-    if (!await removeStagedReceipt(stagePath)) {
-      return { kind: "receipt_cleanup_failed", message: "تم إرسال الإيصال بنجاح، لكن تعذر حذف النسخة المؤقتة. افتح الطلب لمتابعة الدفع.", orderNumber };
+    if (stagePath) {
+      if (!await removeStagedReceipt(stagePath)) {
+        return { kind: "receipt_cleanup_failed", message: "تم إرسال الإيصال بنجاح، لكن تعذر حذف النسخة المؤقتة. افتح الطلب لمتابعة الدفع.", orderNumber };
+      }
+      stagePathRef.current = null;
+      setStagedReceiptPath("");
     }
-    stagePathRef.current = null;
-    setStagedReceiptPath("");
     router.push(`/checkout/success?order=${encodeURIComponent(orderNumber)}`);
     return initialState;
   }
@@ -202,39 +207,7 @@ export function CheckoutOrderForm({
       }
       if (previousState.kind === "receipt_unavailable" || previousState.kind === "order_unknown") return previousState;
 
-      const method = String(form.get("payment_method") || "cash");
-      const depositMethod = String(form.get("global_deposit_payment_method") || "cash");
-      const requiresTransfer = method === "global_cod" ? depositMethod !== "cash" : transferMethods.has(method as Method["id"]);
-      let stagePath = stagePathRef.current;
-      if (requiresTransfer) {
-        const file = receiptFile.current;
-        if (!stagePath) {
-          if (!file) { unlockSubmission(); return { kind: "error", message: "ارفع صورة إيصال التحويل قبل تأكيد الطلب." }; }
-          stagePath = `staging/${userId}/${crypto.randomUUID()}.receipt`;
-          setStagingReceipt(true);
-          setLocalMessage("");
-          try {
-            const { error } = await createClient().storage.from("payment-receipts").upload(stagePath, file, {
-              cacheControl: "300",
-              contentType: file.type,
-              upsert: false,
-            });
-            if (error) {
-              console.error("Could not stage checkout payment receipt", { message: error.message });
-              unlockSubmission(); return { kind: "error", message: "تعذر رفع صورة الإيصال مؤقتاً. تحقق من اتصالك ثم أعد المحاولة." };
-            }
-            stagePathRef.current = stagePath;
-            setStagedReceiptPath(stagePath);
-          } catch (error) {
-            console.error("Could not stage checkout payment receipt", error);
-            unlockSubmission(); return { kind: "error", message: "تعذر رفع صورة الإيصال مؤقتاً. تحقق من اتصالك ثم أعد المحاولة." };
-          } finally {
-            setStagingReceipt(false);
-          }
-        }
-        form.set("staged_receipt_path", stagePath);
-      }
-
+      const stagePath = stagePathRef.current;
       let result: Awaited<ReturnType<typeof createParentOrder>>;
       try {
         result = await createParentOrder(form);
@@ -265,7 +238,12 @@ export function CheckoutOrderForm({
             : "تم إنشاء الطلب، لكن تعذر تجهيز ربط الإيصال أو حذف النسخة المؤقتة. افتح صفحة الطلب لرفع الإيصال.",
         };
       }
-      return submitReceipt(result.orderNumber, result.receiptTargets, stagePath!);
+      if (!receiptFile.current) {
+        unlockSubmission();
+        router.push(`/checkout/success?order=${encodeURIComponent(result.orderNumber)}`);
+        return initialState;
+      }
+      return submitReceipt(result.orderNumber, result.receiptTargets, stagePath || "");
     },
     initialState,
   );
@@ -310,7 +288,7 @@ export function CheckoutOrderForm({
     </section>
 
     {globalPaymentPreview.has_global_items && internationalShipping > 0 && availableDepositMethods.length ? <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[var(--line)] p-3">
-      <input required type="radio" name="payment_method" value="global_cod" checked={isGlobalCod} disabled={pending || orderAlreadyCreated || globalPolicyUnavailable || !localCashAllowed} onChange={() => handleMethodChange("global_cod")} className="mt-1 accent-[#f7941d]" />
+      <input required type="radio" name="payment_method" value="global_cod" checked={isGlobalCod} disabled={pending || orderAlreadyCreated || globalPolicyUnavailable} onChange={() => handleMethodChange("global_cod")} className="mt-1 accent-[#f7941d]" />
       <span className="min-w-0 flex-1">
         <b>الدفع عند الاستلام مع مقدم الشحن الدولي</b>
         <span className="mt-1 block text-sm text-[var(--muted)]">مقدم {globalPaymentPreview.cod_deposit_percent}% من الشحن فقط: {formatPrice(globalPaymentPreview.cod_deposit_egp)}. وعند الاستلام: {formatPrice(globalPaymentPreview.cod_due_at_delivery_egp)}.</span>
@@ -326,8 +304,8 @@ export function CheckoutOrderForm({
 
     {isTransfer ? <section className="rounded-xl border border-orange-200 bg-orange-50/70 p-4">
       <h2 className="font-extrabold">إيصال الدفع الإلكتروني</h2>
-      <p className="mt-1 text-sm leading-6 text-[var(--muted)]">سيتم رفع صورة إيصال Vodafone Cash أو InstaPay بشكل خاص والتحقق منها قبل إنشاء الطلب. JPG أو PNG أو WebP، بحد أقصى 5 ميجابايت.</p>
-      <input type="file" accept={receiptAccept} capture="environment" required aria-label="صورة إيصال الدفع" onChange={(event) => handleReceiptChange(event.currentTarget.files?.[0] ?? null)} disabled={pending || (orderAlreadyCreated && !isRetryingReceipt)} className="mt-3 min-w-0 w-full rounded-xl border border-orange-200 bg-white p-2 text-sm file:me-3 file:rounded-lg file:border-0 file:bg-[var(--surface)] file:px-3 file:py-2" />
+      <p className="mt-1 text-sm leading-6 text-[var(--muted)]">سيتم رفع صورة إيصال Vodafone Cash أو InstaPay بشكل خاص وربطها بالطلب، ثم مراجعتها إدارياً قبل تأكيد الدفع. JPG أو PNG أو WebP، بحد أقصى 5 ميجابايت.</p>
+      <input type="file" accept={receiptAccept} capture="environment" aria-label="صورة إيصال الدفع (اختياري)" onChange={(event) => handleReceiptChange(event.currentTarget.files?.[0] ?? null)} disabled={pending || (orderAlreadyCreated && !isRetryingReceipt)} className="mt-3 min-w-0 w-full rounded-xl border border-orange-200 bg-white p-2 text-sm file:me-3 file:rounded-lg file:border-0 file:bg-[var(--surface)] file:px-3 file:py-2" />
       {stagedReceiptPath ? <p className="mt-2 text-sm font-bold text-green-800">تم رفع صورة الإيصال بشكل آمن. يمكنك الآن تأكيد الطلب.</p> : null}
     </section> : <p className="text-sm text-[var(--muted)]">الدفع النقدي لا يتطلب رفع إيصال.</p>}
 
@@ -353,7 +331,7 @@ export function CheckoutOrderForm({
     </div> : null}
 
     {addresses.length && methods.length && state.kind !== "receipt_unavailable" && state.kind !== "receipt_cleanup_failed" && state.kind !== "order_unknown" ? <button type="submit" disabled={pending || submissionLocked || globalPolicyUnavailable || Boolean(selectedQuote && !selectedQuote.minimumMet)} className="min-h-12 w-full rounded-xl bg-[var(--brand-orange)] px-5 py-3 font-extrabold text-white disabled:cursor-wait disabled:opacity-60">
-      {pending || submissionLocked ? (stagingReceipt ? "جارٍ رفع صورة الإيصال…" : isTransfer ? "جارٍ تأكيد الطلب وإرسال الإيصال…" : "جارٍ تأكيد الطلب…") : isRetryingReceipt ? "إعادة محاولة إرسال الإيصال" : isTransfer ? "رفع الإيصال وإتمام الطلب" : "تأكيد الطلب"}
+      {pending || submissionLocked ? "جارٍ تأكيد الطلب…" : isRetryingReceipt ? "إعادة محاولة إرسال الإيصال" : isTransfer ? "إتمام الطلب ومتابعة الإيصال" : "تأكيد الطلب"}
     </button> : null}
   </form>;
 }

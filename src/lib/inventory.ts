@@ -36,6 +36,32 @@ export function canPurchaseProduct(mode: InventoryMode, isAvailable: boolean, in
   return isAvailable && (!tracksInventory(mode) || inStock);
 }
 
+export type ProductAvailabilityVariant = {
+  is_available: boolean;
+};
+
+export function isCatalogProductAvailable({
+  catalogScope,
+  inventoryMode,
+  isAvailable,
+  inStock,
+  variants,
+}: {
+  catalogScope: "local" | "global";
+  inventoryMode: InventoryMode;
+  isAvailable: boolean;
+  inStock: boolean;
+  variants?: readonly ProductAvailabilityVariant[] | null;
+}) {
+  if (!isAvailable) return false;
+  const activeVariantCount = (variants ?? []).filter((variant) => variant.is_available).length;
+  if (catalogScope === "global") {
+    return activeVariantCount > 0 || !variants?.length;
+  }
+  if (activeVariantCount === 0 && (variants?.length ?? 0) > 0) return false;
+  return !tracksInventory(inventoryMode) || inStock;
+}
+
 export const INVENTORY_MODE_LABELS: Record<InventoryMode, string> = {
   tracked: "إدارة مخزون فعلي",
   made_to_order: "تجهيز المنتجات حسب الطلب",

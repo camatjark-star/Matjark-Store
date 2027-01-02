@@ -241,7 +241,6 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
       addresses={addresses ?? []}
       fallbackPhone={profile?.phone || user.phone || ""}
       methods={methods}
-      userId={user.id}
       checkoutIdempotencyKey={checkoutIdempotencyKey}
       deliveryPreview={{
         quotesByAddressId: deliveryQuotesByAddressId,

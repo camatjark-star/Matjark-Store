@@ -27,7 +27,6 @@ export async function createParentOrder(form: FormData) {
   const paymentMethod = String(form.get("payment_method") || "cash");
   const depositPaymentMethod = String(form.get("global_deposit_payment_method") || "cash");
   const phone = normalizeCustomerPhone(String(form.get("customer_phone") || ""));
-  const stagedReceiptPath = String(form.get("staged_receipt_path") || "");
   const idempotencyKey = String(form.get("checkout_idempotency_key") || "").trim().toLowerCase();
   const db = await createClient();
   const { data: { user } } = await db.auth.getUser();
@@ -62,14 +61,6 @@ export async function createParentOrder(form: FormData) {
     const { data: localPolicy, error: localPolicyError } = await db.rpc("local_dropship_get_cart_payment_policy");
     if (localPolicyError) return { status: "error" as const, error: "payment" };
     if (localPolicy?.has_local_dropship_items && !localPolicy.cash_allowed) return { status: "error" as const, error: "local_cod" };
-  }
-  if (effectivePaymentMethod !== "cash") {
-    const stagedPathPattern = new RegExp(`^staging/${user.id}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.receipt$`, "i");
-    if (!stagedPathPattern.test(stagedReceiptPath)) return { status: "error" as const, error: "receipt" };
-    const { data: stagedReceipt, error: stagedReceiptError } = await db.storage.from("payment-receipts").download(stagedReceiptPath);
-    if (stagedReceiptError || !stagedReceipt || !["image/jpeg", "image/png", "image/webp"].includes(stagedReceipt.type) || stagedReceipt.size < 1 || stagedReceipt.size > 5 * 1024 * 1024) {
-      return { status: "error" as const, error: "receipt" };
-    }
   }
   const { data: address, error: addressPhoneError } = await db.from("addresses")
     .update({ phone }).eq("id", addressId).eq("user_id", user.id).select("id").maybeSingle();

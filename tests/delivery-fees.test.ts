@@ -72,6 +72,25 @@ test("per-store mode keeps each store fee and applies per-store free delivery th
     groups: [{ vendorId: "store-a", subtotal: 200 }, { vendorId: "store-b", subtotal: 100 }],
     orderSubtotal: 300,
   });
+
+  test("deduplicates shipping charges for multiple groups belonging to one supplier", () => {
+    const quote = calculateDeliveryFeeQuote({
+      settings: {
+        ...base,
+        delivery_fee_mode: "per_store",
+        zones: [
+          { id: "zone-a", city: "Cairo", vendor_id: "store-a", fee: 50, min_order_amount: 0, free_shipping_minimum: null, eta_days_min: 1, eta_days_max: 3 },
+        ],
+      },
+      city: "Cairo",
+      groups: [
+        { vendorId: "store-a", subtotal: 100 },
+        { vendorId: "store-a", subtotal: 150 },
+      ],
+      orderSubtotal: 250,
+    });
+    assert.equal(quote.fee, 50);
+  });
   assert.equal(quote.fee, 50);
   assert.equal(quote.etaDaysMin, 2);
   assert.equal(quote.etaDaysMax, 3);

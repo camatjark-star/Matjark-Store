@@ -27,10 +27,10 @@ export default async function CategoryPage({ params }: { params: Promise<{ slug:
  ]);
  const category = categoryFromQuery ?? cachedCategories.find((item) => item.slug === slug);
  if (!category) notFound();
- const [{ data: linkedStores, error: linksError }, { data: primaryStores, error: primaryStoresError }, { data: globalProducts, error: globalProductsError, count: globalProductCount }, { data: localProducts, error: localProductsError, count: localProductCount }] = await Promise.all([
+ const [{ data: linkedStores, error: linksError }, { data: primaryStores, error: primaryStoresError }, { data: globalProducts, error: globalProductsError }, { data: localProducts, error: localProductsError, count: localProductCount }] = await Promise.all([
   db.from("vendor_categories").select("vendor:vendors!inner(id,slug,business_name,phone,logo_url,banner_url,specialization,city,region,store_address,is_open)").eq("category_id", category.id).eq("vendor.status", PUBLISHED_VENDOR_STATUS).limit(500),
   db.from("vendors").select("id,slug,business_name,phone,logo_url,banner_url,specialization,city,region,store_address,is_open,status").eq("category_id", category.id).eq("status", PUBLISHED_VENDOR_STATUS).order("business_name").limit(500),
-  db.from("products").select("id,images", { count: "exact" }).eq("catalog_scope", "global").eq("is_available", true).eq("in_stock", true).eq("category_id", category.id).order("created_at", { ascending: false }).limit(1),
+  db.from("products").select("id,images,stock_quantity,variants:product_variants_public(id,is_available,stock_quantity)", { count: "exact" }).eq("catalog_scope", "global").eq("is_available", true).eq("category_id", category.id).order("created_at", { ascending: false }).limit(500),
   db.from("products").select("id,images", { count: "exact" }).eq("catalog_scope", "local").is("vendor_id", null).is("admin_deleted_at", null).eq("is_available", true).eq("category_id", category.id).order("created_at", { ascending: false }).limit(1),
  ]);
  if (globalProductsError) console.error("Could not load global products for category", { categoryId: category.id, ...getSafeErrorDetails(globalProductsError) });
@@ -45,7 +45,13 @@ export default async function CategoryPage({ params }: { params: Promise<{ slug:
  }
  const stores = [...storeMap.values()].sort((a, b) => displayText(a.business_name).localeCompare(displayText(b.business_name), "ar"));
  const storesError = Boolean((primaryStoresError || linksError) && !stores.length);
- const globalStoreImage = globalProducts?.[0]?.images;
+ const availableGlobalProducts = (globalProducts ?? []).filter((product) => {
+  const variants = (product as unknown as { variants?: Array<{ is_available?: boolean }> }).variants ?? [];
+  const stockQuantity = Number((product as unknown as { stock_quantity?: number }).stock_quantity ?? 0);
+  return variants.length ? variants.some((variant) => variant.is_available !== false) : stockQuantity > 0;
+ });
+ const availableGlobalProductCount = availableGlobalProducts.length;
+ const globalStoreImage = availableGlobalProducts[0]?.images;
  const globalStoreCover = Array.isArray(globalStoreImage) ? globalStoreImage.find((value): value is string => typeof value === "string" && Boolean(safeRemoteImage(value))) : undefined;
  const globalStoreImageUrl = globalStoreCover ? safeRemoteImage(globalStoreCover) : null;
  const localStoreImage = localProducts?.[0]?.images;
@@ -57,14 +63,14 @@ export default async function CategoryPage({ params }: { params: Promise<{ slug:
   <h2 className="mt-7 text-lg font-black">المتاجر والكتالوجات في هذا القسم</h2>
   {globalProductsError ? <p role="status" className="mt-3 text-sm text-[var(--muted)]">تعذر التحقق من المنتجات العالمية لهذا القسم حالياً.</p> : null}
   {localProductsError ? <p role="status" className="mt-3 text-sm text-[var(--muted)]">تعذر تحميل متجر المنتجات المحلية لهذا القسم حاليًا.</p> : null}
-  {stores.length || globalProductCount || localProductCount ? <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+  {stores.length || availableGlobalProductCount || localProductCount ? <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
    {localProductCount ? <Link href={`/local-store/${encodeURIComponent(category.slug)}`} className="overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] transition hover:border-[var(--brand-green)] hover:shadow-md">
     <div className="relative h-24 bg-[#eef5df]">{localStoreImageUrl ? <Image src={localStoreImageUrl} alt="" fill sizes="(max-width: 640px) 50vw, 260px" className="object-cover"/> : null}<span className="absolute bottom-2 right-3 rounded-full bg-[#eef5df] px-2.5 py-1 text-[10px] font-bold text-[#526f25]">محلي</span></div>
     <div className="p-3"><strong className="line-clamp-1 text-sm">منتجات محلية</strong><p className="mt-1 line-clamp-1 text-xs text-[var(--muted)]">{localized(category.name)}</p><p className="mt-2 text-xs font-bold text-[var(--brand-orange)]">{localProductCount} منتج متاح</p></div>
    </Link> : null}
-   {globalProductCount ? <Link href={`/global-store/${encodeURIComponent(category.slug)}`} className="overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] transition hover:border-[var(--brand-green)] hover:shadow-md">
+   {availableGlobalProductCount ? <Link href={`/global-store/${encodeURIComponent(category.slug)}`} className="overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] transition hover:border-[var(--brand-green)] hover:shadow-md">
     <div className="relative h-24 bg-[#eef5df]">{globalStoreImageUrl ? <Image src={globalStoreImageUrl} alt="" fill sizes="(max-width: 640px) 50vw, 260px" className="object-cover"/> : null}<span className="absolute bottom-2 right-3 rounded-full bg-[#eef5df] px-2.5 py-1 text-[10px] font-bold text-[#526f25]">عالمي</span></div>
-    <div className="p-3"><strong className="line-clamp-1 text-sm">منتجات عالمية</strong><p className="mt-1 line-clamp-1 text-xs text-[var(--muted)]">{localized(category.name)}</p><p className="mt-2 text-xs font-bold text-[var(--brand-orange)]">{globalProductCount} منتج متاح</p></div>
+    <div className="p-3"><strong className="line-clamp-1 text-sm">منتجات عالمية</strong><p className="mt-1 line-clamp-1 text-xs text-[var(--muted)]">{localized(category.name)}</p><p className="mt-2 text-xs font-bold text-[var(--brand-orange)]">{availableGlobalProductCount} منتج متاح</p></div>
    </Link> : null}
    {stores.map((store) => {
    const banner = safeRemoteImage(store.banner_url);

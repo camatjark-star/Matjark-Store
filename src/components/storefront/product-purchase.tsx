@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Product } from "@/lib/marketplace";
 import { formatPrice, localized } from "@/lib/marketplace";
-import { canPurchaseProduct } from "@/lib/inventory";
+import { isCatalogProductAvailable } from "@/lib/inventory";
 import { vendorAcceptsOrders } from "@/lib/storefront-visibility";
 import { getEffectiveOptionPrice, hasPurchasablePriceOption, requiresPriceSelection } from "@/lib/product-price-options";
 import { createClient } from "@/lib/supabase/browser";
@@ -27,8 +27,13 @@ export function ProductPurchase({ product }: { product: Product }) {
   const showVariantChoices = product.catalog_scope === "global" ? variants.length > 0 : requiresSelection;
   const selectedVariant = variants.find((variant) => variant.id === selectedVariantId)
     ?? (variants.length === 1 ? variants[0] : undefined);
-  const available = canPurchaseProduct(vendor?.inventory_mode ?? "tracked", true, product.in_stock)
-    && hasPurchasablePriceOption(product.variants);
+  const available = isCatalogProductAvailable({
+    catalogScope: product.catalog_scope === "global" ? "global" : "local",
+    inventoryMode: vendor?.inventory_mode ?? "tracked",
+    isAvailable: product.is_available,
+    inStock: product.in_stock,
+    variants: product.variants,
+  }) && hasPurchasablePriceOption(product.variants);
   const canOrder = cartIdentity?.kind === "global"
     || (cartIdentity?.kind === "merchant" && vendorAcceptsOrders(vendor?.status, vendor?.is_open))
     || (cartIdentity?.kind === "platform_local" && localStore?.status === "active");
